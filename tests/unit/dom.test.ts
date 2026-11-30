@@ -48,6 +48,20 @@ it("ignores hidden backs and unrevealed faces", () => {
   document.querySelector(".kc-article")!.setAttribute("aria-hidden", "true");
   expect(resolveCard(name)).toBeNull();
 });
+it("excludes fusion animation faces from overlays and hover while keeping review and results eligible", () => {
+  history.replaceState(null, "", "/fusion");
+  document.body.innerHTML = `
+    <div class="mf is-running"><div class="mf-peek">${face("101")}</div></div>
+    <div class="mf-scene"><div class="mf-flight">${face("102")}</div></div>
+    <div class="fu-stage"><div class="fu-fly">${face("103")}</div></div>
+    <ul data-testid="mf-list"><li>${face("104")}</li></ul>
+    <div class="fh-grid">${face("105")}</div>`;
+  expect([...cardOverlayTargets().values()].map(card => card.subjectId)).toEqual(["104", "105"]);
+  for (const image of document.querySelectorAll(".mf-peek img,.mf-flight img,.fu-fly img"))
+    expect(resolveCard(image)).toBeNull();
+  document.querySelector(".mf")!.classList.remove("is-running");
+  expect(resolveCard(document.querySelector(".mf-peek img")!)?.subjectId).toBe("101");
+});
 it("resolves reveal slot changes even when the subject does not change", () => {
   document.body.innerHTML = `<div class="ko-card ko-beat-shown"><div class="ko-face-front">${face()}</div></div><ol class="ko-tray"><li class="on"></li><li></li></ol>`;
   const target = document.querySelector("h3")!;
@@ -223,22 +237,18 @@ it("resolves shared multi-select overlays outside the Sell picker", () => {
     }
   }
 });
-it("resolves batch-sale thumbnails and names without treating price/copy controls as cards", () => {
+it("resolves every part of a batch-sale box to the same card and anchor", () => {
   history.replaceState(null, "", "/market/sell/batch?s=46.f");
   document.body.innerHTML = `<ul class="bsell-list">${batchSellRow("46", "Andromeda", "kc-fa")}</ul>`;
-  for (const target of [
-    document.querySelector(".kc-img")!,
-    document.querySelector(".bsell-name")!,
-  ])
+  for (const target of document.querySelectorAll(".bsell-row, .bsell-row *"))
     expect(resolveCard(target)).toMatchObject({
       subjectId: "46",
       name: "Andromeda",
       variant: { veil: false, fullArt: true },
-      anchor: document.querySelector(".bsell-head"),
+      anchor: document.querySelector(".bsell-row"),
       copyId: undefined,
     });
-  for (const target of document.querySelectorAll("button, input"))
-    expect(resolveCard(target)).toBeNull();
+  expect(resolveCard(document.querySelector(".bsell-list")!)).toBeNull();
   expect(cardOverlayTargets().size).toBe(0);
   document.querySelector(".bsell-row")!.setAttribute("hidden", "");
   expect(resolveCard(document.querySelector(".kc-img")!)).toBeNull();

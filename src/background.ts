@@ -3,13 +3,19 @@ import { messageOf } from "./shared/types";
 import {
   parsePopupPosition,
   parsePopupState,
+  POPUP_PIN_KEY,
   POPUP_SESSION_PREFIX,
   FRIEND_POPUP_SESSION_PREFIX,
 } from "./shared/popup-layout";
 import { readSettings, saveSettings } from "./shared/settings";
 import { installListingBackground } from "./listing-background";
-installListingBackground();
+import { installServicesBackground } from "./services-background";
+installListingBackground(installServicesBackground());
 let layoutWrites = Promise.resolve();
+chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
+  void chrome.tabs.sendMessage(tabId, { op: "browserZoomChanged", zoom: newZoomFactor })
+    .catch(() => {}); // Only a loaded game tab has a receiver.
+});
 chrome.tabs.onRemoved.addListener((tabId) => {
   void chrome.storage.session.remove([
     `${POPUP_SESSION_PREFIX}${tabId}`,
@@ -24,6 +30,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   const isOptions =
     sender.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("options.html");
   const isGame = !!sender.tab && sender.url?.startsWith("https://kosmora.io/");
+  if (message.op === "browserZoom" && isGame && sender.tab?.id !== undefined) {
+    void chrome.tabs.getZoom(sender.tab.id).then(
+      (data) => respond({ requestId: message.requestId, ok: true, data }),
+      (error) => respond({ requestId: message.requestId, ok: false, error: messageOf(error) }),
+    );
+    return true;
+  }
   if (
     (message.op === "popupState" ||
       message.op === "popupLayout" ||
@@ -37,16 +50,29 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       message.op === "friendPopupState" || message.op === "friendPopupLayout";
     const key = `${friendPopup ? FRIEND_POPUP_SESSION_PREFIX : POPUP_SESSION_PREFIX}${sender.tab.id}`;
     const result = layoutWrites.then(async () => {
-      const state = parsePopupState(
+      const tabState = parsePopupState(
         (await chrome.storage.session.get(key))[key],
       );
+      const state = friendPopup
+        ? tabState
+        : {
+            ...parsePopupState((await chrome.storage.local.get(POPUP_PIN_KEY))[POPUP_PIN_KEY]),
+            tab: tabState.tab,
+          };
       if (message.op === "popupState" || message.op === "friendPopupState")
         return state;
       const change = message.change;
       if (change.tab !== undefined) state.tab = change.tab;
       if (change.pinned !== undefined) state.pinned = change.pinned;
       if (change.position) state.position = parsePopupPosition(change.position);
-      await chrome.storage.session.set({ [key]: state });
+      if (friendPopup || change.tab !== undefined)
+        await chrome.storage.session.set({
+          [key]: friendPopup ? state : { tab: state.tab },
+        });
+      if (!friendPopup && (change.pinned !== undefined || change.position))
+        await chrome.storage.local.set({
+          [POPUP_PIN_KEY]: { pinned: state.pinned, position: state.position },
+        });
       if (
         change.position ||
         change.width !== undefined ||

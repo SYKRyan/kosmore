@@ -12,6 +12,7 @@ import { messageOf, type KosmoraClient, type Settings } from "../shared/types";
 import {
   parsePopupState,
   resizedBounds,
+  tooltipScale,
   type PopupBounds,
   type PopupLayoutChange,
   type PopupPosition,
@@ -33,7 +34,9 @@ const LIMITS = { minWidth: 240, minHeight: 160 };
 /** A single account-scoped companion popup for the card hover tooltip. */
 export class FriendTooltip {
   private settings = defaults();
+  private browserZoom = 1;
   private state: PopupState = { pinned: false, position: null };
+  private beforeFusionReview?: PopupState;
   private source?: Source;
   private pendingSource?: Source;
   private view?: FriendTooltipView;
@@ -108,7 +111,12 @@ export class FriendTooltip {
     this.ready = request<PopupState>({ op: "friendPopupState" })
       .then((raw) => {
         if (this.layoutChanged) return;
-        this.state = parsePopupState(raw);
+        const saved = parsePopupState(raw);
+        if (this.beforeFusionReview) {
+          this.beforeFusionReview = saved;
+          return;
+        }
+        this.state = saved;
         if (this.enabled() && this.state.pinned && !this.view)
           this.createView();
       })
@@ -117,16 +125,28 @@ export class FriendTooltip {
   }
   setSettings(settings: Settings) {
     this.settings = settings;
-    if (
-      !settings.friendTooltipEnabled ||
-      !settings.cardOverlaysEnabled ||
-      !settings.showFriendInterestOverlay
-    ) {
+    if (!this.enabled()) {
       this.hide();
       return;
     }
-    this.view?.setSettings(settings);
+    this.view?.setSettings(settings, this.browserZoom);
     if (this.state.pinned && !this.view) this.createView();
+  }
+  setBrowserZoom(zoom: number) {
+    this.browserZoom = zoom;
+    this.view?.setSettings(this.settings, zoom);
+  }
+  setFusionReview(active: boolean) {
+    if (active) {
+      this.beforeFusionReview = this.state;
+      this.state = { pinned: false, position: null };
+      this.hide();
+    } else if (this.beforeFusionReview) {
+      this.hide();
+      this.state = this.beforeFusionReview;
+      this.beforeFusionReview = undefined;
+      if (this.state.pinned && this.enabled()) this.createView();
+    }
   }
   bind(anchor: HTMLElement, subjectId: string, owner?: HTMLElement) {
     const source = { anchor, subjectId, owner };
@@ -199,16 +219,11 @@ export class FriendTooltip {
   reset() {
     this.url = location.href;
     this.hide();
-    if (
-      this.state.pinned &&
-      this.settings.friendTooltipEnabled &&
-      this.settings.cardOverlaysEnabled &&
-      this.settings.showFriendInterestOverlay
-    )
-      this.createView();
+    if (this.state.pinned && this.enabled()) this.createView();
   }
   private enabled() {
     return (
+      this.settings.socialEnabled &&
       this.settings.friendTooltipEnabled &&
       this.settings.cardOverlaysEnabled &&
       this.settings.showFriendInterestOverlay
@@ -290,6 +305,7 @@ export class FriendTooltip {
   private createView() {
     const view = new FriendTooltipView(
       this.settings,
+      this.browserZoom,
       this.state,
       () => this.dismiss(true),
       (change) => this.saveLayout(change),
@@ -303,11 +319,16 @@ export class FriendTooltip {
     return view;
   }
   private saveLayout(change: PopupLayoutChange) {
-    this.layoutChanged = true;
     this.state = {
       pinned: change.pinned ?? this.state.pinned,
       position: change.position ?? this.state.position,
     };
+    if (!this.beforeFusionReview) {
+      this.layoutChanged = true;
+      void request<PopupState>({ op: "friendPopupLayout", change }).catch(
+        (error) => this.view?.layoutFailed(error),
+      );
+    }
     this.settings = {
       ...this.settings,
       friendTooltipPosition:
@@ -315,9 +336,6 @@ export class FriendTooltip {
       friendTooltipWidth: change.width ?? this.settings.friendTooltipWidth,
       friendTooltipHeight: change.height ?? this.settings.friendTooltipHeight,
     };
-    void request<PopupState>({ op: "friendPopupLayout", change }).catch(
-      (error) => this.view?.layoutFailed(error),
-    );
     if (change.pinned === false && !this.source) this.hide();
     else if (!this.state.pinned) this.laterHide();
   }
@@ -342,11 +360,13 @@ export class FriendTooltip {
   private dismiss(focus: boolean) {
     const anchor = this.source?.anchor;
     this.state.pinned = false;
-    this.layoutChanged = true;
-    void request<PopupState>({
-      op: "friendPopupLayout",
-      change: { pinned: false },
-    }).catch(() => {});
+    if (!this.beforeFusionReview) {
+      this.layoutChanged = true;
+      void request<PopupState>({
+        op: "friendPopupLayout",
+        change: { pinned: false },
+      }).catch(() => {});
+    }
     this.hide();
     if (focus && anchor?.isConnected) {
       this.suppressFocus = true;
@@ -396,6 +416,7 @@ class FriendTooltipView {
   pinned: boolean;
   private placement: PopupPosition | null;
   private body = el("div", "body");
+  private content = el("div", "friend-tooltip-content");
   private status = el("p", "status");
   private privacy = el("p", "privacy");
   private friends = new FriendList();
@@ -406,8 +427,10 @@ class FriendTooltipView {
   private disposed = false;
   private resizeBounds?: PopupBounds;
   private finishInteraction?: () => void;
+  private scale: number;
   constructor(
     private settings: Settings,
+    browserZoom: number,
     state: PopupState,
     close: () => void,
     private changed: (change: PopupLayoutChange) => void,
@@ -415,6 +438,7 @@ class FriendTooltipView {
     left: () => void,
     refresh: () => void,
   ) {
+    this.scale = tooltipScale(settings.tooltipUiScale, settings.lockFriendTooltipToBrowserZoom, browserZoom);
     this.pinned = state.pinned;
     this.placement = state.position ?? settings.friendTooltipPosition;
     this.host.id = FRIEND_TOOLTIP_ID;
@@ -441,7 +465,8 @@ class FriendTooltipView {
     this.status.setAttribute("role", "status");
     this.status.setAttribute("aria-live", "polite");
     this.body.append(this.privacy, this.status, this.list);
-    this.shadow.append(style, header, this.body);
+    this.content.append(header, this.body);
+    this.shadow.append(style, this.content);
     this.host.addEventListener("pointerenter", entered);
     this.host.addEventListener("pointerleave", left);
     this.host.addEventListener("focusin", entered);
@@ -500,15 +525,26 @@ class FriendTooltipView {
         : "No matching friends for this card.";
     this.friends.setData(data);
   }
-  setSettings(settings: Settings) {
-    if (this.finishInteraction) return;
+  setSettings(settings: Settings, browserZoom: number) {
+    const scale = tooltipScale(settings.tooltipUiScale, settings.lockFriendTooltipToBrowserZoom, browserZoom);
+    if (this.resizeBounds) {
+      settings = {
+        ...settings,
+        friendTooltipWidth: this.settings.friendTooltipWidth,
+        friendTooltipHeight: this.settings.friendTooltipHeight,
+      };
+    }
+    if (scale !== this.scale) this.finishInteraction?.();
+    this.scale = scale;
     this.settings = settings;
     this.applySize();
     this.position();
   }
   private applySize() {
-    this.host.style.width = `${Math.max(0, Math.min(this.settings.friendTooltipWidth, innerWidth - 24))}px`;
-    this.host.style.height = `${Math.max(0, Math.min(this.settings.friendTooltipHeight, innerHeight - 24))}px`;
+    const gutter = 24 * this.scale;
+    this.host.style.setProperty("--friend-tooltip-scale", String(this.scale));
+    this.host.style.width = `${Math.max(0, Math.min(this.settings.friendTooltipWidth * this.scale, innerWidth - gutter))}px`;
+    this.host.style.height = `${Math.max(0, Math.min(this.settings.friendTooltipHeight * this.scale, innerHeight - gutter))}px`;
   }
   mount() {
     const parent = topDialog() ?? document.body;
@@ -528,24 +564,24 @@ class FriendTooltipView {
       this.frame = 0;
       if (this.disposed) return;
       this.applySize();
-      const width = this.host.offsetWidth,
-        height = this.host.offsetHeight,
-        anchor = this.anchor?.isConnected
-          ? this.anchor.getBoundingClientRect()
-          : undefined;
-      let left = this.placement?.left ?? Math.max(12, innerWidth - width - 12),
-        top = this.placement?.top ?? 12;
+      const { width, height } = this.host.getBoundingClientRect();
+      const gap = 12 * this.scale;
+      const anchor = this.anchor?.isConnected
+        ? this.anchor.getBoundingClientRect()
+        : undefined;
+      let left = this.placement?.left ?? innerWidth - width - gap,
+        top = this.placement?.top ?? gap;
       if (!this.pinned && anchor) {
-        left = anchor.right + 8;
-        if (left + width > innerWidth - 12) left = anchor.left - width - 8;
+        left = anchor.right + 8 * this.scale;
+        if (left + width > innerWidth - gap) left = anchor.left - width - 8 * this.scale;
         top = anchor.top;
       }
       if (this.resizeBounds) {
         left = this.resizeBounds.left;
         top = this.resizeBounds.top;
       }
-      left = Math.max(12, Math.min(left, innerWidth - width - 12));
-      top = Math.max(12, Math.min(top, innerHeight - height - 12));
+      left = Math.max(gap, Math.min(left, innerWidth - width - gap));
+      top = Math.max(gap, Math.min(top, innerHeight - height - gap));
       this.host.style.left = `${left}px`;
       this.host.style.top = `${top}px`;
     });
@@ -591,19 +627,20 @@ class FriendTooltipView {
       event.preventDefault();
       const move = (next: PointerEvent) => {
         if (next.pointerId !== event.pointerId) return;
+        const gap = 12 * this.scale;
         this.placement = {
           left: Math.max(
-            12,
+            gap,
             Math.min(
               rect.left + next.clientX - startX,
-              innerWidth - this.host.offsetWidth - 12,
+              innerWidth - rect.width - gap,
             ),
           ),
           top: Math.max(
-            12,
+            gap,
             Math.min(
               rect.top + next.clientY - startY,
-              innerHeight - this.host.offsetHeight - 12,
+              innerHeight - rect.height - gap,
             ),
           ),
         };
@@ -625,12 +662,16 @@ class FriendTooltipView {
     });
   }
   private enableResize() {
-    const apply = (bounds: PopupBounds) => {
+    const apply = (bounds: PopupBounds, edge: string) => {
       this.resizeBounds = bounds;
       this.settings = {
         ...this.settings,
-        friendTooltipWidth: bounds.width,
-        friendTooltipHeight: bounds.height,
+        friendTooltipWidth: /[ew]/.test(edge)
+          ? Math.max(LIMITS.minWidth, Math.round(bounds.width / this.scale))
+          : this.settings.friendTooltipWidth,
+        friendTooltipHeight: /[ns]/.test(edge)
+          ? Math.max(LIMITS.minHeight, Math.round(bounds.height / this.scale))
+          : this.settings.friendTooltipHeight,
       };
       this.applySize();
       if (this.pinned) this.placement = { left: bounds.left, top: bounds.top };
@@ -673,9 +714,10 @@ class FriendTooltipView {
                 edge,
                 next.clientX - x,
                 next.clientY - y,
-                { width: innerWidth, height: innerHeight },
+                { width: innerWidth, height: innerHeight, scale: this.scale },
                 LIMITS,
               ),
+              edge,
             );
         };
         const stop = () => {
@@ -721,13 +763,14 @@ class FriendTooltipView {
               : event.key === "ArrowDown"
                 ? step
                 : 0,
-            { width: innerWidth, height: innerHeight },
+            { width: innerWidth, height: innerHeight, scale: this.scale },
             LIMITS,
           ),
+          edge,
         );
         finish();
       });
-      this.shadow.append(handle);
+      this.content.append(handle);
     }
   }
   dispose() {

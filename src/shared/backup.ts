@@ -23,7 +23,7 @@ import {
   SALE_MINIMUMS,
   type SaleRarity,
   validDiscountThreshold,
-  validFusionPriceThreshold,
+  validWarningThreshold,
   validSaleAdjustment,
   validSalePrice,
 } from "./sales-prices";
@@ -98,20 +98,27 @@ function backupSettings(value: unknown): Settings {
       "Unsupported settings version. Update KosMore before importing this backup.",
     );
   const standard = defaults();
+  for (const [key, section] of [["fusionWarningThreshold", "Fusion"], ["packWarningThreshold", "Pack"],
+    ["collectionWarningThreshold", "Collection"], ["albumsWarningThreshold", "Albums"]] as const)
+    if (Object.hasOwn(raw, key) && !validWarningThreshold(raw[key]))
+      throw new Error(`${section} warning threshold must be a nonnegative price with up to six decimal places.`);
   if (Object.hasOwn(raw, "familyBlacklist")) {
     const names = array(raw.familyBlacklist, "Family blacklist");
     if (!names.every((name): name is string => typeof name === "string"))
       throw new Error("Family blacklist entries must be family names.");
     normalizeFamilyTokens(names, "in the family blacklist");
   }
-  if (
-    Object.hasOwn(raw, "fusionPriceThreshold") &&
-    !validFusionPriceThreshold(raw.fusionPriceThreshold)
-  )
-    throw new Error(
-      "The Fusion price threshold must be a nonnegative amount with up to six decimal places.",
-    );
   for (const [key, field] of Object.entries(raw)) {
+    // Retired settings can still appear in format-version-1 backups.
+    if (
+      key === "collectSaleRateData" ||
+      key === "friendTooltipUiScale" ||
+      key === "showPackSpreeButton" ||
+      /^fusion(?:Enabled|NextBatchEnabled|RespectFamilyImpact|RespectBlacklist|RespectPriceThreshold|ExcludeFullArts|ExcludeShiny|ExcludeNumberOnes|PriceThreshold)$/.test(
+        key,
+      )
+    )
+      continue;
     if (!Object.hasOwn(standard, key))
       throw new Error(
         `Unsupported setting: ${key}. Update KosMore before importing.`,
@@ -126,6 +133,7 @@ function backupSettings(value: unknown): Settings {
     ["hoverDelayMs", 100, 2000],
     ["dismissDelayMs", 0, 30000],
     ["popupWidth", 320, 1200],
+    ["tooltipUiScale", 20, 200],
     ["popupHeight", 480, 1600],
     ["friendHoverDelayMs", 100, 2000],
     ["friendDismissDelayMs", 0, 30000],
@@ -145,6 +153,7 @@ function backupSettings(value: unknown): Settings {
   }
   for (const key of [
     "salesLastSaleAdjustment",
+    "salesMedianAdjustment",
     "salesLowestListingAdjustment",
     "salesMyLastListingAdjustment",
   ] as const)
@@ -213,7 +222,8 @@ function backupSettings(value: unknown): Settings {
     const ids = array(raw.stats, "Stat preferences").map((value) => {
       const stat = record(value, "Stat preference");
       if (
-        !STAT_CATALOG.some((s) => s.id === stat.id) ||
+        (!STAT_CATALOG.some((s) => s.id === stat.id) &&
+          stat.id !== "interest" && stat.id !== "readership") ||
         typeof stat.enabled !== "boolean"
       )
         throw new Error(
@@ -231,6 +241,7 @@ function backupSettings(value: unknown): Settings {
     if (!Object.hasOwn(raw, field)) continue;
     const keys = record(raw[field], "Shortcuts");
     for (const [id, value] of Object.entries(keys)) {
+      if (field === "packOpeningHotkeys" && id === "openTen") continue;
       const shortcut = record(value, "Shortcut");
       if (
         !actions.some((item) => item.id === id) ||

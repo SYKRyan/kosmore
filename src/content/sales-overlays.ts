@@ -1,4 +1,3 @@
-import { LISTING_REFRESH_LABEL } from "../kosmora/my-listings";
 import type { KosmoraClient, Settings } from "../shared/types";
 import { messageOf } from "../shared/types";
 import {
@@ -25,15 +24,16 @@ import { formatKosmo } from "../kosmora/contracts";
 import { ApiError } from "../kosmora/client";
 import {
   CardSignalProvider,
+  sameOverlaySignals,
   type CardSignals,
   type OverlaySettings,
 } from "./card-signals";
-import { cardIcon, headerIcon } from "./icons";
-import { MARKET_BADGE_CSS } from "./signal-badges";
+import { auctionIcon, cardIcon } from "./icons";
+import { MARKET_BADGE_CSS, numberOneIcon, auctionBidSuffix, highlightOwnPrice } from "./signal-badges";
 import { el } from "./ui";
 import { observePage, affected, type PageChanges } from "./page-changes";
 
-const STYLE = `:host{display:block;margin:6px 0 10px;font:12px/1.4 system-ui,sans-serif;color:#ece7f3}:host([hidden]){display:none}.badges{display:flex;flex-wrap:wrap;gap:6px}.price-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;box-sizing:border-box;padding:4px 8px;border:1px solid;border-radius:6px;font:inherit;box-shadow:0 1px 5px #0005}button{cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:3px}button:disabled{cursor:default;opacity:.65}svg{display:block;flex-shrink:0}.history-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.history-check{padding:4px;color:#ead6ab;background:#211831;border-color:#584869}.history-check svg{width:14px;height:14px}.amount{overflow-wrap:anywhere}[data-kosmore-sales-warning="row"]{display:block;font-weight:600;margin-bottom:6px}.quick-prices{margin-top:6px}.badges:empty+.quick-prices{margin-top:0}.quick-prices-label{display:block;margin-bottom:4px;color:#d4c6e4}.discount,.quick-price{color:#ffe3af;background:#2c2039;border-color:#796143}.status{font-size:11px;color:#b9dcbc;margin-top:4px}.status:empty{display:none}.status.loading{color:#c3b2d4}.status.error{color:#f3a6b1}${MARKET_BADGE_CSS}`;
+const STYLE = `:host{display:block;margin:6px 0 10px;font:12px/1.4 system-ui,sans-serif;color:#ece7f3}:host([hidden]){display:none}.badges{display:flex;flex-wrap:wrap;gap:6px}.price-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;box-sizing:border-box;padding:4px 8px;border:1px solid;border-radius:6px;font:inherit;box-shadow:0 1px 5px #0005}button{cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:3px}button:disabled{cursor:default;opacity:.65}svg{display:block;flex-shrink:0}.history-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.history-check{padding:4px;color:#ead6ab;background:#211831;border-color:#584869}.amount{overflow-wrap:anywhere}[data-kosmore-sales-warning="row"]{display:block;font-weight:600;margin-bottom:6px}.quick-prices{margin-top:6px}.badges:empty+.quick-prices{margin-top:0}.quick-prices-label{display:block;margin-bottom:4px;color:#d4c6e4}.discount,.quick-price{color:#ffe3af;background:#2c2039;border-color:#796143}.status{font-size:11px;color:#b9dcbc;margin-top:4px}.status:empty{display:none}.status.loading{color:#c3b2d4}.status.error{color:#f3a6b1}${MARKET_BADGE_CSS}`;
 interface OverlaySize {
   width: number;
   height: number;
@@ -73,6 +73,9 @@ const KEYS = [
   "showSalesLastSale",
   "salesLastSaleSetsPrice",
   "salesLastSaleAdjustment",
+  "showSalesMedian",
+  "salesMedianSetsPrice",
+  "salesMedianAdjustment",
   "showSalesLowestListing",
   "salesLowestListingSetsPrice",
   "salesLowestListingAdjustment",
@@ -135,12 +138,6 @@ export class SalesOverlays {
     batch?: { revision: number; copies: Map<string, string> };
     draft?: { revision: number; copies: Map<string, string> };
   };
-  private historyRefresh?: {
-    page: string;
-    account: string;
-    request: AbortController;
-    promise: Promise<unknown>;
-  };
   constructor(private client: KosmoraClient) {
     this.provider = new CardSignalProvider(client);
     this.intersection = new IntersectionObserver((records) => {
@@ -151,12 +148,6 @@ export class SalesOverlays {
         if (entry.visible && entry.loading) this.queue.add(entry);
         else this.queue.delete(entry);
         if (entry.visible) void this.loadMyPrice(entry);
-        else {
-          entry.marketRequest?.abort();
-          entry.mineRequest?.abort();
-          entry.mineRequest = undefined;
-          entry.mineLoading = false;
-        }
       }
       this.pump();
     });
@@ -165,7 +156,6 @@ export class SalesOverlays {
     window.addEventListener("pagehide", () => {
       this.generation++;
       this.provider.reset();
-      this.historyRefresh?.request.abort();
       for (const entry of this.entries.values()) entry.mineRequest?.abort();
     });
     window.addEventListener("message", (event) => {
@@ -229,8 +219,14 @@ export class SalesOverlays {
       KEYS.some((key) => this.settings![key] !== settings[key]) ||
       JSON.stringify(this.settings.salesCustomMinimums) !==
         JSON.stringify(settings.salesCustomMinimums);
+    const bidsChanged = this.settings?.showAuctionBidCounts !== settings.showAuctionBidCounts;
     this.settings = settings;
-    if (!changed) return;
+    if (!changed) {
+      if (bidsChanged)
+        for (const entry of this.entries.values())
+          if (entry.signals?.lowestListing?.bids) this.render(entry);
+      return;
+    }
     if (quickChanged)
       for (const entry of this.entries.values()) this.mountQuickPrices(entry);
     this.invalidate(false);
@@ -239,8 +235,7 @@ export class SalesOverlays {
     return (
       /^\/market\/sell(?:\/batch)?$/.test(location.pathname) &&
       this.settings?.salesOverlaysEnabled &&
-      (this.settings.showSalesLastSale ||
-        this.settings.showSalesLowestListing ||
+      (this.showsMarketPrices() ||
         this.settings.showSalesMyLastListing ||
         this.settings.salesDiscountEnabled ||
         this.settings.salesCustomMinimumsEnabled ||
@@ -274,6 +269,33 @@ export class SalesOverlays {
     }
     this.schedule();
   }
+  refreshCachedPrices(ids: ReadonlySet<string>) {
+    for (const entry of this.entries.values()) {
+      const { subjectId, variant } = entry.target.context;
+      if (!ids.has(subjectId) || !entry.signals?.lowestListing) continue;
+      const finish = variant.fullArt ? "fullart" : variant.veil ? "veil" : "plain";
+      const hit = this.client.peekAuction?.(subjectId, finish);
+      if (hit && entry.signals.lowestListing !== hit.value.lowestListing) {
+        entry.signals = { ...entry.signals, lowestListing: hit.value.lowestListing };
+        this.render(entry);
+      }
+    }
+  }
+  refreshAccountPrices() {
+    if (this.settings?.showSalesLowestListing)
+      this.refreshCards(new Set([...this.entries.values()].map(entry => entry.target.context.subjectId)));
+  }
+  refreshCards(ids: ReadonlySet<string>) {
+    this.provider.invalidateCards(ids);
+    if (!this.showsMarketPrices()) return;
+    for (const entry of this.entries.values()) {
+      if (!ids.has(entry.target.context.subjectId)) continue;
+      entry.marketRequest?.abort();
+      entry.loading = true;
+      if (entry.visible) this.queue.add(entry);
+    }
+    this.pump();
+  }
   private reserveBatchSpace(entry: Entry) {
     const size = entry.settledSize;
     if (!size?.height) return;
@@ -302,15 +324,6 @@ export class SalesOverlays {
     });
   }
   private scan(changes?: PageChanges) {
-    if (
-      this.historyRefresh &&
-      (!this.enabled() ||
-        !this.settings?.salesDiscountEnabled ||
-        this.historyRefresh.page !== location.href)
-    ) {
-      this.historyRefresh.request.abort();
-      this.historyRefresh = undefined;
-    }
     if (this.batchCopies?.page !== location.href) this.batchCopies = undefined;
     if (this.enabled()) {
       this.refreshTimer ??= setInterval(() => {
@@ -366,8 +379,10 @@ export class SalesOverlays {
       for (const [input, { key }] of targets)
         if (!this.entries.has(input))
           newKeyCounts.set(key, (newKeyCounts.get(key) ?? 0) + 1);
+    const discovered = new Set<string>();
     for (const [input, target] of targets) {
       if (this.entries.has(input)) continue;
+      discovered.add(target.context.subjectId);
       const host = el("div");
       host.setAttribute("data-kosmore-sales-overlay", "");
       host.setAttribute("data-subject", target.context.subjectId);
@@ -429,13 +444,15 @@ export class SalesOverlays {
       this.render(entry);
       this.intersection.observe(input);
     }
+    if (discovered.size && this.showsMarketPrices())
+      this.client.observeCardIds?.([...discovered]);
     this.refreshWarnings();
     this.updateHistoryNotice();
     this.pump();
   }
   private showsMarketPrices() {
     return !!(
-      this.settings?.showSalesLastSale || this.settings?.showSalesLowestListing
+      this.settings?.showSalesLastSale || this.settings?.showSalesMedian || this.settings?.showSalesLowestListing
     );
   }
   private selectedCopy(target: SalesTarget) {
@@ -461,7 +478,7 @@ export class SalesOverlays {
       showOnSaleOverlay: false,
       showFriendInterestOverlay: false,
       showQuestOverlay: false,
-      showSaleHistoryOverlay: s.showSalesLastSale,
+      showSaleHistoryOverlay: s.showSalesLastSale || s.showSalesMedian,
       showLastSalePriceOverlay: true,
       showActiveAuctionsOverlay: s.showSalesLowestListing,
       showLowestListingPriceOverlay: true,
@@ -493,8 +510,10 @@ export class SalesOverlays {
     entry.marketRequest = request;
     const valid = () =>
       !request.signal.aborted && this.valid(entry, generation);
+    const previous = entry.signals;
+    const previousError = entry.error;
     const marketJob =
-      this.settings!.showSalesLastSale || this.settings!.showSalesLowestListing
+      this.showsMarketPrices()
         ? this.provider
             .get(
               context.subjectId,
@@ -505,7 +524,7 @@ export class SalesOverlays {
                   ? "veil"
                   : "plain",
               (signals) => {
-                if (valid()) {
+                if (!previous && valid() && entry.signals !== signals) {
                   entry.signals = signals;
                   this.render(entry);
                 }
@@ -515,7 +534,10 @@ export class SalesOverlays {
             )
             .then(
               (signals) => {
-                if (valid()) entry.signals = signals;
+                if (valid()) {
+                  entry.signals = signals;
+                  entry.error = undefined;
+                }
               },
               (error) => {
                 if (!valid()) return;
@@ -532,7 +554,14 @@ export class SalesOverlays {
         entry.marketRequest = undefined;
         if (valid()) {
           entry.loading = false;
-          this.render(entry);
+          if (
+            !previous ||
+            !entry.signals ||
+            !sameOverlaySignals(previous, entry.signals) ||
+            entry.error !== previousError ||
+            entry.host.getAttribute("aria-busy") === "true"
+          )
+            this.render(entry);
         } else if (entry.visible && this.valid(entry, generation)) {
           this.queue.add(entry);
         }
@@ -549,26 +578,7 @@ export class SalesOverlays {
       else if (entry.visible) void this.loadMyPrice(entry);
     }
   }
-  private refreshDiscountHistory(subject: string, account: string) {
-    const active = this.historyRefresh;
-    if (active?.page === location.href && active.account === account)
-      return active.promise;
-    active?.request.abort();
-    const request = new AbortController();
-    const refresh = {
-      page: location.href,
-      account,
-      request,
-      promise: this.client
-        .listingHistory(subject, "refresh", request.signal)
-        .finally(() => {
-          if (this.historyRefresh === refresh) this.historyRefresh = undefined;
-        }),
-    };
-    this.historyRefresh = refresh;
-    return refresh.promise;
-  }
-  private async loadMyPrice(entry: Entry, refresh = false) {
+  private async loadMyPrice(entry: Entry, verifyAccount = false) {
     if (
       !(
         this.settings?.showSalesMyLastListing ||
@@ -578,7 +588,8 @@ export class SalesOverlays {
       document.hidden ||
       !entry.visible ||
       entry.mineRequest ||
-      (entry.mineResolved && !refresh) ||
+      (entry.mineResolved && !verifyAccount) ||
+      (verifyAccount && !!entry.myAccount) ||
       !this.valid(entry)
     )
       return;
@@ -586,7 +597,7 @@ export class SalesOverlays {
       this.loseListingContext();
       return;
     }
-    if (refresh && Date.now() < this.notBefore) {
+    if (verifyAccount && Date.now() < this.notBefore) {
       entry.mineError =
         "Your listing history is temporarily unavailable. Try again shortly.";
       this.render(entry);
@@ -596,7 +607,7 @@ export class SalesOverlays {
     const request = new AbortController(),
       generation = this.generation;
     entry.mineRequest = request;
-    entry.mineLoading = refresh;
+    entry.mineLoading = verifyAccount;
     entry.mineError = undefined;
     entry.discountPrice = undefined;
     const valid = () =>
@@ -605,33 +616,36 @@ export class SalesOverlays {
       this.valid(entry, generation);
     this.render(entry);
     try {
-      const account = await this.client.account(request.signal, false);
-      if (!valid()) return;
-      const subject = entry.target.context.subjectId;
-      if (refresh) {
-        if (this.settings!.salesDiscountEnabled && entry.copyId)
-          await this.refreshDiscountHistory(subject, account.key);
-        else
-          await this.client.listingHistory(subject, "refresh", request.signal);
+      const account =
+        verifyAccount || this.settings!.salesDiscountEnabled
+          ? await this.client.account(
+              request.signal,
+              !this.client.displayAccount,
+            )
+          : this.client.displayAccount;
+      if (!account) {
+        entry.myAccount = entry.myPrice = entry.recordedAt = undefined;
+        return;
       }
       if (!valid()) return;
+      const subject = entry.target.context.subjectId;
       entry.mineDirty = false;
       const history =
         this.settings!.salesDiscountEnabled && entry.copyId
           ? await this.client.cachedListings(subject, request.signal)
           : undefined;
-      const result = history
-        ? history.listings[0]
-        : await this.client.latestListing(subject, request.signal);
+      const result = this.settings!.showSalesMyLastListing
+        ? await this.client.latestListing(subject, request.signal)
+        : undefined;
       if (!valid()) return;
       entry.myAccount = account.key;
       entry.myPrice = result?.startPrice;
       entry.recordedAt = result?.submittedAt;
-      if (history && entry.copyId) {
+      if (history && history.openListingsKnown !== false) {
         this.render(entry);
         const price = await this.client.discountListingPrice(
           subject,
-          entry.copyId,
+          "",
           this.settings!.salesDiscountThreshold,
           history.listings,
           request.signal,
@@ -662,7 +676,6 @@ export class SalesOverlays {
   private loseListingContext() {
     if (this.listingContextLost) return;
     this.listingContextLost = true;
-    this.historyRefresh?.request.abort();
     for (const entry of this.entries.values()) {
       entry.mineRequest?.abort();
       entry.mineRequest = undefined;
@@ -712,29 +725,37 @@ export class SalesOverlays {
     }
     const s = this.settings!;
     let historyBadge: HTMLElement | undefined;
-    for (const [kind, label, visible, clickable, adjustment, price] of [
+    for (const [kind, label, showKey, clickKey, adjustmentKey, price] of [
       [
         "sale",
         "Last Sale:",
-        s.showSalesLastSale,
-        s.salesLastSaleSetsPrice,
-        s.salesLastSaleAdjustment,
+        "showSalesLastSale",
+        "salesLastSaleSetsPrice",
+        "salesLastSaleAdjustment",
         entry.signals?.lastSale?.price,
+      ],
+      [
+        "sale",
+        "Median:",
+        "showSalesMedian",
+        "salesMedianSetsPrice",
+        "salesMedianAdjustment",
+        entry.signals?.medianPrice,
       ],
       [
         "auction",
         "Lowest Listed:",
-        s.showSalesLowestListing,
-        s.salesLowestListingSetsPrice,
-        s.salesLowestListingAdjustment,
-        entry.signals?.lowestListingPrice,
+        "showSalesLowestListing",
+        "salesLowestListingSetsPrice",
+        "salesLowestListingAdjustment",
+        entry.signals?.lowestListing?.price,
       ],
       [
         "history",
         "My Last Listing:",
-        s.showSalesMyLastListing,
-        s.salesMyLastListingSetsPrice,
-        s.salesMyLastListingAdjustment,
+        "showSalesMyLastListing",
+        "salesMyLastListingSetsPrice",
+        "salesMyLastListingAdjustment",
         entry.myPrice,
       ],
     ] as const) {
@@ -744,33 +765,53 @@ export class SalesOverlays {
           : kind === "history"
             ? true
             : entry.signals?.activeAuctions;
-      if (!visible || !hasData) continue;
+      if (!s[showKey] || !hasData) continue;
+      const adjustment = s[adjustmentKey];
       const stale =
         kind === "sale"
           ? entry.signals?.staleLastSale
           : kind === "auction"
             ? entry.signals?.staleListingPrice
             : false;
-      const canClick = clickable && price !== undefined && !stale;
+      const canClick = s[clickKey] && price !== undefined && !stale;
       const badge = canClick
         ? el("button", `price-badge ${kind}`)
         : el("span", `price-badge ${kind}`);
-      const text = price === undefined ? "—" : `$${formatKosmo(price)}`;
-      badge.append(cardIcon(kind), el("span", "amount", `${label} ${text}`));
+      const bids = kind === "auction" && s.showAuctionBidCounts
+        ? auctionBidSuffix(entry.signals?.lowestListing?.bids)
+        : "";
+      const text =
+        price === undefined
+          ? kind === "history" && entry.myAccount && !entry.mineError
+            ? "No recorded listing"
+            : "—"
+          : `$${formatKosmo(price)}`;
+      badge.append(kind === "auction" ? auctionIcon(bids ? entry.signals?.lowestListing?.bids : undefined) : cardIcon(kind), el("span", "amount", `${label} ${text}`));
+      if (
+        showKey === "showSalesLastSale" &&
+        price !== undefined &&
+        entry.signals?.lastSale?.numberOne
+      )
+        badge.append(numberOneIcon());
       badge.toggleAttribute("data-stale-price", !!stale);
       badge.title =
         (kind === "history" ? entry.mineError : entry.error) ??
-        `${label.replace(/:$/, "")}: ${price === undefined ? "unavailable" : `${formatKosmo(price)} Kosmo`}, across all finishes.${clickable ? ` Click to set the starting price with an adjustment of ${adjustment} Kosmo.` : ""}`;
+        `${label.replace(/:$/, "")}: ${price === undefined ? "unavailable" : `${formatKosmo(price)} Kosmo${bids}`}, ${kind === "history" ? "across all finishes" : "for this finish"}.${canClick ? ` Click to set the starting price with an adjustment of ${adjustment} Kosmo.` : ""}`;
+      if (kind === "auction" && entry.signals?.auctionFetchedAt)
+        badge.title +=
+          " Snapshot fetched " +
+          new Date(entry.signals.auctionFetchedAt).toLocaleTimeString() +
+          ". Provider prices are delayed five minutes.";
       if (stale) badge.title += " Last known price.";
+      const ownership = kind === "auction" ? highlightOwnPrice(badge, entry.signals?.lowestListing, stale) : "";
+      badge.title += ownership;
       if (canClick && !entry.editable)
         badge.title += " The starting price is read-only.";
       if (kind === "history" && entry.recordedAt)
-        badge.title += ` Recorded on this browser ${new Date(entry.recordedAt).toLocaleString()}.`;
-      if (kind === "history" && entry.mineLoading && price !== undefined)
-        badge.title += " Saved price; checking for newer listings…";
+        badge.title += ` Submitted ${new Date(entry.recordedAt).toLocaleString()}.`;
       badge.setAttribute(
         "aria-label",
-        `${label} ${text}${canClick ? `; set starting price with ${adjustment} Kosmo adjustment` : ""}${stale ? "; last known price" : ""}`,
+        `${label} ${text}${bids}${canClick ? `; set starting price with ${adjustment} Kosmo adjustment` : ""}${stale ? "; last known price" : ""}${ownership}`,
       );
       if (badge instanceof HTMLButtonElement) {
         badge.type = "button";
@@ -781,16 +822,7 @@ export class SalesOverlays {
           if (!this.valid(entry) || !editableSalesInput(entry.target.input))
             return;
           const current = this.settings!;
-          if (
-            kind === "sale"
-              ? !current.showSalesLastSale || !current.salesLastSaleSetsPrice
-              : kind === "history"
-                ? !current.showSalesMyLastListing ||
-                  !current.salesMyLastListingSetsPrice
-                : !current.showSalesLowestListing ||
-                  !current.salesLowestListingSetsPrice
-          )
-            return;
+          if (!current[showKey] || !current[clickKey]) return;
           try {
             if (kind === "history") {
               const account = await this.client.account();
@@ -801,15 +833,9 @@ export class SalesOverlays {
               )
                 return;
             }
-            const offset =
-              kind === "sale"
-                ? current.salesLastSaleAdjustment
-                : kind === "history"
-                  ? current.salesMyLastListingAdjustment
-                  : current.salesLowestListingAdjustment;
             this.setPrice(
               entry,
-              adjustedSalePrice(price!, offset, this.minimum(entry)),
+              adjustedSalePrice(price!, current[adjustmentKey], this.minimum(entry)),
             );
           } catch (error) {
             entry.status.className = "status error";
@@ -828,18 +854,16 @@ export class SalesOverlays {
           ? this.discountButton(entry, entry.discountPrice)
           : undefined;
       if (discount) controls.append(discount);
-      controls.append(this.refreshButton(entry));
-      entry.body.append(controls);
+      if (!entry.myAccount)
+        controls.append(this.verifyAccountButton(entry));
+      if (controls.childElementCount) entry.body.append(controls);
     }
     this.updateVisibility(entry);
   }
-  private refreshButton(entry: Entry) {
-    const check = el("button", "price-badge history-check");
+  private verifyAccountButton(entry: Entry) {
+    const check = el("button", "price-badge history-check", "Verify account");
     check.type = "button";
     check.disabled = this.listingContextLost || !!entry.mineRequest;
-    check.title = LISTING_REFRESH_LABEL;
-    check.setAttribute("aria-label", LISTING_REFRESH_LABEL);
-    check.append(headerIcon("refresh"));
     check.addEventListener("click", (event) => {
       event.stopPropagation();
       void this.loadMyPrice(entry, true);

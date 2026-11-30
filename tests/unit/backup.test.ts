@@ -47,12 +47,16 @@ function values(): StoredValues {
     [SETTINGS_KEY]: {
       ...defaults(),
       popupWidth: 560,
+      tooltipUiScale: 33,
+      lockFriendTooltipToBrowserZoom: true,
+      lockTooltipToBrowserZoom: true,
       disableHoverTooltipInPulsar: true,
       disableCardOverlaysInPulsar: true,
       disableHoverTooltipInVortex: true,
       disableCardOverlaysInVortex: true,
       showVortexFamilyOverlay: false,
       useFamilyBlacklist: true,
+      socialEnabled: false,
       socialRemindersMasterEnabled: false,
       socialRemindersEnabled: false,
       socialRemindersPinned: true,
@@ -71,6 +75,7 @@ function values(): StoredValues {
           meta: false,
         },
       },
+      packOpeningsEnabled: false,
       packOpeningHotkeysEnabled: true,
       anyKeyDismissesFoundPack: false,
       autoSkipOpening: true,
@@ -170,30 +175,37 @@ it("exports usable defaults from a new installation and names files by local tim
     "KosMore-backup-2026-11-05-090807.json",
   );
 });
-it("defaults Fusion settings in older backups and validates a saved price threshold", () => {
+it("ignores retired Next Batch settings in legacy backups", () => {
   const source = backup();
   const legacy = JSON.parse(serializeBackup(source));
-  for (const key of Object.keys(legacy.settings))
-    if (key.startsWith("fusion")) delete legacy.settings[key];
-  expect(validateBackup(legacy).settings).toMatchObject({
-    fusionEnabled: false,
+  Object.assign(legacy.settings, {
+    fusionEnabled: true,
     fusionNextBatchEnabled: true,
-    fusionRespectFamilyImpact: true,
-    fusionRespectBlacklist: true,
-    fusionRespectPriceThreshold: false,
-    fusionExcludeFullArts: true,
-    fusionExcludeShiny: true,
-    fusionExcludeNumberOnes: true,
-    fusionPriceThreshold: 0,
+    fusionPriceThreshold: 5,
   });
-  source.settings.fusionPriceThreshold = 5.000001;
-  source.settings.fusionExcludeNumberOnes = false;
-  expect(parseBackup(serializeBackup(source)).settings).toEqual(
-    source.settings,
-  );
-  source.settings.fusionPriceThreshold = 0.0000001;
-  expect(() => validateBackup(source)).toThrow("Fusion price threshold");
+  expect(validateBackup(legacy).settings).toEqual(source.settings);
 });
+it("imports backups from before bid counts and preserves an explicit off setting", async () => {
+  const source = backup();
+  const legacy = JSON.parse(serializeBackup(source));
+  delete legacy.settings.showAuctionBidCounts;
+  legacy.settings.collectSaleRateData = false;
+  legacy.settings.stats.push(
+    { id: "interest", enabled: true },
+    { id: "readership", enabled: false },
+  );
+  const current = backup();
+  current.settings.showAuctionBidCounts = false;
+  for (const mode of ["merge", "replace"] as const) {
+    const destination = memory();
+    await applyImport(prepareImport(legacy, mode, {}), destination.storage);
+    expect(destination.data()[SETTINGS_KEY]).toEqual(source.settings);
+    const disabled = parseBackup(serializeBackup(current));
+    await applyImport(prepareImport(disabled, mode, destination.data()), destination.storage);
+    expect(destination.data()[SETTINGS_KEY]).toEqual(current.settings);
+  }
+});
+
 it("imports pre-tooltip-hotkey backups without changing existing shortcut groups", async () => {
   const source = backup();
   source.settings.hotkeysEnabled = false;
@@ -226,22 +238,52 @@ it("imports pre-tooltip-hotkey backups without changing existing shortcut groups
   );
 });
 
+it.each(["merge", "replace"] as const)("imports legacy Pack Spree settings in %s mode and omits them from exports", async mode => {
+  const source = backup();
+  for (const enabled of [true, false]) {
+    const settings = { ...source.settings, showPackSpreeButton: enabled,
+      packOpeningHotkeys: { ...source.settings.packOpeningHotkeys,
+        openTen: { code: "KeyB", ctrl: false, alt: false, shift: false, meta: false } } };
+    const old = { ...source, extensionVersion: "2.0.66", settings };
+    const current = { ...values(), [SETTINGS_KEY]: settings };
+    const destination = memory(current);
+    const imported = parseBackup(JSON.stringify(old));
+    await applyImport(prepareImport(imported, mode, current), destination.storage);
+    expect(destination.data()[SETTINGS_KEY]).toEqual(source.settings);
+    expect(createBackup(current, "2.0.67").settings).toEqual(source.settings);
+    expect(parseBackup(serializeBackup(imported))).toEqual({ ...source, extensionVersion: old.extensionVersion });
+  }
+});
+
 it("imports older family settings and round-trips independent family impact choices", async () => {
   for (const mode of ["merge", "replace"] as const) {
     const old = JSON.parse(serializeBackup(backup()));
     delete old.settings.familyImpactOverlaysEnabled;
     delete old.settings.showSalesFamilyOverlay;
     delete old.settings.useFamilyBlacklist;
+    delete old.settings.socialEnabled;
     delete old.settings.socialRemindersMasterEnabled;
     delete old.settings.socialRemindersEnabled;
     delete old.settings.socialRemindersPinned;
     delete old.settings.packOpeningHotkeys;
     delete old.settings.hoverTooltipHotkeys;
+    delete old.settings.packOpeningsEnabled;
+    delete old.settings.tooltipUiScale;
+    old.settings.friendTooltipUiScale = 75;
+    delete old.settings.lockFriendTooltipToBrowserZoom;
+    delete old.settings.lockTooltipToBrowserZoom;
     delete old.settings.packOpeningHotkeysEnabled;
     delete old.settings.anyKeyDismissesFoundPack;
     delete old.settings.autoSkipOpening;
     delete old.settings.autoDismissFoundPack;
     delete old.settings.showRemainingPackCount;
+    delete old.settings.showPriceWarning;
+    delete old.settings.collectionShowPriceWarning;
+    delete old.settings.collectionWarningThreshold;
+    delete old.settings.albumsShowPriceWarning;
+    delete old.settings.albumsWarningThreshold;
+    old.settings.packWarningThreshold = 12.75;
+    old.settings.fusionShowPriceWarning = false;
     delete old.settings.pinnedAlbumHotkeys;
     delete old.settings.familyBlacklist;
     delete old.settings.disableHoverTooltipInVortex;
@@ -253,16 +295,28 @@ it("imports older family settings and round-trips independent family impact choi
       familyImpactOverlaysEnabled: true,
       showSalesFamilyOverlay: true,
       useFamilyBlacklist: false,
+      socialEnabled: true,
       socialRemindersMasterEnabled: true,
       socialRemindersEnabled: true,
       socialRemindersPinned: false,
       packOpeningHotkeys: {},
       hoverTooltipHotkeys: {},
+      packOpeningsEnabled: true,
+      tooltipUiScale: 100,
+      lockFriendTooltipToBrowserZoom: false,
+      lockTooltipToBrowserZoom: false,
       packOpeningHotkeysEnabled: false,
       anyKeyDismissesFoundPack: true,
       autoSkipOpening: false,
       autoDismissFoundPack: false,
       showRemainingPackCount: true,
+      showPriceWarning: true,
+      collectionShowPriceWarning: false,
+      collectionWarningThreshold: 200,
+      albumsShowPriceWarning: false,
+      albumsWarningThreshold: 200,
+      packWarningThreshold: 12.75,
+      fusionShowPriceWarning: false,
       pinnedAlbumHotkeys: {},
       familyBlacklist: [],
       disableHoverTooltipInVortex: false,
@@ -410,6 +464,12 @@ describe("invalid backups", () => {
     },
     (b: KosMoreBackup) => {
       b.settings.popupWidth = 100;
+    },
+    (b: KosMoreBackup) => {
+      b.settings.tooltipUiScale = 75.5;
+    },
+    (b: KosMoreBackup) => {
+      b.settings.tooltipUiScale = 201;
     },
     (b: KosMoreBackup) => {
       b.settings.enabled = "true" as unknown as boolean;

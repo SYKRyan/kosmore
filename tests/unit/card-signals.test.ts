@@ -4,41 +4,36 @@ import { defaults } from "../../src/shared/settings";
 import { parseHistory, parseInsights } from "../../src/kosmora/contracts";
 import { ApiError } from "../../src/kosmora/client";
 import { card, prices } from "../fixtures/data";
-import type { Finish } from "../../src/shared/types";
+import type { AuctionPrice, Finish } from "../../src/shared/types";
 const iconSettings = () => ({
   ...defaults(),
-  collectSaleRateData: false,
   showLastSalePriceOverlay: false,
   showLowestListingPriceOverlay: false,
 });
 afterEach(() => vi.unstubAllGlobals());
-it("publishes independent badges while market reads are pending and withholds a partial last-sale price", async () => {
+it("keeps simultaneous reads and progress separate for different finishes of the same subject", async () => {
   const h = harness();
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   h.client.history.mockImplementation(async (_id, finish) => {
-    if (finish === "fullart") await held;
-    return parseHistory(prices(1), finish);
+    if (finish === "veil") await held;
+    return parseHistory(prices(finish === "veil" ? 0 : 1), finish);
   });
   const updates = vi.fn();
-  const first = h.provider.get("42", defaults(), "plain", updates);
-  const secondUpdates = vi.fn();
-  const second = h.provider.get("42", defaults(), "veil", secondUpdates);
-  await vi.waitFor(() =>
-    expect(updates).toHaveBeenCalledWith(
-      expect.objectContaining({ quest: true, saleHistory: true }),
-    ),
-  );
-  expect(
-    updates.mock.calls.every(([signals]) => signals.lastSale === undefined),
-  ).toBe(true);
-  release();
-  expect((await first).lastSale).toBeDefined();
-  expect(await second).toEqual(await first);
-  expect(secondUpdates).toHaveBeenLastCalledWith(await first);
-  expect(h.client.history).toHaveBeenCalledTimes(3);
+  const shiny = h.provider.get("42", defaults(), "veil", updates);
+  try {
+    const plain = await h.provider.get("42", defaults(), "plain");
+    expect(plain.lastSale?.finish).toBe("plain");
+    expect(updates.mock.calls.every(([signals]) => !signals.lastSale)).toBe(
+      true,
+    );
+  } finally {
+    release();
+  }
+  expect((await shiny).saleHistory).toBe(false);
+  expect(h.client.history).toHaveBeenCalledTimes(2);
 });
 function harness() {
   const data: Record<string, unknown> = {
@@ -51,16 +46,18 @@ function harness() {
   vi.stubGlobal("chrome", {
     storage: {
       local: {
-        get: vi.fn(async (keys: string[]) =>
-          Object.fromEntries(keys.map((k) => [k, data[k]])),
+        get: vi.fn(async (keys: string[] | null) =>
+          keys === null
+            ? data
+            : Object.fromEntries(keys.map((k) => [k, data[k]])),
         ),
       },
     },
   });
   const client = {
     activeAuctions: vi.fn(async () => 0),
-    lowestListingPrice: vi.fn(
-      async (): Promise<string | undefined> => undefined,
+    lowestListing: vi.fn(
+      async (): Promise<AuctionPrice | undefined> => undefined,
     ),
     account: vi.fn(async () => ({
       key: "fixtureplayer",
@@ -71,7 +68,13 @@ function harness() {
     history: vi.fn(async (_id: string, finish: Finish) =>
       parseHistory(prices(3), finish),
     ),
-    insights: vi.fn(async () => parseInsights(card())),
+    insights: vi.fn(
+      async (id: string, _signal?: AbortSignal, _fresh?: boolean) =>
+        ({
+          ...parseInsights(card(id)),
+          questMember: id === "42",
+        }) as import("../../src/shared/types").CardInsights,
+    ),
   };
   return { client, data, provider: new CardSignalProvider(client) };
 }
@@ -116,7 +119,7 @@ it("keeps current listings and completed sales independent, including ordinary a
     saleHistory: true,
   });
 });
-it("uses the latest returned sale across every finish and loads listing prices only when requested", async () => {
+it("uses the latest returned sale for the displayed finish and loads listing prices only when requested", async () => {
   const h = harness();
   const settings = {
     ...defaults(),
@@ -125,7 +128,7 @@ it("uses the latest returned sale across every finish and loads listing prices o
     showQuestOverlay: false,
   };
   h.client.activeAuctions.mockResolvedValue(2);
-  h.client.lowestListingPrice.mockResolvedValue("8000000");
+  h.client.lowestListing.mockResolvedValue({price: "8000000", bids: 1});
   h.client.history.mockImplementation(async (_id, finish) => {
     const data = prices(1);
     data.prices.sales[0].price = finish === "veil" ? "99000000" : "12000000";
@@ -134,14 +137,10 @@ it("uses the latest returned sale across every finish and loads listing prices o
     return parseHistory(data, finish);
   });
   const result = await h.provider.get("42", settings, "plain");
-  expect(result.lastSale).toMatchObject({ finish: "veil", price: "99000000" });
-  expect(result.lowestListingPrice).toBe("8000000");
-  expect(h.client.history.mock.calls.map((call) => call[1])).toEqual([
-    "plain",
-    "veil",
-    "fullart",
-  ]);
-  expect(h.client.lowestListingPrice).toHaveBeenCalledTimes(1);
+  expect(result.lastSale).toMatchObject({ finish: "plain", price: "12000000" });
+  expect(result.lowestListing).toEqual({price: "8000000", bids: 1});
+  expect(h.client.history.mock.calls.map((call) => call[1])).toEqual(["plain"]);
+  expect(h.client.lowestListing).toHaveBeenCalledTimes(1);
   h.provider.reset();
   const withoutPrices = await h.provider.get(
     "42",
@@ -149,6 +148,7 @@ it("uses the latest returned sale across every finish and loads listing prices o
       ...settings,
       showLastSalePriceOverlay: false,
       showLowestListingPriceOverlay: false,
+      showAuctionBidCounts: false,
     },
     "plain",
   );
@@ -157,17 +157,17 @@ it("uses the latest returned sale across every finish and loads listing prices o
     activeAuctions: true,
   });
   expect(withoutPrices.lastSale).toBeUndefined();
-  expect(withoutPrices.lowestListingPrice).toBeUndefined();
-  expect(h.client.lowestListingPrice).toHaveBeenCalledTimes(1);
+  expect(withoutPrices.lowestListing).toBeUndefined();
+  expect(h.client.lowestListing).toHaveBeenCalledTimes(1);
 });
-it("retains confirmed icons but hides uncertain prices after history or listing-price failures", async () => {
+it("uses the matching sale even when other finishes or the listing price are unavailable", async () => {
   const h = harness();
   h.client.history.mockImplementation(async (_id, finish) => {
     if (finish === "veil") throw new ApiError("Unavailable", 503);
     return parseHistory(prices(1), finish);
   });
   h.client.activeAuctions.mockResolvedValue(2);
-  h.client.lowestListingPrice.mockRejectedValue(
+  h.client.lowestListing.mockRejectedValue(
     new ApiError("Unavailable", 503),
   );
   const result = await h.provider.get(
@@ -182,8 +182,8 @@ it("retains confirmed icons but hides uncertain prices after history or listing-
   );
   expect(result.saleHistory).toBe(true);
   expect(result.activeAuctions).toBe(true);
-  expect(result.lastSale).toBeUndefined();
-  expect(result.lowestListingPrice).toBeUndefined();
+  expect(result.lastSale?.finish).toBe("plain");
+  expect(result.lowestListing).toBeUndefined();
 });
 it("shows On Sale only for your own listed copies, independently of public auction counts", async () => {
   const h = harness();
@@ -213,7 +213,8 @@ it("shows On Sale only for your own listed copies, independently of public aucti
     }),
   );
   h.client.activeAuctions.mockResolvedValue(0);
-  expect(await h.provider.get("42", settings, "veil")).toMatchObject({
+  expect((await h.provider.get("42", settings, "veil")).onSale).toBe(false);
+  expect(await h.provider.get("42", settings, "plain")).toMatchObject({
     onSale: true,
     activeAuctions: false,
   });
@@ -221,6 +222,7 @@ it("shows On Sale only for your own listed copies, independently of public aucti
     "42",
     expect.any(AbortSignal),
     false,
+    true,
   );
   h.provider.reset();
   h.client.account.mockResolvedValue({
@@ -276,11 +278,11 @@ it("honors the auction toggle independently and propagates market throttling", a
     h.provider.get("42", iconSettings(), "plain"),
   ).rejects.toMatchObject({ status: 429, retryAt: 123 });
 });
-it("deduplicates card checks and stops sale-history reads after the first confirmed positive", async () => {
+it("deduplicates concurrent checks for the same card and finish", async () => {
   const h = harness();
   const result = await Promise.all([
     h.provider.get("42", iconSettings(), "plain"),
-    h.provider.get("42", iconSettings(), "veil"),
+    h.provider.get("42", iconSettings(), "plain"),
   ]);
   expect(result).toEqual([
     {
@@ -300,7 +302,8 @@ it("deduplicates card checks and stops sale-history reads after the first confir
   ]);
   expect(h.client.account).toHaveBeenCalledTimes(1);
   expect(h.client.history).toHaveBeenCalledTimes(1);
-  expect(h.client.insights).toHaveBeenCalledTimes(1);
+  // Public data renders independently of the account-scoped On Sale lookup.
+  expect(h.client.insights).toHaveBeenCalledTimes(2);
 });
 it("does no game reads when the overlay section is disabled even with individual signals enabled", async () => {
   const h = harness();
@@ -398,12 +401,9 @@ it("honors each toggle and skips card details when friends have no family prefer
     interestedFriends: 0,
     quest: false,
   });
-  expect(h.client.history.mock.calls.map((c) => c[1])).toEqual([
-    "veil",
-    "plain",
-    "fullart",
-  ]);
-  expect(h.client.friends).toHaveBeenCalledTimes(1);
+  expect(h.client.history.mock.calls.map((c) => c[1])).toEqual(["veil"]);
+  expect(h.client.friends).not.toHaveBeenCalled();
+  expect(h.client.account).not.toHaveBeenCalled();
 });
 it("does not invent sale signals on failures, and keeps a failed friend lookup separate", async () => {
   const h = harness();
@@ -438,8 +438,7 @@ it("propagates server cooldowns instead of probing the remaining finishes", asyn
     h.provider.get("42", iconSettings(), "plain"),
   ).rejects.toMatchObject({ status: 429, retryAt });
   expect(h.client.history).toHaveBeenCalledTimes(1);
-  // Independent lookups may have started before the server returned a cooldown.
-  expect(h.client.friends).toHaveBeenCalledTimes(1);
+  expect(h.client.friends.mock.calls.length).toBeLessThanOrEqual(1);
 });
 it("resetting for a different account never reuses the prior account's friend matches", async () => {
   const h = harness();
@@ -454,10 +453,10 @@ it("resetting for a different account never reuses the prior account's friend ma
   expect(
     (await h.provider.get("42", iconSettings(), "plain")).interestedFriends,
   ).toBe(0);
-  expect(h.client.insights).toHaveBeenCalledTimes(2);
+  expect(h.client.insights).toHaveBeenCalledTimes(4);
 });
 
-it("reuses the quest catalog across cards, honors its toggle and keeps failures separate", async () => {
+it("uses per-card quest membership, honors its toggle and keeps failures separate", async () => {
   const h = harness();
   const questOnly = {
     cardOverlaysEnabled: true,
@@ -477,13 +476,14 @@ it("reuses the quest catalog across cards, honors its toggle and keeps failures 
     quest: true,
   });
   expect((await h.provider.get("43", questOnly, "plain")).quest).toBe(false);
-  expect(h.client.questSubjects).toHaveBeenCalledTimes(1);
+  expect(h.client.questSubjects).not.toHaveBeenCalled();
   expect(h.client.history).not.toHaveBeenCalled();
   expect(h.client.friends).not.toHaveBeenCalled();
   h.provider.reset();
-  h.client.questSubjects.mockRejectedValue(
-    new ApiError("Quest catalog unavailable", 403),
-  );
+  h.client.insights.mockResolvedValue({
+    ...parseInsights(card()),
+    questMember: false,
+  });
   expect(await h.provider.get("42", iconSettings(), "plain")).toEqual({
     onSale: false,
     activeAuctions: false,
@@ -492,20 +492,12 @@ it("reuses the quest catalog across cards, honors its toggle and keeps failures 
     quest: false,
   });
 });
-it("pauses on quest throttling and discards a canceled catalog after reset", async () => {
+it("discards a canceled per-card quest check after reset", async () => {
   const h = harness();
-  h.client.questSubjects.mockRejectedValueOnce(
-    new ApiError("Slow down", 429, 123),
-  );
-  await expect(
-    h.provider.get("42", iconSettings(), "plain"),
-  ).rejects.toMatchObject({ status: 429, retryAt: 123 });
-  expect(h.client.history).toHaveBeenCalledTimes(1);
-  h.provider.reset();
-  let release!: (ids: string[]) => void;
-  h.client.questSubjects.mockImplementationOnce(
+  let release!: (value: ReturnType<typeof parseInsights>) => void;
+  h.client.insights.mockImplementationOnce(
     () =>
-      new Promise<string[]>((resolve) => {
+      new Promise<ReturnType<typeof parseInsights>>((resolve) => {
         release = resolve;
       }),
   );
@@ -523,7 +515,7 @@ it("pauses on quest throttling and discards a canceled catalog after reset", asy
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
   const canceled = expect(pending).rejects.toThrow();
   h.provider.reset();
-  release(["42"]);
+  release(parseInsights(card()));
   await canceled;
   expect((await h.provider.get("42", iconSettings(), "plain")).quest).toBe(
     true,
@@ -532,7 +524,7 @@ it("pauses on quest throttling and discards a canceled catalog after reset", asy
 
 it("stops at the first positive finish even while collecting settlement evidence", async () => {
   const h = harness();
-  const settings = { ...iconSettings(), collectSaleRateData: true };
+  const settings = iconSettings();
   await expect(h.provider.get("42", settings, "veil")).resolves.toMatchObject({
     saleHistory: true,
   });

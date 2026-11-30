@@ -1,8 +1,8 @@
-import { HOST_ID, FRIEND_TOOLTIP_ID, OVERLAY_ATTR } from "../kosmora/dom";
+import { HOST_ID, FRIEND_TOOLTIP_ID, OVERLAY_ATTR, isCardGridPage, isCollectionPage } from "../kosmora/dom";
 import { FRIEND_REMINDERS_ID } from "../kosmora/social";
 import { PACK_SUMMARY_STATUS_ATTR } from "./pack-summary-status";
 
-const OWN_UI = `#${HOST_ID},#${FRIEND_TOOLTIP_ID},#${FRIEND_REMINDERS_ID},[${OVERLAY_ATTR}],[${PACK_SUMMARY_STATUS_ATTR}],[data-kosmore-remaining-packs],[data-kosmore-tooltip-buttons],[data-kosmore-sales-overlay],[data-kosmore-sales-warning],[data-kosmore-profile],[data-kosmore-fusion-family],[data-kosmore-fusion-next-batch],[data-kosmore-trade]`;
+const OWN_UI = `#${HOST_ID},#${FRIEND_TOOLTIP_ID},#${FRIEND_REMINDERS_ID},[${OVERLAY_ATTR}],[${PACK_SUMMARY_STATUS_ATTR}],[data-kosmore-remaining-packs],[data-kosmore-tooltip-buttons],[data-kosmore-sales-overlay],[data-kosmore-sales-warning],[data-kosmore-profile],[data-kosmore-fusion-family],[data-kosmore-trade]`;
 export interface PageChanges {
   roots: Element[];
   full: boolean;
@@ -12,6 +12,15 @@ let observer: MutationObserver | undefined;
 let frame = 0;
 let previousUrl = "";
 const dirty = new Set<Element>();
+
+function outerRoots(roots: Set<Element>) {
+  return [...roots].filter(root => {
+    if (!root.isConnected) return false;
+    for (let parent = root.parentElement; parent; parent = parent.parentElement)
+      if (roots.has(parent)) return false;
+    return true;
+  });
+}
 
 function own(node: Node) {
   return node instanceof Element && node.matches(OWN_UI);
@@ -52,13 +61,10 @@ export function observePage(listener: (changes: PageChanges) => void) {
       if (!dirty.size || frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const roots = [...dirty].filter((root) => root.isConnected);
+        const roots = outerRoots(dirty);
         dirty.clear();
         const changes = {
-          roots: roots.filter(
-            (root) =>
-              !roots.some((other) => other !== root && other.contains(root)),
-          ),
+          roots,
           full: location.href !== previousUrl,
         };
         previousUrl = location.href;
@@ -95,11 +101,77 @@ export function observePage(listener: (changes: PageChanges) => void) {
 }
 
 export function affected(root: Element, changes: PageChanges) {
+  if (changes.full || !root.isConnected) return true;
+  if (changes.roots.length > 8) {
+    let index = changedElements.get(changes);
+    if (!index) {
+      const roots = new Set(changes.roots), ancestors = new Set<Element>();
+      for (const element of roots)
+        for (let p = element.parentElement; p && !ancestors.has(p); p = p.parentElement)
+          ancestors.add(p);
+      index = { roots, ancestors };
+      changedElements.set(changes, index);
+    }
+    if (index.ancestors.has(root)) return true;
+    for (let p: Element | null = root; p; p = p.parentElement)
+      if (index.roots.has(p)) return true;
+    return false;
+  }
   return (
-    changes.full ||
-    !root.isConnected ||
     changes.roots.some(
       (changed) => changed.contains(root) || root.contains(changed),
     )
   );
+}
+
+const changedElements = new WeakMap<PageChanges, { roots: Set<Element>; ancestors: Set<Element> }>();
+
+/** Run large grid scans in short slices. Merge changes arriving during a scan. */
+export class CardGridScan {
+  private frame = 0;
+  private work?: Generator<void>;
+  private pending?: Set<Element>;
+  private href = "";
+
+  constructor(private scan: (changes?: PageChanges) => Generator<void>) {}
+
+  run(changes?: PageChanges) {
+    if (!changes || changes.full || this.href !== location.href) {
+      this.href = location.href;
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.work = undefined;
+      this.pending = undefined;
+      changes = undefined;
+    }
+    if (!isCardGridPage()) {
+      for (const _ of this.scan(changes)) { /* Small surfaces finish immediately. */ }
+      return;
+    }
+    if (this.work && changes) {
+      this.pending ??= new Set();
+      for (const root of changes.roots) this.pending.add(root);
+      return;
+    }
+    this.work = this.scan(changes);
+    // Collection discovery can wait a frame so a newly inserted native grid paints first.
+    if (isCollectionPage()) this.frame = requestAnimationFrame(this.step);
+    else this.step();
+  }
+
+  private step = () => {
+    this.frame = 0;
+    if (this.href !== location.href) return this.run();
+    const end = performance.now() + 4;
+    while (this.work && performance.now() < end) {
+      if (this.work.next().done) {
+        this.work = undefined;
+        if (this.pending) {
+          this.work = this.scan({ roots: outerRoots(this.pending), full: false });
+          this.pending = undefined;
+        }
+      }
+    }
+    if (this.work) this.frame = requestAnimationFrame(this.step);
+  };
 }

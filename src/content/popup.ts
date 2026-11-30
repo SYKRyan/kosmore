@@ -1,3 +1,4 @@
+import { hasFriendInterests } from "../shared/trade-matches";
 import { LISTING_REFRESH_LABEL } from "../kosmora/my-listings";
 import { setRequestPriority } from "../shared/request-scheduler";
 import { headerIcon, pinIcon, tooltipIcon } from "./icons";
@@ -16,9 +17,14 @@ import {
 } from "../shared/stat-catalog";
 import { statBox } from "./stat-box";
 import { saleObservations } from "./sale-observation-store";
-import { saleRates, type SaleRates } from "../shared/sale-observations";
-import { SIGNAL_BADGE_CSS, signalBadges } from "./signal-badges";
-import { cardIcon } from "./icons";
+import { dailySalePrices, type DailySalePrice } from "../shared/market-summary";
+import {
+  finishOf,
+  saleRates,
+  type SaleRates,
+} from "../shared/sale-observations";
+import { SIGNAL_BADGE_CSS, signalBadges, numberOneIcon, auctionBidSuffix, highlightOwnPrice } from "./signal-badges";
+import { auctionIcon, cardIcon } from "./icons";
 import { enableMarketLink, marketSearchPath } from "./market-links";
 import type { CardSignals } from "./card-signals";
 import type { Settings } from "../shared/types";
@@ -26,6 +32,7 @@ import {
   FINISHES,
   FINISH_LABEL,
   type Account,
+  type AuctionPrice,
   type Album,
   type CardContext,
   type CardInsights,
@@ -51,12 +58,15 @@ import { CardNotes } from "./card-notes";
 import type { FriendTooltip } from "./friend-tooltip";
 import {
   resizedBounds,
+  tooltipScale,
   POPUP_TABS,
   type PopupBounds,
   type PopupLayoutChange,
+  type PopupPosition,
   type PopupTab,
 } from "../shared/popup-layout";
-import { lastSaleSummary } from "../shared/last-sale";
+import { salePriceSummary } from "../shared/last-sale";
+import { CardNotFoundError } from "../shared/services";
 export interface PopupPlacement {
   left: number;
   top: number;
@@ -79,6 +89,7 @@ export class Popup {
   private market = el("section", "market-history");
   private marketBody = el("div", "market-body");
   private marketLegend?: HTMLElement;
+  private selectedDay?: string;
   private marketFrame = 0;
   private tradeArea = el("section", "trade-panel");
   private listingArea = el("section", "listing-history-panel");
@@ -93,7 +104,7 @@ export class Popup {
   private lastSold = el("p", "last-sold market-badge sale");
   private listedFor = el("a", "listed-for market-badge auction");
   private listingPriceStale = false;
-  private lowestListingPrice?: string | Error | null;
+  private lowestListing?: AuctionPrice | Error | null;
   private layoutStatus = el("p", "layout-status");
   private resizeBounds?: PopupBounds;
   private finishInteraction?: () => void;
@@ -103,8 +114,13 @@ export class Popup {
   private notesTab = button("", () => this.selectTab("notes"), "tab");
   private selectedTab: PopupTab = "market";
   private tradeResult?: TradeMatches;
+  private cachedTradeFriends?: Awaited<ReturnType<KosmoraClient["friends"]>>;
   private tradeError?: string;
-  private insightError?: string;
+  private insightError?: Error;
+  private get missingNumberOne() {
+    return !!this.context?.numberOne && this.insightError instanceof CardNotFoundError;
+  }
+  private readonly displayedFinish: Finish | undefined;
   private activeAuctions?: number | Error;
   private auctionRequest?: AbortController;
   private tradeRequest?: AbortController;
@@ -139,6 +155,9 @@ export class Popup {
   private pinned: string[] = [];
   private copyProblem?: string;
   private copiesResolved = false;
+  private ownedCopies?: OwnedCopy[];
+  private copyScope?: string;
+  private copyRequest?: AbortController;
   private albumError?: string;
   private albumRequest?: AbortController;
   private albumRefresh = false;
@@ -148,7 +167,6 @@ export class Popup {
     if (this.albumVisible) void this.loadAlbums();
     else this.albumRequest?.abort();
   });
-  private showAllSales = false;
   private openingCopyAction = false;
   private pending = false;
   private closed = false;
@@ -163,7 +181,6 @@ export class Popup {
       this.closed ||
       this.observationFrame ||
       !this.context ||
-      !this.settings.collectSaleRateData ||
       !subjects.has(this.context.subjectId)
     )
       return;
@@ -190,7 +207,9 @@ export class Popup {
     private onLayoutChange: (change: PopupLayoutChange) => void = () => {},
     private friendTooltip?: FriendTooltip,
     initialTab: PopupTab = "market",
+    private browserZoom = 1,
   ) {
+    this.displayedFinish = context ? finishOf(context.variant) : undefined;
     this.placement = placement ? { ...placement } : undefined;
     if (context)
       this.notes = new CardNotes(this.notesArea, context.subjectId, client);
@@ -224,7 +243,7 @@ export class Popup {
         "",
         () =>
           this.selectedTab === "trade"
-            ? this.refreshTrade(true)
+            ? this.refreshTradeFromCache()
             : this.selectedTab === "history"
               ? this.listingHistory?.refresh()
               : this.selectedTab === "notes"
@@ -282,6 +301,7 @@ export class Popup {
     );
     headerDetails.append(identity, titleActions);
     this.headerPrices.append(this.lastSold, this.listedFor);
+    this.listedFor.setAttribute("role", "link");
     enableMarketLink(this.listedFor);
     top.append(titleRow, headerDetails, this.headerPrices);
     const tabs = el("div", "tabs");
@@ -363,14 +383,17 @@ export class Popup {
     const empty = el("div", "empty-state", "No Card Selected");
     empty.setAttribute("role", "status");
     this.layoutStatus.setAttribute("role", "status");
-    this.shadow.append(top, empty, body, footer, this.layoutStatus);
-    this.enableResizing();
+    const content = el("div", "popup-content");
+    content.append(top, empty, body, footer, this.layoutStatus);
+    this.shadow.append(content);
+    this.enableResizing(content);
     this.metrics.setAttribute("aria-live", "polite");
     this.albumArea.setAttribute("aria-live", "polite");
     this.tradeArea.setAttribute("aria-live", "polite");
     this.selectTab(this.placement?.tab ?? initialTab, false);
     if (context) {
       this.renderMetrics();
+      this.renderHeaderPrices();
       this.renderMarket();
       this.renderAlbums();
     }
@@ -403,6 +426,7 @@ export class Popup {
     this.position();
   }
   dispose() {
+    this.copyRequest?.abort();
     this.albumVisibility.disconnect();
     this.friendTooltip?.ownerDisposed(this.host);
     cancelAnimationFrame(this.marketFrame);
@@ -469,7 +493,7 @@ export class Popup {
             ? scroller.clientHeight
             : deltaMode === WheelEvent.DOM_DELTA_LINE
               ? parseFloat(getComputedStyle(scroller).lineHeight) || 16
-              : 1;
+              : 1 / this.scale;
         const previous = scroller.scrollTop;
         scroller.scrollTop += deltaY * unit;
         if (scroller.scrollTop !== previous) break;
@@ -550,6 +574,13 @@ export class Popup {
       ? { ...this.placement, tab: this.selectedTab }
       : undefined;
   }
+  setPinnedPlacement(position: PopupPosition | undefined) {
+    const wasPinned = this.isPinned;
+    this.placement = position ? { ...position, tab: this.selectedTab } : undefined;
+    this.renderPin();
+    this.position();
+    if (this.isPinned !== wasPinned) this.onPinChange();
+  }
   private togglePin() {
     const bounds = this.host.getBoundingClientRect();
     this.placement = this.placement
@@ -561,7 +592,7 @@ export class Popup {
         };
     this.renderPin();
     this.position();
-    this.saveLayout();
+    this.saveLayout(this.isPinned);
     this.onPinChange();
   }
   private renderPin() {
@@ -577,19 +608,33 @@ export class Popup {
         : "Unpin popup · drag the header to move"
       : "Pin popup to keep it visible";
   }
+  private get scale() {
+    return tooltipScale(this.settings.tooltipUiScale, this.settings.lockTooltipToBrowserZoom, this.browserZoom);
+  }
+  setBrowserZoom(zoom: number) {
+    if (zoom === this.browserZoom) return;
+    if (this.settings.lockTooltipToBrowserZoom) this.finishInteraction?.();
+    this.browserZoom = zoom;
+    if (this.settings.lockTooltipToBrowserZoom) {
+      this.applySize();
+      this.position();
+    }
+  }
   private applySize() {
     this.host.toggleAttribute(
       "data-full-screen",
       this.settings.fullScreenCenteredOnOpen,
     );
     const viewport = this.visibleViewport();
+    const scale = this.scale;
+    this.host.style.setProperty("--popup-scale", String(scale));
     this.host.style.setProperty(
       "--popup-width",
-      `${this.settings.fullScreenCenteredOnOpen ? Math.max(0, viewport.width - 48) : this.settings.popupWidth}px`,
+      `${this.settings.fullScreenCenteredOnOpen ? Math.max(0, viewport.width - 48 * scale) : this.settings.popupWidth * scale}px`,
     );
     this.host.style.setProperty(
       "--popup-height",
-      `${this.settings.fullScreenCenteredOnOpen ? Math.max(0, viewport.height - 48) : this.settings.popupHeight}px`,
+      `${this.settings.fullScreenCenteredOnOpen ? Math.max(0, viewport.height - 48 * scale) : this.settings.popupHeight * scale}px`,
     );
   }
   private visibleViewport() {
@@ -601,10 +646,10 @@ export class Popup {
       top: viewport?.offsetTop ?? 0,
     };
   }
-  private saveLayout() {
+  private saveLayout(pinned?: boolean) {
     if (this.settings.fullScreenCenteredOnOpen) {
       this.layoutStatus.textContent = "";
-      this.onLayoutChange({ pinned: this.isPinned });
+      if (pinned !== undefined) this.onLayoutChange({ pinned });
       return;
     }
     const position = this.placement
@@ -619,7 +664,7 @@ export class Popup {
     };
     this.layoutStatus.textContent = "";
     this.onLayoutChange({
-      pinned: this.isPinned,
+      ...(pinned !== undefined ? { pinned } : {}),
       ...(position ? { position } : {}),
       width: this.settings.popupWidth,
       height: this.settings.popupHeight,
@@ -638,7 +683,7 @@ export class Popup {
     if (!this.host.matches(":popover-open")) this.host.showPopover();
     this.position();
   }
-  private enableResizing() {
+  private enableResizing(content: HTMLElement) {
     for (const edge of ["n", "e", "s", "w", "ne", "se", "sw", "nw"]) {
       const handle = el("div", `resize-handle resize-${edge}`);
       handle.dataset.edge = edge;
@@ -655,8 +700,8 @@ export class Popup {
         this.resizeBounds = bounds;
         this.settings = {
           ...this.settings,
-          popupWidth: Math.max(320, Math.round(bounds.width)),
-          popupHeight: Math.max(480, Math.round(bounds.height)),
+          popupWidth: Math.max(320, Math.round(bounds.width / this.scale)),
+          popupHeight: Math.max(480, Math.round(bounds.height / this.scale)),
         };
         if (this.placement) {
           this.placement.left = bounds.left;
@@ -695,6 +740,7 @@ export class Popup {
               resizedBounds(start, edge, event.clientX - x, event.clientY - y, {
                 width: innerWidth,
                 height: innerHeight,
+                scale: this.scale,
               }),
             );
         };
@@ -745,12 +791,12 @@ export class Popup {
               : event.key === "ArrowDown"
                 ? step
                 : 0,
-            { width: innerWidth, height: innerHeight },
+            { width: innerWidth, height: innerHeight, scale: this.scale },
           ),
         );
         finish();
       });
-      this.shadow.append(handle);
+      content.append(handle);
     }
   }
   private enableDragging(header: HTMLElement) {
@@ -787,18 +833,19 @@ export class Popup {
     });
     header.addEventListener("pointermove", (event) => {
       if (!drag || drag.id !== event.pointerId || !this.placement) return;
+      const gap = 12 * this.scale;
       this.placement.left = Math.max(
-        12,
+        gap,
         Math.min(
           drag.left + event.clientX - drag.x,
-          innerWidth - this.host.offsetWidth - 12,
+          innerWidth - this.host.offsetWidth - gap,
         ),
       );
       this.placement.top = Math.max(
-        12,
+        gap,
         Math.min(
           drag.top + event.clientY - drag.y,
-          innerHeight - this.host.offsetHeight - 12,
+          innerHeight - this.host.offsetHeight - gap,
         ),
       );
       this.position();
@@ -815,6 +862,8 @@ export class Popup {
   }
   position() {
     if (this.closed) return;
+    const gap = 12 * this.scale;
+    this.host.toggleAttribute("data-compact", innerHeight / this.scale <= 740);
     if (this.settings.fullScreenCenteredOnOpen) {
       this.applySize();
       const viewport = this.visibleViewport();
@@ -829,12 +878,12 @@ export class Popup {
     }
     if (this.placement) {
       const left = Math.max(
-        12,
-        Math.min(this.placement.left, innerWidth - this.host.offsetWidth - 12),
+        gap,
+        Math.min(this.placement.left, innerWidth - this.host.offsetWidth - gap),
       );
       const top = Math.max(
-        12,
-        Math.min(this.placement.top, innerHeight - this.host.offsetHeight - 12),
+        gap,
+        Math.min(this.placement.top, innerHeight - this.host.offsetHeight - gap),
       );
       this.host.style.left = `${left}px`;
       this.host.style.top = `${top}px`;
@@ -844,10 +893,10 @@ export class Popup {
     const r = this.context.anchor.getBoundingClientRect(),
       w = this.host.offsetWidth,
       h = this.host.offsetHeight;
-    let left = r.right + 12;
-    if (left + w > innerWidth - 12) left = r.left - w - 12;
-    if (left < 12) left = Math.max(12, Math.min(r.left, innerWidth - w - 12));
-    const top = Math.max(12, Math.min(r.top, innerHeight - h - 12));
+    let left = r.right + gap;
+    if (left + w > innerWidth - gap) left = r.left - w - gap;
+    if (left < gap) left = Math.max(gap, Math.min(r.left, innerWidth - w - gap));
+    const top = Math.max(gap, Math.min(r.top, innerHeight - h - gap));
     this.host.style.left = `${left}px`;
     this.host.style.top = `${top}px`;
   }
@@ -874,39 +923,46 @@ export class Popup {
     this.refreshTrade();
     void this.loadActiveAuctions(fresh);
   }
+  refreshAccountPrice() {
+    if (this.activeAuctions) void this.loadActiveAuctions(true);
+  }
   private async loadActiveAuctions(fresh = false) {
-    if (this.closed || !this.details) return;
+    if (this.closed || !this.details || !this.displayedFinish) return;
     if (!fresh && (this.auctionRequest || this.activeAuctions !== undefined))
       return;
     this.auctionRequest?.abort();
     const request = new AbortController();
     this.auctionRequest = request;
     setRequestPriority(request.signal, "interactive");
-    this.showCachedAuction(this.details.name, fresh);
+    this.showCachedAuction(fresh);
     try {
       const count = await this.client.activeAuctions(
         this.details.subjectId,
-        this.details.name,
+        this.displayedFinish,
         request.signal,
         fresh,
       );
       if (this.closed || request.signal.aborted) return;
       this.activeAuctions = count;
       if (count === 0) {
-        this.lowestListingPrice = null;
+        this.lowestListing = null;
         this.listingPriceStale = false;
       } else {
         try {
-          const price = await this.client.lowestListingPrice(
+          const listing = await this.client.lowestListing(
             this.details.subjectId,
-            this.details.name,
+            this.displayedFinish,
             request.signal,
           );
           if (!this.closed && !request.signal.aborted) {
-            if (price !== undefined || !this.listingPriceStale)
-              this.lowestListingPrice =
-                price ?? new Error("The lowest listing price is unavailable.");
-            if (price !== undefined) this.listingPriceStale = false;
+            if (listing !== undefined || !this.listingPriceStale)
+              this.lowestListing =
+                listing ?? new Error("The lowest listing price is unavailable.");
+            if (listing !== undefined)
+              this.listingPriceStale = !!this.client.peekAuction?.(
+                this.details.subjectId,
+                this.displayedFinish,
+              )?.stale;
           }
         } catch (error) {
           if (
@@ -914,14 +970,14 @@ export class Popup {
             !request.signal.aborted &&
             !this.listingPriceStale
           )
-            this.lowestListingPrice = new Error(messageOf(error));
+            this.lowestListing = new Error(messageOf(error));
         }
       }
     } catch (error) {
       if (!this.closed && !request.signal.aborted) {
         this.activeAuctions = new Error(messageOf(error));
         if (!this.listingPriceStale)
-          this.lowestListingPrice = new Error(messageOf(error));
+          this.lowestListing = new Error(messageOf(error));
       }
     } finally {
       if (this.auctionRequest === request) {
@@ -934,26 +990,29 @@ export class Popup {
       }
     }
   }
-  showCachedAuction(name: string, fresh = false) {
-    if (!this.context) return;
-    const hit = this.client.peekAuction?.(this.context.subjectId, name);
+  showCachedAuction(fresh = false) {
+    if (!this.context || !this.displayedFinish) return;
+    const hit = this.client.peekAuction?.(
+      this.context.subjectId,
+      this.displayedFinish,
+    );
     if (
       hit &&
       Date.now() - hit.until < 86_400_000 &&
-      hit.value.lowestPrice !== undefined
+      hit.value.lowestListing !== undefined
     ) {
-      this.lowestListingPrice = hit.value.lowestPrice;
+      this.lowestListing = hit.value.lowestListing;
       this.listingPriceStale = fresh || hit.stale;
       this.renderHeaderPrices();
     }
   }
   insightsFailed(error: unknown) {
-    this.insightError = messageOf(error);
-    if (this.lowestListingPrice === undefined)
-      this.lowestListingPrice = new Error(this.insightError);
+    this.insightError = error instanceof Error ? error : new Error(messageOf(error));
+    if (this.lowestListing === undefined)
+      this.lowestListing = this.insightError;
     this.renderHeaderPrices();
     this.renderMetrics();
-    if (!this.account) this.notes?.failed(error);
+    if (!this.account && !this.missingNumberOne) this.notes?.failed(error);
     this.renderTrade();
   }
   setHistory(finish: Finish, result: MarketHistory | Error, stale = false) {
@@ -968,6 +1027,17 @@ export class Popup {
       return;
     if (stale) this.staleHistories.add(finish);
     else this.staleHistories.delete(finish);
+    if (this.context?.numberOne && result instanceof CardNotFoundError)
+      result = {
+        finish,
+        days: 30,
+        count: 0,
+        sales: [],
+        complete: true,
+        low: null,
+        median: null,
+        high: null,
+      };
     this.histories[finish] = result;
     this.renderMarket();
   }
@@ -983,14 +1053,34 @@ export class Popup {
     this.refreshButton.disabled = history && this.historyRefreshBusy;
   }
   setAccount(account: Account, pinned: string[], fresh = false) {
+    if (this.account?.key !== account.key) this.cachedTradeFriends = undefined;
     this.account = account;
     this.notes?.setAccount(account);
     this.listingHistory?.setAccount(account);
     this.pinned = pinned;
+    void this.loadCopies();
     this.renderAlbums();
     this.albumRefresh = fresh;
     void this.loadAlbums();
     this.refreshTrade();
+  }
+  private refreshTradeFromCache() {
+    const friends = this.cachedTradeFriends,
+      account = this.account,
+      families = this.details?.families;
+    if (!friends || !account || !families?.length) return;
+    void readTradeMatches(account.key, families, friends)
+      .then((result) => {
+        if (
+          this.closed ||
+          this.account !== account ||
+          this.cachedTradeFriends !== friends
+        )
+          return;
+        this.tradeResult = result;
+        this.renderTrade();
+      })
+      .catch(() => {});
   }
   refreshTrade(fresh = false) {
     this.tradeRequest?.abort();
@@ -1001,8 +1091,24 @@ export class Popup {
     this.renderTrade();
     if (this.selectedTab === "trade") void this.loadTrade(fresh);
   }
+  get usesPrivateData() {
+    return !!this.account;
+  }
+
+  async loadPrivateAccount() {
+    if (!this.context || this.closed) return;
+    try {
+      const account = await this.client.account(undefined, false);
+      if (!this.closed)
+        this.setAccount(account, this.settings.pinnedAlbums[account.key] ?? []);
+    } catch (error) {
+      if (!this.closed) this.albumsFailed(error);
+    }
+  }
+
   private selectTab(tab: PopupTab, remember = true) {
     this.selectedTab = tab;
+    if (tab !== "market" && !this.account) void this.loadPrivateAccount();
     if (remember) this.onLayoutChange({ tab });
     this.market.hidden = tab !== "market";
     this.listingArea.hidden = tab !== "history";
@@ -1045,8 +1151,11 @@ export class Popup {
     try {
       if ((await this.client.account(request.signal)).key !== accountKey)
         throw new Error("Your Kosmora account changed. Reopen the popup.");
-      const friends = await this.client.friends(request.signal, fresh);
+      const friends = (await hasFriendInterests(accountKey))
+        ? await this.client.friends(request.signal, fresh)
+        : [];
       if (!valid()) return;
+      this.cachedTradeFriends = friends;
       const result = await readTradeMatches(accountKey, families, friends);
       if (valid()) this.tradeResult = result;
     } catch (error) {
@@ -1065,7 +1174,7 @@ export class Popup {
     const area = this.tradeArea;
     area.replaceChildren(this.heading("Friends who may be interested"));
     if (this.insightError) {
-      area.append(note(this.insightError, true));
+      area.append(note(this.insightError.message, !this.missingNumberOne));
       return;
     }
     if (!this.account || !this.details) {
@@ -1124,9 +1233,38 @@ export class Popup {
     social.href = "/social";
     area.append(social);
   }
-  setCopies(chosen?: OwnedCopy, problem?: string) {
-    this.chosen = chosen;
-    this.copyProblem = problem;
+  private async loadCopies() {
+    if (!this.context || !this.account || this.closed) return;
+    const pinned = this.settings.pinnedAlbumsEnabled && this.pinned.length > 0;
+    const scope = this.account.key + ":" + pinned;
+    if (scope === this.copyScope) return;
+    this.copyScope = scope;
+    this.copyRequest?.abort();
+    const request = new AbortController();
+    this.copyRequest = request;
+    setRequestPriority(request.signal, "interactive");
+    this.copiesResolved = false;
+    this.ownedCopies = undefined;
+    this.chosen = undefined;
+    this.copyProblem = undefined;
+    try {
+      const result = await this.client.tooltipCopies(
+        this.context,
+        this.account.key,
+        pinned,
+        request.signal,
+      );
+      if (request.signal.aborted) return;
+      const { copies, chosen: matched } = result;
+      this.ownedCopies = matched && copies && copies[0]?.id !== matched.id
+        ? [matched, ...copies.filter(copy => copy.id !== matched.id)]
+        : copies;
+      this.chosen = this.ownedCopies?.[0];
+      this.copyProblem = result.problem;
+    } catch (error) {
+      if (request.signal.aborted) return;
+      this.copyProblem = messageOf(error);
+    }
     this.copiesResolved = true;
     this.renderAlbums();
     void this.loadAlbums();
@@ -1146,7 +1284,7 @@ export class Popup {
       !this.settings.pinnedAlbumsEnabled ||
       !this.albumVisible ||
       !this.copiesResolved ||
-      !this.details?.copies.length ||
+      !this.ownedCopies?.length ||
       !this.pinned.length ||
       this.albumRequest ||
       (!fresh && this.albums)
@@ -1185,8 +1323,17 @@ export class Popup {
     if (aside) h.append(el("span", "", aside));
     return h;
   }
+  setStatSettings(settings: Settings) {
+    this.settings = {
+      ...this.settings,
+      stats: settings.stats,
+      statBoxesEnabled: settings.statBoxesEnabled,
+    };
+    this.renderMarket();
+  }
   setSettings(settings: Settings) {
-    if (settings.fullScreenCenteredOnOpen) this.finishInteraction?.();
+    if (settings.fullScreenCenteredOnOpen || tooltipScale(settings.tooltipUiScale, settings.lockTooltipToBrowserZoom, this.browserZoom) !== this.scale)
+      this.finishInteraction?.();
     if (this.resizeBounds) {
       this.settings = {
         ...settings,
@@ -1204,6 +1351,12 @@ export class Popup {
     this.renderMarket();
     if (this.account)
       this.pinned = settings.pinnedAlbums[this.account.key] ?? [];
+    else if (
+      settings.pinnedAlbumsEnabled &&
+      Object.values(settings.pinnedAlbums).some((ids) => ids.length)
+    )
+      void this.loadPrivateAccount();
+    void this.loadCopies();
     this.renderAlbums();
     this.renderHeaderSignals();
     void this.loadAlbums();
@@ -1222,6 +1375,7 @@ export class Popup {
             false,
             undefined,
             this.context &&
+              this.settings.socialEnabled &&
               this.settings.friendTooltipEnabled &&
               this.friendTooltip
               ? (badge) =>
@@ -1240,6 +1394,9 @@ export class Popup {
       ? visibleStats(this.settings.stats)
       : [];
     this.statArea.hidden = !definitions.length;
+    this.metricError.textContent = this.missingNumberOne
+      ? ""
+      : this.insightError?.message ?? "";
     if (!definitions.length) {
       this.metrics.replaceChildren();
       return;
@@ -1250,35 +1407,17 @@ export class Popup {
         ? this.histories
         : {},
       FINISHES.filter((f) => !this.hidden.has(f)),
-      this.insightError,
+      this.insightError?.message,
       this.activeAuctions,
       definitions.some((d) => d.id === "saleRate")
         ? this.saleRates()
         : undefined,
     );
     this.metrics.replaceChildren(
-      ...definitions.map((d) => {
-        if (d.id !== "saleRate" || this.settings.collectSaleRateData)
-          return statBox(d, d.read(snapshot));
-        const tile = button(
-          "",
-          () => this.openSettings("stat-boxes"),
-          "metric metric-disabled",
-        );
-        tile.dataset.statId = d.id;
-        tile.setAttribute(
-          "aria-label",
-          "Sale Rate: Disabled. Open Tooltip Stat Boxes settings",
-        );
-        tile.append(el("strong", "", "Disabled"), el("span", "", d.label));
-        return tile;
-      }),
+      ...definitions.map((d) => statBox(d, d.read(snapshot))),
     );
     this.priceScope.textContent = definitions.some((d) => d.source === "prices")
       ? snapshot.priceNotice
-      : "";
-    this.metricError.textContent = definitions.some((d) => d.source === "card")
-      ? (this.insightError ?? "")
       : "";
   }
   private renderMarket() {
@@ -1286,15 +1425,9 @@ export class Popup {
     this.marketFrame = requestAnimationFrame(() => {
       this.marketFrame = 0;
       if (this.closed) return;
-      const restoreSalesFocus =
-        this.shadow.activeElement?.matches(".sales-toggle");
       this.renderMetrics();
       this.renderHeaderPrices();
       if (this.selectedTab === "market") this.renderMarketNow();
-      if (restoreSalesFocus)
-        this.market
-          .querySelector<HTMLButtonElement>(".sales-toggle")
-          ?.focus({ preventScroll: true });
     });
   }
   private renderMarketNow() {
@@ -1364,57 +1497,76 @@ export class Popup {
   }
   private renderHeaderPrices() {
     const marketName = this.details?.name ?? this.context?.name;
-    if (marketName) this.listedFor.href = marketSearchPath(marketName);
-    const finishes = FINISHES.filter((f) => !this.hidden.has(f));
-    const lastSale = lastSaleSummary(this.histories, finishes);
-    this.lastSold.hidden =
-      !finishes.length ||
-      finishes.every((finish) => {
-        const history = this.histories[finish];
-        return history && !(history instanceof Error) && history.count === 0;
-      });
+    const finish = this.displayedFinish;
+    if (!finish) return;
+    const history = this.histories[finish];
+    const useMedian = this.settings.useMedianOverlayPrice;
+    const sale = salePriceSummary(history, useMedian);
+    this.lastSold.setAttribute("aria-disabled", String(!sale.label));
     this.lastSold.replaceChildren(
       cardIcon("sale"),
-      el("span", "market-badge-label", lastSale.label),
+      el("span", "market-badge-label", sale.label ?? (useMedian ? "Median: -" : "Last Sale: -")),
     );
-    const saleStale = finishes.some((finish) =>
-      this.staleHistories.has(finish),
-    );
+    if (sale.numberOne) this.lastSold.append(numberOneIcon());
+    const saleStale = this.staleHistories.has(finish);
     this.lastSold.toggleAttribute("data-stale-price", saleStale);
     this.lastSold.title =
-      lastSale.title + (saleStale ? " Last known price." : "");
-    const price = this.lowestListingPrice;
-    this.listedFor.hidden = price === null;
-    this.headerPrices.hidden = this.lastSold.hidden && this.listedFor.hidden;
-    const label =
-      price instanceof Error
-        ? "Unavailable"
-        : price === null
-          ? "—"
-          : price === undefined
-            ? "Loading…"
-            : `$${formatKosmo(price)}`;
+      sale.title + (saleStale ? " Last known price." : "");
+    const listing = this.lowestListing;
+    const price = listing && !(listing instanceof Error) ? listing : undefined;
+    if (price && marketName) this.listedFor.href = marketSearchPath(marketName);
+    else this.listedFor.removeAttribute("href");
+    this.listedFor.setAttribute("aria-disabled", String(!this.listedFor.hasAttribute("href")));
+    const bids = price && this.settings.showAuctionBidCounts
+      ? auctionBidSuffix(price.bids)
+      : "";
+    const label = price ? `$${formatKosmo(price.price)}` : "-";
     this.listedFor.replaceChildren(
-      cardIcon("auction"),
+      auctionIcon(bids ? price?.bids : undefined),
       el("span", "market-badge-label", `Listed For: ${label}`),
     );
     this.listedFor.title =
-      price instanceof Error
-        ? price.message
-        : price === null
+      listing instanceof Error
+        ? listing.message
+        : listing === null
           ? "No active listings for this card."
-          : price === undefined
+          : listing === undefined
             ? "Loading the lowest listing price."
-            : `Lowest current listing price across all finishes: ${formatKosmo(price)} Kosmo.`;
+            : `Lowest observed auction price for ${FINISH_LABEL[finish]}: ${formatKosmo(listing.price)} Kosmo${bids}.`;
     this.listedFor.toggleAttribute("data-stale-price", this.listingPriceStale);
     if (this.listingPriceStale)
       this.listedFor.title = "Last known lowest listing price.";
-    if (marketName) this.listedFor.title += ` Find ${marketName} at Market.`;
+    this.listedFor.title += highlightOwnPrice(this.listedFor, price, this.listingPriceStale);
+    const fetchedAt =
+      this.context &&
+      this.client.peekAuction?.(this.context.subjectId, finish)?.fetchedAt;
+    if (fetchedAt)
+      this.listedFor.title +=
+        " Provider snapshot fetched " +
+        new Date(fetchedAt).toLocaleTimeString() +
+        ". Auction prices are delayed five minutes.";
+    if (price && marketName) this.listedFor.title += ` Find ${marketName} at Market.`;
+    this.listedFor.setAttribute("aria-label", `Listed For: ${label}${bids}. ${this.listedFor.title}`);
   }
   private saleRates(): SaleRates | undefined {
-    return this.settings.collectSaleRateData && this.details
-      ? saleRates(saleObservations.observations, this.details.subjectId)
-      : undefined;
+    if (!this.context) return;
+    const id = this.context.subjectId;
+    const cached = Object.fromEntries(
+      FINISHES.map((finish) => {
+        const history = this.histories[finish];
+        return [
+          finish,
+          {
+            history:
+              history && !(history instanceof Error)
+                ? history
+                : this.client.peekHistory?.(id, finish)?.value,
+            open: this.client.peekAuction?.(id, finish)?.value.count,
+          },
+        ];
+      }),
+    );
+    return saleRates(saleObservations.observations, id, Date.now(), cached);
   }
   private renderMarketHistory() {
     const available = FINISHES.filter((f) => !this.hidden.has(f)).flatMap(
@@ -1423,10 +1575,10 @@ export class Popup {
         return h && !(h instanceof Error) ? [h] : [];
       },
     );
-    const sales = available
-      .flatMap((h) => h.sales)
-      .sort((a, b) => Date.parse(b.soldAt) - Date.parse(a.soldAt));
-    if (sales.length) this.marketBody.append(this.chart(available));
+    const days = available
+      .flatMap(dailySalePrices)
+      .sort((a, b) => b.day.localeCompare(a.day));
+    if (days.length) this.marketBody.append(this.chart(days));
     const table = el("table", "stats");
     table.setAttribute("aria-label", "Market summaries by variant");
     const head = el("tr");
@@ -1463,17 +1615,11 @@ export class Popup {
       const sold = el(
         "td",
         "sale-rate",
-        !this.settings.collectSaleRateData
-          ? "Disabled"
-          : rate?.percent == null
-            ? "—"
-            : `${rate.percent}% (${rate.total})`,
+        rate?.percent == null ? "—" : `${rate.percent}% (${rate.total})`,
       );
-      sold.title = !this.settings.collectSaleRateData
-        ? "Sale Rate collection is disabled."
-        : rate?.total
-          ? `${rate.sold} of ${rate.total} observed ${FINISH_LABEL[f]} listings of this card sold (last 30 days).`
-          : `No settled ${FINISH_LABEL[f]} listings of this card observed yet.`;
+      sold.title = rate?.total
+        ? `Estimated from cached ${FINISH_LABEL[f]} sales and listings: ${rate.sold} of ${rate.total} sold.`
+        : "No cached sales or listings for this finish.";
       row.append(sold);
       tbody.append(row);
     }
@@ -1485,80 +1631,137 @@ export class Popup {
       if (h instanceof Error)
         this.marketBody.append(note(`${FINISH_LABEL[f]}: ${h.message}`, true));
     }
-    if (available.some((h) => !h.complete))
+    if (
+      available.some((h) => !h.complete && !h.daily?.length && h.sales.length)
+    )
       this.marketBody.append(
         note(
-          "The chart uses the returned sales sample. Counts and price summaries cover the reported window.",
+          "For variants with sampled sales, the chart and daily prices cover the returned sample.",
         ),
       );
-    if (sales.length) {
-      this.marketBody.append(
-        this.heading(
-          "Recent sales",
-          `Latest ${this.showAllSales ? sales.length : Math.min(5, sales.length)} of ${sales.length}`,
-        ),
-      );
-      const list = el("ol", "sales");
-      list.id = "kosmore-sales";
-      for (const s of this.showAllSales ? sales : sales.slice(0, 5)) {
-        const li = el("li"),
-          time = el(
-            "time",
-            "",
-            new Date(s.soldAt).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            }),
-          );
-        time.dateTime = s.soldAt;
-        time.title = new Date(s.soldAt).toLocaleString();
-        li.append(
-          time,
-          el("span", "finish", FINISH_LABEL[s.finish]),
-          el("b", "", formatKosmo(s.price)),
+    if (!days.length) {
+      if (available.length)
+        this.marketBody.append(
+          note(
+            available.some((h) => h.count || h.lastSale)
+              ? "Daily sale prices are unavailable for the selected variants."
+              : "No completed sales in the available variant histories.",
+          ),
         );
-        list.append(li);
-      }
-      this.marketBody.append(list);
-      if (sales.length > 5) {
-        const expand = button(
-          this.showAllSales ? "Show Less" : "Show All",
-          () => {
-            const restoreFocus = this.shadow.activeElement === expand;
-            this.showAllSales = !this.showAllSales;
-            this.renderMarket();
-            this.position();
-            if (restoreFocus)
-              this.market
-                .querySelector<HTMLButtonElement>(".sales-toggle")
-                ?.focus({ preventScroll: true });
-          },
-          "sales-toggle",
+      return;
+    }
+    const daily = el("table", "daily-prices");
+    daily.setAttribute("aria-label", "Daily sale prices by variant in Kosmo");
+    const headers = daily.createTHead().insertRow();
+    for (const title of [
+      "Day (UTC)",
+      "Variant",
+      "Sales",
+      "Min",
+      "Median",
+      "Max",
+    ]) {
+      const th = el("th", "", title);
+      th.scope = "col";
+      headers.append(th);
+    }
+    const formatDay = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+    let group: HTMLTableSectionElement;
+    for (const [index, prices] of days.entries()) {
+      const row = el("tr");
+      if (prices.day !== days[index - 1]?.day) {
+        group = daily.createTBody();
+        const dateHeader = el("th");
+        dateHeader.scope = "rowgroup";
+        dateHeader.rowSpan = 0;
+        const time = el(
+          "time",
+          "",
+          formatDay.format(new Date(prices.day + "T00:00:00Z")),
         );
-        expand.setAttribute("aria-expanded", String(this.showAllSales));
-        expand.setAttribute("aria-controls", list.id);
-        this.marketBody.append(expand);
+        time.dateTime = prices.day;
+        dateHeader.append(time);
+        row.append(dateHeader);
       }
-    } else if (available.length)
-      this.marketBody.append(
-        note("No completed sales in the available variant histories."),
+      const key = prices.day + "/" + prices.finish;
+      row.dataset.dailyRow = key;
+      row.toggleAttribute("data-selected", this.selectedDay === key);
+      const variant = el(
+        "button",
+        "daily-variant",
+        FINISH_LABEL[prices.finish],
       );
+      variant.type = "button";
+      variant.setAttribute(
+        "aria-label",
+        "Highlight " +
+          prices.day +
+          " " +
+          FINISH_LABEL[prices.finish] +
+          " on chart",
+      );
+      const cell = el("td");
+      cell.append(variant);
+      row.append(cell);
+      row.addEventListener("click", () => this.selectDay(key, "point"));
+      for (const value of [
+        prices.count.toLocaleString(),
+        prices.min,
+        prices.median,
+        prices.max,
+      ])
+        row.append(el("td", "", value));
+      group!.append(row);
+    }
+    this.marketBody.append(this.heading("Daily sale prices", "Kosmo"), daily);
   }
-  private chart(histories: MarketHistory[]) {
+  private selectDay(key: string, target: "point" | "row") {
+    this.selectedDay = key;
+    for (const element of this.marketBody.querySelectorAll<
+      HTMLElement | SVGCircleElement
+    >("[data-daily-point],[data-daily-row]")) {
+      const selected =
+        (element.dataset.dailyPoint ?? element.dataset.dailyRow) === key;
+      element.toggleAttribute("data-selected", selected);
+      if (element.dataset.dailyPoint)
+        element.setAttribute("aria-pressed", String(selected));
+      if (!selected) continue;
+      const focus =
+        target === "point"
+          ? element.dataset.dailyPoint
+            ? element
+            : undefined
+          : element.querySelector<HTMLButtonElement>(".daily-variant");
+      if (focus) {
+        focus.focus({ preventScroll: true });
+        element.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
+  }
+  private chart(days: DailySalePrice[]) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 400 130");
     svg.classList.add("chart");
-    svg.setAttribute("role", "img");
+    svg.setAttribute("role", "group");
     svg.setAttribute(
       "aria-label",
-      "Completed sale prices over the last 30 days, separated by variant",
+      "Daily median sale prices by finish. Select a point to see its history row.",
     );
-    const sales = histories.flatMap((h) => h.sales),
-      values = sales.map((s) => BigInt(s.price));
-    const low = values.reduce((a, b) => (a < b ? a : b)),
-      high = values.reduce((a, b) => (a > b ? a : b)),
-      range = high - low || 1n;
-    const start = Date.now() - 30 * 86400000;
+    // Use seven decimal places to retain half-micro medians.
+    const median = (day: DailySalePrice) => {
+      const [whole, fraction = ""] = day.median.replaceAll(",", "").split(".");
+      return BigInt(whole + fraction.padEnd(7, "0"));
+    };
+    const values = days.map(median);
+    const low = values.reduce((a, b) => (a < b ? a : b));
+    const high = values.reduce((a, b) => (a > b ? a : b));
+    const range = high - low || 1n;
+    const span = 29 * 86_400_000;
+    const start = Date.parse(new Date().toISOString().slice(0, 10)) - span;
     for (const y of [20, 55, 90]) {
       const line = document.createElementNS(svg.namespaceURI, "line");
       for (const [k, v] of Object.entries({
@@ -1571,40 +1774,64 @@ export class Popup {
         line.setAttribute(k, String(v));
       svg.append(line);
     }
-    for (const h of histories) {
-      const points = [...h.sales]
-        .sort((a, b) => Date.parse(a.soldAt) - Date.parse(b.soldAt))
-        .map((s) => ({
-          sale: s,
+    for (const finish of FINISHES) {
+      const points = days
+        .filter((day) => day.finish === finish)
+        .sort((a, b) => a.day.localeCompare(b.day))
+        .map((day) => ({
+          day,
           x:
             12 +
-            Math.max(
-              0,
-              Math.min(1, (Date.parse(s.soldAt) - start) / (30 * 86400000)),
-            ) *
+            Math.max(0, Math.min(1, (Date.parse(day.day) - start) / span)) *
               376,
-          y: 90 - Number(((BigInt(s.price) - low) * 70000n) / range) / 1000,
+          y: 90 - Number(((median(day) - low) * 70000n) / range) / 1000,
         }));
+      if (!points.length) continue;
       const path = document.createElementNS(svg.namespaceURI, "polyline");
       path.setAttribute("points", points.map((p) => `${p.x},${p.y}`).join(" "));
       path.setAttribute("fill", "none");
-      path.setAttribute("stroke", COLORS[h.finish]);
+      path.setAttribute("stroke", COLORS[finish]);
       path.setAttribute("stroke-opacity", ".65");
       svg.append(path);
       for (const p of points) {
         const circle = document.createElementNS(svg.namespaceURI, "circle");
         circle.setAttribute("cx", String(p.x));
         circle.setAttribute("cy", String(p.y));
-        circle.setAttribute("r", "3");
-        circle.setAttribute("fill", COLORS[h.finish]);
+        circle.setAttribute("r", "5.5");
+        circle.setAttribute("fill", COLORS[finish]);
         const title = document.createElementNS(svg.namespaceURI, "title");
-        title.textContent = `${FINISH_LABEL[h.finish]} · ${formatKosmo(p.sale.price)} Kosmo · ${new Date(p.sale.soldAt).toLocaleString()}`;
+        const { day, count, min, average, max } = p.day;
+        const key = day + "/" + finish;
+        const date = day.slice(8) + "/" + day.slice(5, 7);
+        const label = [
+          date,
+          "Sales " + count,
+          "Min $" + min,
+          "Avg " + (average === undefined ? "—" : "$" + average),
+          "Max $" + max,
+          FINISH_LABEL[finish],
+        ].join(" - ");
+        title.textContent = label;
+        circle.setAttribute("data-daily-point", key);
+        circle.toggleAttribute("data-selected", key === this.selectedDay);
+        circle.setAttribute("role", "button");
+        circle.setAttribute("aria-pressed", String(key === this.selectedDay));
+        circle.setAttribute("tabindex", "0");
+        circle.setAttribute("aria-label", label);
+        circle.addEventListener("click", () => this.selectDay(key, "row"));
+        circle.addEventListener("keydown", (event: Event) => {
+          const keyEvent = event as KeyboardEvent;
+          if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+            keyEvent.preventDefault();
+            this.selectDay(key, "row");
+          }
+        });
         circle.append(title);
         svg.append(circle);
       }
     }
     for (const [x, text] of [
-      [12, "30 days ago"],
+      [12, "Last 30 days"],
       [340, "Today"],
     ] as const) {
       const t = document.createElementNS(svg.namespaceURI, "text");
@@ -1628,19 +1855,26 @@ export class Popup {
     if (!this.account) {
       if (showAlbums)
         area.append(
-          note(this.albumError ?? "Loading your albums…", !!this.albumError),
+          note(
+            this.albumError ??
+              "Open this card in Kosmora to verify your copies.",
+            !!this.albumError,
+          ),
         );
       return;
     }
-    const copies = this.details?.copies ?? [];
-    if (this.copyProblem) area.append(note(this.copyProblem, true));
+    const copies = this.ownedCopies ?? [];
+    if (this.copyProblem && !this.chosen)
+      area.append(note(this.copyProblem, true));
     if (!copies.length) {
-      if (showAlbums)
+      if (showAlbums && !this.copyProblem)
         area.append(
           note(
-            this.details
-              ? "Own a copy of this card to add it to an album."
-              : "Loading owned copies…",
+            !this.copiesResolved
+              ? "Loading owned copies…"
+              : this.ownedCopies
+                ? "Own a copy of this card to add it to an album."
+                : "Open this card in Kosmora to verify your copies.",
           ),
         );
       return;
@@ -1654,9 +1888,6 @@ export class Popup {
       const label = el("label", "copy-label", "Choose an owned copy");
       const select = el("select");
       select.setAttribute("aria-label", "Owned copy");
-      const blank = el("option", "", "Select a copy…");
-      blank.value = "";
-      select.append(blank);
       for (const c of copies) {
         const o = el(
           "option",
@@ -1704,11 +1935,9 @@ export class Popup {
         ? "Unavailable"
         : album.contains
           ? "Already added"
-          : album.items >= 2000
-            ? "Album full"
-            : !selected
-              ? "Choose a copy"
-              : undefined;
+          : !selected
+            ? "Choose a copy"
+            : undefined;
       if (why) b.append(el("small", "", why));
       b.disabled = !!why || this.pending;
       tile.append(b);
@@ -1748,7 +1977,7 @@ export class Popup {
   }
   private selectedCopy(): OwnedCopy | undefined {
     if (!this.copiesResolved) return undefined;
-    const copies = this.details?.copies ?? [];
+    const copies = this.ownedCopies ?? [];
     return (
       this.chosen ??
       (!this.copyProblem && copies.length === 1 ? copies[0] : undefined)
@@ -1761,26 +1990,32 @@ export class Popup {
       copy.state !== "available" ||
       this.pending ||
       this.openingCopyAction;
-    this.sellButton.title = !this.details
+    const loading =
+      !this.copiesResolved && (!!this.copyRequest || !this.details);
+    this.sellButton.title = loading
       ? "Loading owned copies…"
-      : !this.details.copies.length
-        ? "Own a copy of this card to sell it."
-        : !copy
-          ? "Choose an owned copy below to sell it."
-          : copy.state !== "available"
-            ? "This copy is not available to sell."
-            : "Open the sell form for this owned copy";
+      : !this.ownedCopies
+        ? "Open this card in Kosmora to verify ownership."
+        : !this.ownedCopies.length
+          ? "Own a copy of this card to sell it."
+          : !copy
+            ? "Choose an owned copy below to sell it."
+            : copy.state !== "available"
+              ? "This copy is not available to sell."
+              : "Open the sell form for this owned copy";
     for (const [action, control] of [
       ["gift", this.giftButton],
       ["trade", this.tradeButton],
     ] as const) {
-      const problem = !this.details
+      const problem = loading
         ? "Loading owned copies…"
-        : !this.details.copies.length
-          ? `Own a copy of this card to ${action} it.`
-          : !copy
-            ? `Choose an owned copy to ${action} it.`
-            : transferProblem(copy, action);
+        : !this.ownedCopies
+          ? "Open this card in Kosmora to verify ownership."
+          : !this.ownedCopies.length
+            ? `Own a copy of this card to ${action} it.`
+            : !copy
+              ? `Choose an owned copy to ${action} it.`
+              : transferProblem(copy, action);
       control.disabled =
         !!problem || !this.account || this.pending || this.openingCopyAction;
       control.title = problem ?? `Open the ${action} form for this owned copy`;
@@ -1799,18 +2034,13 @@ export class Popup {
     if (!this.status.isConnected) this.albumArea.append(this.status);
     this.renderSell();
     try {
-      if (
-        (await this.client.account(undefined, action !== "sell")).key !==
-        accountKey
-      )
-        throw new Error("Your Kosmora account changed. Reopen the popup.");
-      const fresh = await this.client.insights(
+      const owned = await this.client.verifiedCopy(
         this.context.subjectId,
-        undefined,
-        true,
+        copy.id,
+        accountKey,
       );
-      const owned = fresh.copies.find((c) => c.id === copy.id);
-      if (!owned) throw new Error("You no longer own this copy.");
+      if (action === "sell" && owned.state !== "available")
+        throw new Error("This copy is no longer available to sell.");
       if (action !== "sell") {
         const problem = transferProblem(owned, action);
         if (problem) throw new Error(problem);

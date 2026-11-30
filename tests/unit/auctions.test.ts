@@ -5,7 +5,9 @@ import {
   parseAuctionPage,
 } from "../../src/kosmora/auctions";
 import { GameClient } from "../../src/kosmora/client";
-import { auction, auctionPage } from "../fixtures/auctions";
+import { auction } from "../fixtures/auctions";
+import { card, COPY_A, COPY_B, me } from "../fixtures/data";
+import { myListing, myListingPage } from "../fixtures/my-listings";
 
 const withoutListings = <T extends { listings: unknown }>({
   listings: _listings,
@@ -13,6 +15,31 @@ const withoutListings = <T extends { listings: unknown }>({
 }: T) => summary;
 
 afterEach(() => vi.restoreAllMocks());
+
+it("opens the displayed most-bid owned auction for the finish using its native ID", async () => {
+  const rows = [
+    myListing(1, "42", { state: "open", group: "selling", startPrice: "1", bids: 2, endsAt: "2099-01-01" }),
+    myListing(2, "42", { state: "open", group: "selling", startPrice: "1", bids: 11, endsAt: "2099-01-01" }),
+    myListing(3, "42", { state: "open", group: "selling", startPrice: "2", bids: 15, endsAt: "2099-01-01", veil: true }),
+  ];
+  const detail = card();
+  const copies = [COPY_A, COPY_B].map((id, i) => ({
+    ...detail.copies[0], id, auction_id: rows[i].id, veil: false, fullArt: null,
+  }));
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    if (input === "/api/me") return Response.json(me);
+    if (input === "/api/collection/42") return Response.json({ ...detail, copies });
+    expect(String(input)).toContain("/api/me/auctions?");
+    return Response.json(myListingPage(rows));
+  });
+  const client = new GameClient(fetcher);
+  const signal = new AbortController().signal;
+  const displayed = { id: "a".repeat(24), finish: "plain" as const, startPrice: "1", endsAt: "2099-01-01", bids: 11 };
+  expect(await client.ownAuctionFor("42", "plain", "fixtureplayer", signal, displayed)).toBe(rows[1].id);
+  expect(await client.ownAuctionFor("42", "plain", "fixtureplayer", signal)).toBe(rows[1].id);
+  await expect(client.ownAuctionFor("42", "plain", "fixtureplayer", signal, { ...displayed, startPrice: "42" })).rejects.toThrow("no longer available");
+  await expect(client.ownAuctionFor("42", "plain", "anotherplayer", signal)).rejects.toThrow("account changed");
+});
 
 it("finds the lowest current listing price using bids before starting prices and exact active subjects", async () => {
   const read = vi
@@ -137,28 +164,52 @@ it("rejects malformed results and pagination without returning a partial count",
     })),
   ).rejects.toThrow("result page");
 });
-it("caches auction reads for 60 seconds, refreshes explicitly, and isolates accounts", async () => {
-  let account = "FirstPlayer";
-  const fetcher = vi.fn(async (input: RequestInfo | URL) =>
-    Response.json(
-      String(input) === "/api/me" ? { handle: account } : auctionPage(),
-    ),
+it("filters elapsed auctions from the Services snapshot and refreshes the tab view on account changes", async () => {
+  let handle = "FirstPlayer";
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    expect(input).toBe("/api/me");
+    return Response.json({ handle });
+  });
+  const send = vi.fn(
+    async ({ requestId }: { requestId: string; account: string }) => ({
+      requestId,
+      ok: true,
+      data: {
+        "42": {
+          stale: false,
+          listings: [],
+          listingsUntil: Date.now() + 300_000,
+          until: Date.now() + 300_000,
+          card: {
+            auctions: [
+              { finish: "plain", price: "10", endsAt: "2000-01-01T00:00:00Z" },
+              { finish: "veil", price: "2", endsAt: "2099-01-01T00:00:00Z" },
+              { finish: "plain", price: "30", bids: 8, endsAt: "2099-01-01T00:00:00Z" },
+              { finish: "plain", price: "20", bids: 1, endsAt: "2099-01-01T00:00:00Z" },
+            ],
+          },
+        },
+      },
+    }),
   );
-  const client = new GameClient(fetcher as typeof fetch);
-  await client.account();
-  expect(await client.activeAuctions("42", "Card")).toBe(2);
-  expect(await client.lowestListingPrice("42", "Card")).toBe("10000000");
-  await client.activeAuctions("42", "Card");
-  expect(fetcher).toHaveBeenCalledTimes(2);
-  await client.activeAuctions("42", "Card", undefined, true);
-  expect(fetcher).toHaveBeenCalledTimes(3);
-  const now = Date.now();
-  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 60_001);
-  await client.activeAuctions("42", "Card");
-  expect(fetcher).toHaveBeenCalledTimes(4);
-  clock.mockRestore();
-  account = "SecondPlayer";
-  await client.account();
-  await client.activeAuctions("42", "Card");
-  expect(fetcher).toHaveBeenCalledTimes(6);
+  vi.stubGlobal("chrome", { runtime: { sendMessage: send } });
+  try {
+    const client = new GameClient(fetcher as typeof fetch);
+    await client.account();
+    expect(await client.activeAuctions("42", "plain")).toBe(2);
+    expect(client.peekAuction("42", "plain")?.value.lowestListing).toEqual({price: "20", bids: 1});
+    expect(await client.lowestListing("42", "veil")).toEqual({price: "2", bids: undefined});
+    expect(await client.activeAuctions("42", "fullart")).toBe(0);
+    handle = "SecondPlayer";
+    await client.account();
+    expect(client.peekAuction("42", "plain")).toBeUndefined();
+    expect(await client.lowestListing("42", "plain")).toEqual({price: "20", bids: 1});
+    expect(send.mock.calls.map(([call]) => call.account)).toEqual([
+      "firstplayer",
+      "secondplayer",
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

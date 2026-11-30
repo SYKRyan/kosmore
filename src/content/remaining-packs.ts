@@ -1,70 +1,114 @@
 import type { GameClient } from "../kosmora/client";
 import { observePage } from "./page-changes";
-import { NEXT_PACK } from "./pack-opening-hotkeys";
+import { nextPackButton } from "./pack-opening-hotkeys";
+import actionCss from "./pack-summary-actions.css?inline";
 import { el } from "./ui";
 
+interface Recap {
+  href: string;
+  excluded: Set<string>;
+  count?: number;
+  checkingCount?: boolean;
+  countFailed?: boolean;
+}
+
 export class RemainingPacks {
-  private request?: {
-    button: HTMLElement;
-    key: string;
-    abort: AbortController;
-  };
+  private recap?: Recap;
   private label = el("p", "ko-mega-progress");
+  private countText = el("span");
+  private refreshButton = el("button");
 
   constructor(
-    private client: Pick<GameClient, "readyPackIds">,
+    private client: GameClient,
     private enabled: () => boolean,
   ) {
     this.label.setAttribute("data-kosmore-remaining-packs", "");
-    this.label.style.marginBlockStart = "-4px";
+    this.countText.ariaLive = "polite";
+    this.refreshButton.type = "button";
+    this.refreshButton.title = "Refresh available pack count";
+    this.refreshButton.ariaLabel = this.refreshButton.title;
+    this.refreshButton.addEventListener("click", event => {
+      const recap = this.recap;
+      if (!event.isTrusted || !recap || recap.href !== location.href ||
+          recap.checkingCount || !this.nextButton()) return;
+      void this.checkCount(recap, true);
+      this.refresh();
+    });
+    this.label.append(this.countText, this.refreshButton);
   }
 
   start() {
-    observePage(() => {
-      if (
-        this.request ||
-        (this.enabled() && location.pathname === "/packs/open")
-      )
+    document.head.append(el("style", "", actionCss));
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) {
+        this.recap = undefined;
         this.refresh();
+      }
     });
+    this.client.onAccountChange(() => {
+      this.recap = undefined;
+      this.refresh();
+    });
+    observePage(() => this.refresh());
     this.refresh();
   }
 
+  private nextButton() {
+    if (!this.enabled() || location.pathname !== "/packs/open") return;
+    const summary = document.querySelector(".ko-summary");
+    const next = summary && nextPackButton(summary);
+    if (next && !next.closest('[hidden], [inert], [aria-hidden="true"]')) return next;
+  }
+
   refresh() {
-    const button =
-      this.enabled() && location.pathname === "/packs/open"
-        ? document.querySelector<HTMLElement>(`.ko-summary ${NEXT_PACK}`)
-        : null;
-    if (!button) {
-      this.request?.abort.abort();
-      this.request = undefined;
+    const next = this.nextButton();
+    const params = new URLSearchParams(location.search);
+    const shown = params.get("id") || params.get("resume") || params.get("batch");
+    if (!next || !shown || params.get("replay") === "1") {
       this.label.remove();
+      if (this.recap?.href !== location.href) this.recap = undefined;
       return;
     }
-    const params = new URLSearchParams(location.search);
-    const shown =
-      params.get("id") ?? params.get("resume") ?? params.get("batch");
-    const key = shown
-      ? [shown, params.get("held")].filter(Boolean).join(",").toLowerCase()
-      : "";
-    if (this.request?.button === button && this.request.key === key) return;
-    this.request?.abort.abort();
-    this.request = undefined;
-    this.label.remove();
-    if (!key || params.get("replay") === "1") return;
-    const abort = new AbortController();
-    this.request = { button, key, abort };
-    const excluded = new Set(key.split(","));
-    void this.client
-      .readyPackIds(abort.signal)
-      .then((ids) => {
-        if (abort.signal.aborted || !button.isConnected) return;
-        const count = ids.filter((id) => !excluded.has(id)).length;
-        this.label.textContent = `${count.toLocaleString()} ${count === 1 ? "pack" : "packs"} ready`;
-        button.before(this.label);
-      })
-      .catch(() => {
-        // The native action remains usable if inventory is unavailable.
-      });
+    if (this.recap?.href !== location.href) {
+      const excluded = new Set([shown, params.get("held") ?? ""].join(",").toLowerCase().split(","));
+      const recap: Recap = this.recap = { href: location.href, excluded };
+      void this.checkCount(recap);
+    }
+    const recap = this.recap;
+    if (recap.count !== undefined || recap.countFailed) {
+      const text = recap.countFailed || recap.count === undefined
+        ? "Pack count unavailable"
+        : `${recap.count.toLocaleString()} ${recap.count === 1 ? "pack" : "packs"} ready`;
+      if (this.countText.textContent !== text) this.countText.textContent = text;
+      this.refreshButton.disabled = !!recap.checkingCount;
+      const stack = next.parentElement!;
+      if (stack.lastElementChild !== this.label) stack.append(this.label);
+    } else this.label.remove();
+  }
+
+  private async checkCount(recap: Recap, fresh = false) {
+    recap.checkingCount = true;
+    try {
+      const ids = await this.client.readyPackIds(undefined, fresh);
+      if (fresh || recap.count === undefined)
+        recap.count = ids.filter(id => !recap.excluded.has(id)).length;
+      recap.countFailed = false;
+    } catch {
+      if (fresh || recap.count === undefined) {
+        recap.count = undefined;
+        recap.countFailed = true;
+      }
+    } finally {
+      recap.checkingCount = false;
+      if (this.recap === recap) this.refresh();
+    }
+  }
+
+  inventory(ids: string[]) {
+    const recap = this.recap;
+    if (!recap || recap.href !== location.href) return;
+    recap.count = ids.filter(id => !recap.excluded.has(id)).length;
+    recap.countFailed = false;
+    this.refresh();
   }
 }

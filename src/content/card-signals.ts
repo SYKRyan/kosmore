@@ -1,34 +1,69 @@
+import { latestSale } from "../shared/last-sale";
+import { finishOf } from "../shared/sale-observations";
 import { ReadCache } from "../shared/cache";
 import {
   setRequestPriority,
   type RequestPriority,
 } from "../shared/request-scheduler";
 import {
-  FINISHES,
   type Account,
+  type AuctionPrice,
   type CardInsights,
   type Finish,
   type Friend,
   type KosmoraClient,
   type Settings,
-  type Sale,
+  type MarketSale,
 } from "../shared/types";
-import { matchFriends, readFriendPreferences } from "../shared/trade-matches";
+import {
+  hasFriendInterests,
+  matchFriends,
+  readFriendPreferences,
+} from "../shared/trade-matches";
 import type { FriendReminder } from "../shared/friend-reminders";
 import { ApiError } from "../kosmora/client";
 export interface CardSignals {
   onSale: boolean;
+  saleHighlight?: import("../shared/types").SaleHighlight;
+  ownListing?: import("../shared/services").ServicesListing;
   activeAuctions: boolean;
   saleHistory: boolean;
   interestedFriends: number;
   quest: boolean;
-  lastSale?: Sale;
-  lowestListingPrice?: string;
+  lastSale?: MarketSale;
+  medianPrice?: string;
+  lowestListing?: AuctionPrice;
   staleLastSale?: boolean;
   staleListingPrice?: boolean;
+  auctionFetchedAt?: number;
   marketName?: string;
 }
-export type OverlaySettings = Pick<
+export function overlaySalePrice(signals: CardSignals, useMedian: boolean) {
+  return useMedian ? signals.medianPrice : signals.lastSale?.price;
+}
+export function sameOverlaySignals(a: CardSignals, b: CardSignals) {
+  return (
+    a === b ||
+    (a.onSale === b.onSale &&
+      a.saleHighlight === b.saleHighlight &&
+      a.ownListing === b.ownListing &&
+      a.activeAuctions === b.activeAuctions &&
+      a.saleHistory === b.saleHistory &&
+      a.quest === b.quest &&
+      a.interestedFriends === b.interestedFriends &&
+      a.lastSale?.price === b.lastSale?.price &&
+      a.medianPrice === b.medianPrice &&
+      !!a.lastSale?.numberOne === !!b.lastSale?.numberOne &&
+      a.lowestListing?.price === b.lowestListing?.price &&
+      a.lowestListing?.bids === b.lowestListing?.bids &&
+      a.lowestListing?.soleOwnListing === b.lowestListing?.soleOwnListing &&
+      !!a.staleLastSale === !!b.staleLastSale &&
+      !!a.staleListingPrice === !!b.staleListingPrice &&
+      a.auctionFetchedAt === b.auctionFetchedAt &&
+      a.marketName === b.marketName)
+  );
+}
+export type OverlaySettings = Partial<Pick<Settings, "showAuctionBidCounts">> & Pick<
   Settings,
   | "cardOverlaysEnabled"
   | "showOnSaleOverlay"
@@ -38,8 +73,7 @@ export type OverlaySettings = Pick<
   | "showLastSalePriceOverlay"
   | "showFriendInterestOverlay"
   | "showQuestOverlay"
-> &
-  Partial<Pick<Settings, "collectSaleRateData">>;
+>;
 export class CardSignalProvider {
   private cache = new ReadCache(150, 60_000);
   private progress = new Map<
@@ -56,18 +90,19 @@ export class CardSignalProvider {
   constructor(
     private client: Pick<
       KosmoraClient,
+      | "saleStatus"
       | "account"
       | "friends"
       | "history"
       | "hasSaleHistory"
       | "hasActiveAuctions"
       | "insights"
-      | "questSubjects"
       | "activeAuctions"
-      | "lowestListingPrice"
+      | "lowestListing"
       | "peekAuction"
       | "peekHistory"
     >,
+    private onFriendCardsNeeded?: () => void,
   ) {}
   reset() {
     this.abort.abort();
@@ -75,6 +110,12 @@ export class CardSignalProvider {
     this.cache.clear();
     this.context.clear();
     this.progress.clear();
+  }
+  invalidateCards(ids: ReadonlySet<string>) {
+    const matches = (key: string) => ids.has(key.slice(0, key.indexOf(":")));
+    this.cache.deleteMatching(matches);
+    for (const key of this.progress.keys())
+      if (matches(key)) this.progress.delete(key);
   }
   private friendPreferences(
     account: Account,
@@ -141,25 +182,26 @@ export class CardSignalProvider {
       ),
       priority,
     );
-    const account = await this.context.get(
-      "account",
-      (shared) =>
-        this.client.account(setRequestPriority(shared, priority), false),
-      false,
-      demand,
-    );
+    const privateAccount = () =>
+      this.context.get(
+        "account",
+        (shared) =>
+          this.client.account(setRequestPriority(shared, priority), false),
+        false,
+        demand,
+      );
     demand.throwIfAborted();
     const key = [
-      account.key,
       id,
+      displayedFinish,
       settings.showOnSaleOverlay,
       settings.showActiveAuctionsOverlay,
       settings.showLowestListingPriceOverlay,
+      settings.showAuctionBidCounts,
       settings.showSaleHistoryOverlay,
       settings.showLastSalePriceOverlay,
       settings.showFriendInterestOverlay,
       settings.showQuestOverlay,
-      settings.collectSaleRateData,
       !!onBadgesReady,
     ].join(":");
     const empty = (): CardSignals => ({
@@ -207,9 +249,6 @@ export class CardSignalProvider {
             AbortSignal.any([shared, workAbort.signal]),
             priority,
           );
-          const priceSignal = recap
-            ? setRequestPriority(AbortSignal.any([signal]), "background")
-            : signal;
           let failed = false;
           const publish = (patch: Partial<CardSignals>) => {
             if (failed || signal.aborted) return;
@@ -259,125 +298,62 @@ export class CardSignalProvider {
             (details ??= this.client.insights(id, signal, false));
           if (settings.showOnSaleOverlay)
             add(async () => {
-              const card = await insights();
+              await privateAccount();
+              const card = await this.client.insights(id, signal, false, true);
               publish({
-                onSale: card.copies.some((copy) => !!copy.auctionId),
+                onSale:
+                  this.client.saleStatus?.(id, displayedFinish) ?? card.copies.some((copy) => !!copy.auctionId && copy.finishKnown !== false && finishOf(copy.variant) === displayedFinish),
               });
             });
           if (settings.showQuestOverlay)
             add(async () => {
-              const subjects = await this.context.get(
-                "quests",
-                (shared) =>
-                  this.client
-                    .questSubjects(setRequestPriority(shared, priority))
-                    .then((ids) => new Set(ids)),
-                false,
-                signal,
-              );
-              publish({ quest: subjects.has(id) });
+              const card = await insights();
+              publish({ quest: card.questMember ?? false });
             });
           if (settings.showSaleHistoryOverlay)
-            add(async (ready) => {
-              let lastSale: Sale | undefined;
-              let historyFailed = false;
-              let hasSales = false;
+            add(async () => {
+              if (
+                !settings.showLastSalePriceOverlay &&
+                this.client.hasSaleHistory
+              ) {
+                publish({
+                  saleHistory: await this.client.hasSaleHistory(
+                    id,
+                    displayedFinish,
+                    signal,
+                  ),
+                });
+                return;
+              }
               if (settings.showLastSalePriceOverlay) {
-                const hits = FINISHES.map((finish) =>
-                  this.client.peekHistory?.(id, finish),
-                );
+                const hit = this.client.peekHistory?.(id, displayedFinish);
                 const now = Date.now();
-                if (hits.every((hit) => hit && now - hit.until < 86_400_000)) {
-                  const cached = hits
-                    .flatMap((hit) => hit!.value.sales)
-                    .filter(
-                      (sale) =>
-                        Date.parse(sale.soldAt) >= now - 30 * 86_400_000,
-                    )
-                    .reduce<Sale | undefined>(
-                      (latest, sale) =>
-                        !latest ||
-                        Date.parse(sale.soldAt) > Date.parse(latest.soldAt)
-                          ? sale
-                          : latest,
-                      undefined,
-                    );
-                  if (cached)
+                if (hit && now - hit.until < 86_400_000) {
+                  const cached = latestSale(hit.value);
+                  const recent = cached && Date.parse(cached.soldAt) >= now - 30 * 86_400_000;
+                  if (recent || (!cached && hit.value.median != null))
                     publish({
                       saleHistory: true,
                       lastSale: cached,
-                      staleLastSale: hits.some((hit) => hit!.stale),
+                      medianPrice: hit.value.median ?? undefined,
+                      staleLastSale: hit.stale,
                     });
                 }
               }
-              const check = async (finish: Finish, readSignal = signal) => {
-                try {
-                  if (
-                    !settings.showLastSalePriceOverlay &&
-                    this.client.hasSaleHistory
-                  ) {
-                    const present = await this.client.hasSaleHistory(
-                      id,
-                      finish,
-                      signal,
-                    );
-                    if (present) publish({ saleHistory: true });
-                    return present;
-                  }
-                  const history = await this.client.history(
-                    id,
-                    finish,
-                    readSignal,
-                  );
-                  if (history.count > 0) {
-                    hasSales = true;
-                    publish({ saleHistory: true });
-                  }
-                  if (settings.showLastSalePriceOverlay)
-                    for (const sale of history.sales)
-                      if (
-                        !lastSale ||
-                        Date.parse(sale.soldAt) > Date.parse(lastSale.soldAt)
-                      )
-                        lastSale = sale;
-                  return history.count > 0;
-                } catch (error) {
-                  historyFailed = true;
-                  if (
-                    error instanceof ApiError &&
-                    (error.status === 429 || error.status === 401)
-                  )
-                    throw error;
-                  return false;
-                }
-              };
-              const finishes = [
+              const history = await this.client.history(
+                id,
                 displayedFinish,
-                ...FINISHES.filter((f) => f !== displayedFinish),
-              ];
-              if (settings.showLastSalePriceOverlay) {
-                if (recap) {
-                  for (const [index, finish] of finishes.entries()) {
-                    if (!(await check(finish))) continue;
-                    ready();
-                    await Promise.all(
-                      finishes
-                        .slice(index + 1)
-                        .map((rest) => check(rest, priceSignal)),
-                    );
-                    break;
-                  }
-                } else
-                  await Promise.all(finishes.map((finish) => check(finish)));
-                if (!historyFailed && (lastSale || current.value.lastSale))
-                  publish({
-                    saleHistory: hasSales,
-                    lastSale,
-                    staleLastSale: undefined,
-                  });
-              } else {
-                for (const finish of finishes) if (await check(finish)) break;
-              }
+                signal,
+              );
+              publish({
+                saleHistory: history.count > 0 || !!history.lastSale,
+                ...(settings.showLastSalePriceOverlay && {
+                  lastSale: latestSale(history),
+                  medianPrice: history.median ?? undefined,
+                  staleLastSale: this.client.peekHistory?.(id, displayedFinish)
+                    ?.stale,
+                }),
+              });
             });
           if (settings.showActiveAuctionsOverlay)
             add(async (ready) => {
@@ -386,14 +362,15 @@ export class CardSignalProvider {
                 publish({ activeAuctions: true, marketName: card.name });
                 if (recap) ready();
               };
+              const needListing = settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts;
               if (
-                !settings.showLowestListingPriceOverlay &&
+                !needListing &&
                 this.client.hasActiveAuctions
               ) {
                 if (
                   await this.client.hasActiveAuctions(
                     id,
-                    card.name,
+                    displayedFinish,
                     signal,
                     matched,
                   )
@@ -401,59 +378,71 @@ export class CardSignalProvider {
                   matched();
                 return;
               }
-              const cached = settings.showLowestListingPriceOverlay
-                ? this.client.peekAuction?.(id, card.name)
+              const cached = needListing
+                ? this.client.peekAuction?.(id, displayedFinish)
                 : undefined;
               const now = Date.now();
               if (
-                settings.showLowestListingPriceOverlay &&
+                needListing &&
                 cached &&
-                cached.value.lowestPrice !== undefined &&
+                cached.value.lowestListing !== undefined &&
                 now - cached.until < 86_400_000
               )
                 publish({
                   activeAuctions: true,
                   marketName: card.name,
-                  lowestListingPrice: cached.value.lowestPrice,
+                  lowestListing: cached.value.lowestListing,
                   staleListingPrice: cached.stale,
+                  auctionFetchedAt: cached.fetchedAt,
                 });
               const count = recap
                 ? await this.client.activeAuctions(
                     id,
-                    card.name,
+                    displayedFinish,
                     signal,
                     false,
                     matched,
                   )
-                : await this.client.activeAuctions(id, card.name, signal);
+                : await this.client.activeAuctions(id, displayedFinish, signal);
               const activeAuctions = count > 0;
               publish({
                 activeAuctions,
                 ...(activeAuctions
                   ? { marketName: card.name }
-                  : current.value.lowestListingPrice !== undefined
+                  : current.value.lowestListing !== undefined
                     ? {
-                        lowestListingPrice: undefined,
-                        staleListingPrice: undefined,
+                        lowestListing: undefined,
+                        staleListingPrice:
+                          this.client.peekAuction?.(id, displayedFinish)
+                            ?.stale || undefined,
                       }
                     : {}),
               });
               ready();
-              if (activeAuctions && settings.showLowestListingPriceOverlay) {
-                const lowestListingPrice = await this.client.lowestListingPrice(
+              if (activeAuctions && needListing) {
+                const lowestListing = await this.client.lowestListing(
                   id,
-                  card.name,
+                  displayedFinish,
                   signal,
                 );
-                if (lowestListingPrice !== undefined)
+                if (lowestListing !== undefined)
                   publish({
-                    lowestListingPrice,
-                    staleListingPrice: undefined,
+                    lowestListing,
+                    staleListingPrice:
+                      this.client.peekAuction?.(id, displayedFinish)?.stale ||
+                      undefined,
+                    auctionFetchedAt: this.client.peekAuction?.(
+                      id,
+                      displayedFinish,
+                    )?.fetchedAt,
                   });
               }
             });
           if (settings.showFriendInterestOverlay)
             add(async () => {
+              if (!(await hasFriendInterests())) return;
+              const account = await privateAccount();
+              if (!(await hasFriendInterests(account.key))) return;
               const saved = await this.friendPreferences(
                 account,
                 signal,
@@ -463,6 +452,8 @@ export class CardSignalProvider {
                 saved &&
                 [...saved.reminders.values()].some((r) => r.families.length)
               ) {
+                signal.throwIfAborted();
+                this.onFriendCardsNeeded?.();
                 const card = await insights();
                 if (card.families)
                   publish({
@@ -481,6 +472,11 @@ export class CardSignalProvider {
             throw error;
           }
           signal.throwIfAborted();
+          if (current.value.activeAuctions && (settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts)) {
+            // The private view may have arrived after the public price in this batch.
+            const latest = this.client.peekAuction?.(id, displayedFinish);
+            if (latest?.value.lowestListing) publish({ lowestListing: latest.value.lowestListing });
+          }
           return current.value;
         },
         false,

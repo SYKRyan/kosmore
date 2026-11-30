@@ -1,9 +1,22 @@
 import { setRequestPriority } from "../shared/request-scheduler";
+import { NativeReadCache } from "../shared/native-read-cache";
 import { GameClient } from "../kosmora/client";
-import { contextKey, HOST_ID, resolveCard, topDialog } from "../kosmora/dom";
+import {
+  contextKey,
+  fusionReviewVisible,
+  isCardGridPage,
+  isCollectionPage,
+  HOST_ID,
+  inFusionReview,
+  isFusionPage,
+  resolveCard,
+  topDialog,
+} from "../kosmora/dom";
 import { isTabRequest, request } from "../shared/messages";
 import {
   parsePopupState,
+  tooltipScale,
+  POPUP_PIN_KEY,
   type PopupState,
   type PopupLayoutChange,
 } from "../shared/popup-layout";
@@ -17,6 +30,7 @@ import {
   FINISHES,
   messageOf,
   type CardContext,
+  type Settings,
   type Finish,
 } from "../shared/types";
 import {
@@ -26,26 +40,36 @@ import {
   saveMarketFinishes,
 } from "../shared/market-preferences";
 import { Popup } from "./popup";
-import { CardOverlays } from "./card-overlays";
+import { CardOverlays, priceWarningForPage } from "./card-overlays";
 import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
+import { singleSaleCard } from "../kosmora/sales";
 import { observePage } from "./page-changes";
 import { FriendTooltip } from "./friend-tooltip";
 import { ProfileReminders } from "./profile-reminders";
 import { TradeInterest } from "./trade-interest";
 import { MarketOutcomes } from "./market-outcomes";
 import { HistoryResolver, listenToPageRelay } from "./sale-rate-feed";
+import { finishOf } from "../shared/sale-observations";
 import { saleObservations } from "./sale-observation-store";
 import { FusionFamilyImpact } from "./fusion-family";
-import { FusionNextBatch } from "./fusion-next-batch";
+import { FAMILY_IMPACT_AVAILABLE } from "../shared/feature-availability";
 import { TooltipButtons } from "./tooltip-buttons";
 import {
   RELAY_LISTED,
+  RELAY_CARDS,
+  RELAY_FUSION_RESULTS,
+  CARD_FEED_PATH,
+  CARD_DETAILS_PATH,
+  AUCTION_DETAILS_PATH,
+  CARD_PRICES_PATH,
   RELAY_PACK,
   RELAY_READY,
   LISTING_WRITES,
 } from "../shared/page-relay";
+import { SERVICES_STATE_KEY, validCardId } from "../shared/services";
+import { saleStatusKey, type SaleStatusCache } from "../shared/sale-status";
 import { settingsForPage } from "../shared/page-settings";
 import {
   HOVER_TOOLTIP,
@@ -60,10 +84,11 @@ function pageSettings() {
   return settingsForPage(settings, location.pathname);
 }
 
-const client = new GameClient();
+const client = new GameClient(
+  undefined,
+  new NativeReadCache(chrome.storage.local),
+);
 startGiftHandoff(client);
-const listingReads = new Map<string, AbortController>();
-const canceledListingReads = new Set<string>();
 const friendTooltip = new FriendTooltip(client, () => {
   if (popup && !popup.isPinned) laterHide();
 });
@@ -75,14 +100,13 @@ const overlays = new CardOverlays(client);
 overlays.start();
 const salesOverlays = new SalesOverlays(client);
 salesOverlays.start();
-const fusionFamily = new FusionFamilyImpact(client);
-fusionFamily.start();
-const fusionNextBatch = new FusionNextBatch(client);
-fusionNextBatch.start();
+const fusionFamily = FAMILY_IMPACT_AVAILABLE
+  ? new FusionFamilyImpact(client)
+  : undefined;
+fusionFamily?.start();
 const tooltipButtons = new TooltipButtons(openFromButton);
 tooltipButtons.start();
 const marketOutcomes = new MarketOutcomes(saleObservations);
-let stopSaleRate: (() => void) | undefined;
 const historyResolver = new HistoryResolver(saleObservations);
 window.addEventListener("message", (event) => {
   if (
@@ -92,26 +116,111 @@ window.addEventListener("message", (event) => {
   )
     return;
   void preferencesReady.then(() => {
-    if (event.data.type === RELAY_PACK) {
+    if (event.data.type === RELAY_FUSION_RESULTS) {
+      const { ids } = event.data;
+      if (isFusionPage() && gridNeedsCards() &&
+          Array.isArray(ids) && ids.length <= 500 && ids.every(validCardId))
+        client.observeCardIds(ids, true);
+      return;
+    }
+    if (event.data.type === RELAY_CARDS) {
       if (
-        event.data.kind === "opening"
-          ? pageSettings().enabled
-          : settings.showRemainingPackCount
+        !needsServicesCards() ||
+        typeof event.data.path !== "string" ||
+        !Array.isArray(event.data.ids) ||
+        event.data.ids.length > 500
       )
+        return;
+      let url: URL;
+      try {
+        url = new URL(event.data.path, location.origin);
+      } catch {
+        return;
+      }
+      if (url.origin !== location.origin || !CARD_FEED_PATH.test(url.pathname))
+        return;
+      const gridFeed = url.pathname === "/api/collection" || url.pathname === "/api/fusion/cards";
+      if (!isCollectionPage()) client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
+      const detail = CARD_DETAILS_PATH.exec(url.pathname);
+      if (detail) {
+        const at = event.data.startedAt;
+        void client
+          .observeCardDetails(
+            event.data.data,
+            Number.isSafeInteger(at) && at > 0 && at <= Date.now()
+              ? at
+              : undefined,
+          )
+          .then(() => {
+            overlays.refreshSaleStatus(new Set([detail[1]]));
+            if (current?.subjectId === detail[1] && popup) void show(current);
+          });
+      }
+      const price = CARD_PRICES_PATH.exec(url.pathname);
+      const finish = url.searchParams.get("finish");
+      if (price && FINISHES.some((value) => value === finish))
+        client.observeMarketHistory(
+          price[1],
+          finish as Finish,
+          event.data.data,
+        );
+      const ownAuction = AUCTION_DETAILS_PATH.exec(url.pathname);
+      const saveHistory = tracksListingPrices();
+      const trackListings = saveHistory || tracksSaleStatus();
+      if (ownAuction && event.data.data && trackListings)
+        void client
+          .observeOwnAuction(ownAuction[1], event.data.data, saveHistory)
+          .catch(() => {});
+      if (url.pathname === "/api/me/auctions" && trackListings)
+        void client.observeOwnListings(event.data.data, saveHistory).catch(() => {});
+      if (url.pathname === "/api/collection" && event.data.data)
+        client.observeCollection(url.href, event.data.data);
+      return;
+    }
+    if (event.data.type === RELAY_PACK) {
+      if (event.data.kind === "identity") {
+        const observed = client.observeIdentity(event.data.data) ?? "";
+        if (observed && !client.displayAccount && settings.showAuctionBidCounts &&
+            (salesOverlays.enabled() || overlays.enabled() || popup))
+          void client.account(undefined, false).catch(() => {});
+        void chrome.storage.local.set({ "kosmore.gameAccountHint": observed });
+      }
+      if (event.data.kind === "inventory" && showRemainingPackCount()) {
+        try {
+          const ids = client.observeInventory(event.data.data, event.data.href);
+          if (ids) remainingPacks.inventory(ids);
+        } catch {}
+      }
+      if (event.data.kind === "opening" && pageSettings().enabled)
         void client.receivePackData(event.data).catch(() => {});
       return;
     }
-    if (
-      event.data.type !== RELAY_LISTED ||
-      typeof event.data.path !== "string" ||
-      !LISTING_WRITES.test(event.data.path)
-    )
+    if (event.data.type !== RELAY_LISTED || typeof event.data.path !== "string")
       return;
-    if (tracksListingPrices())
-      void client.captureListings(event.data.listings).catch(() => {});
+    const trackPrices = tracksListingPrices();
+    if (!trackPrices && !tracksSaleStatus()) return;
+    if (LISTING_WRITES.test(event.data.path))
+      void client
+        .captureListings(event.data.listings, {
+          savePrices: trackPrices,
+          confirmedAt: event.data.confirmedAt,
+        })
+        .catch(() => {});
+    else if (
+      event.data.canceled &&
+      AUCTION_DETAILS_PATH.exec(event.data.path)?.[1]?.toLowerCase() ===
+        event.data.canceled.auctionId
+    )
+      void client
+        .captureListings([event.data.canceled], { canceled: true })
+        .catch(() => {});
   });
 });
 let settings = defaults();
+let browserZoom: number | undefined;
+function tracksSaleStatus() {
+  return settings.cardOverlaysEnabled && settings.showOnSaleOverlay;
+}
 function tracksListingPrices() {
   return (
     settings.enabled ||
@@ -119,20 +228,66 @@ function tracksListingPrices() {
       (settings.showSalesMyLastListing || settings.salesDiscountEnabled))
   );
 }
+function gridNeedsCards() {
+  return isCardGridPage() && (pageSettings().enabled || overlays.enabled());
+}
+function needsServicesCards() {
+  const page = pageSettings();
+  return (
+    page.enabled ||
+    page.cardOverlaysEnabled ||
+    !!priceWarningForPage(settings) ||
+    settings.salesOverlaysEnabled ||
+    (FAMILY_IMPACT_AVAILABLE && settings.familyImpactOverlaysEnabled) ||
+    (settings.socialEnabled && (settings.friendTooltipEnabled || settings.showTradePossibleInterest))
+  );
+}
+let cardRefresh: ReturnType<typeof setTimeout> | undefined;
+const changedCards = new Map<string, number | undefined>();
+function refreshServiceControls(
+  ids?: string[],
+  firstFetchedAt?: Record<string, number>,
+) {
+  if (!ids) {
+    clearTimeout(cardRefresh);
+    cardRefresh = undefined;
+    changedCards.clear();
+    client.clearServiceViews();
+    overlays.invalidate();
+    salesOverlays.invalidate();
+    if (popup && current) void show(current);
+    return;
+  }
+  for (const id of ids)
+    if (!changedCards.has(id) || firstFetchedAt?.[id] === undefined)
+      changedCards.set(id, firstFetchedAt?.[id]);
+  cardRefresh ??= setTimeout(() => {
+    cardRefresh = undefined;
+    // A cold read usually installs its own result before the broadcast settles.
+    // Replacements must also refresh older badges held by other consumers.
+    const affected = new Set<string>();
+    for (const [id, first] of changedCards)
+      if (client.serviceCardChanged(id, first)) affected.add(id);
+    changedCards.clear();
+    if (!affected.size) return;
+    overlays.refreshCards(affected);
+    salesOverlays.refreshCards(affected);
+    if (popup && current && affected.has(current.subjectId)) void show(current);
+  }, 80);
+}
 function syncRelayPreferences() {
-  const family = settings.familyImpactOverlaysEnabled;
+  const family =
+    FAMILY_IMPACT_AVAILABLE && settings.familyImpactOverlaysEnabled;
   const saleFamily = family && settings.showSalesFamilyOverlay;
   const listingPrices = tracksListingPrices();
   window.postMessage(
     {
       type: RELAY_READY,
       preferences: {
-        collectSaleRateData: settings.collectSaleRateData,
-        packInventory: settings.showRemainingPackCount,
+        servicesCards: needsServicesCards(),
         packOpenings: pageSettings().enabled,
-        fusion:
-          (family && settings.showFusionFamilyOverlay) ||
-          (settings.fusionEnabled && settings.fusionNextBatchEnabled),
+        inventory: showRemainingPackCount(),
+        fusion: family && settings.showFusionFamilyOverlay,
         vortex: family && settings.showVortexFamilyOverlay,
         familyMilestones:
           family &&
@@ -141,50 +296,23 @@ function syncRelayPreferences() {
             settings.showTradeFamilyOverlay ||
             settings.showSalesFamilyOverlay),
         saleFamily,
-        listingPrices,
-        listingChanges: listingPrices || saleFamily,
+        listingPrices: listingPrices || tracksSaleStatus(),
+        listingChanges: listingPrices || saleFamily || tracksSaleStatus(),
       },
     },
     location.origin,
   );
 }
-function syncSaleRate() {
-  client.setSaleRateCollection(settings.collectSaleRateData);
-  if (settings.collectSaleRateData && !stopSaleRate) {
-    const stops = [
-      marketOutcomes.start(),
-      listenToPageRelay(saleObservations, window, false),
-      client.onHistoryLoaded((id, history, loadedAt) =>
-        historyResolver.receive(id, history, loadedAt),
-      ),
-      client.onAuctionListings((listings) =>
-        saleObservations.recordMany(
-          listings.map((listing) => [
-            listing.id,
-            {
-              subjectId: listing.subjectId,
-              finish: listing.finish,
-              outcome: "open",
-              endsAt: Date.parse(listing.endsAt),
-            },
-          ]),
-        ),
-      ),
-    ];
-    stopSaleRate = () => {
-      for (const stop of stops) stop();
-    };
-  } else if (!settings.collectSaleRateData) {
-    stopSaleRate?.();
-    stopSaleRate = undefined;
-  }
-  syncRelayPreferences();
+function showRemainingPackCount() {
+  return settings.packOpeningsEnabled && settings.showRemainingPackCount;
 }
-const remainingPacks = new RemainingPacks(
-  client,
-  () => settings.showRemainingPackCount,
-);
+const remainingPacks = new RemainingPacks(client, showRemainingPackCount);
 let pinnedState: PopupState = { pinned: false, position: null };
+let fusionReview: { pin: PopupState; previousCard: CardContext | null; url: string } | undefined;
+let preferencesLoaded = false;
+function visiblePin() {
+  return fusionReview?.pin ?? pinnedState;
+}
 const navigationHotkeys = new NavigationHotkeys(
   () => settings,
   client,
@@ -212,21 +340,30 @@ const preferencesReady = Promise.all([
     .then(parsePopupState)
     .catch(() => pinnedState),
   readSettings().catch(() => settings),
-]).then(([finishes, state, savedSettings]) => {
+  request<number>({ op: "browserZoom" }).catch(() => 1),
+]).then(([finishes, state, savedSettings, initialZoom]) => {
+  browserZoom ??= initialZoom;
+  friendTooltip.setBrowserZoom(browserZoom);
   marketFinishes = finishes;
   settings = savedSettings;
-  syncSaleRate();
+  pinnedState = state;
+  preferencesLoaded = true;
+  syncFusionReview();
+  marketOutcomes.start();
+  listenToPageRelay(saleObservations, window, false);
+  client.onHistoryLoaded((id, history, loadedAt) =>
+    historyResolver.receive(id, history, loadedAt),
+  );
+  syncRelayPreferences();
   friendTooltip.setSettings(pageSettings());
   void friendTooltip.restore();
   navigationHotkeys.start();
-  pinnedState = state;
   overlays.setSettings(settings);
   salesOverlays.setSettings(settings);
-  fusionFamily.setSettings(settings);
-  fusionNextBatch.setSettings(settings);
+  fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();
-  else if (pinnedState.pinned && !popup && !current) createView(null);
+  else if (visiblePin().pinned) restorePinnedView();
   packOpeningHotkeys.start();
   remainingPacks.start();
 });
@@ -261,16 +398,57 @@ function dismiss() {
   const source = buttonOpened ? current : null;
   hide();
   if (source) tooltipButtons.focus(source);
-  pinnedState.pinned = false;
-  void request<PopupState>({
-    op: "popupLayout",
-    change: { pinned: false },
-  }).catch(() => {});
 }
 function navigationAway() {
   hovered = false;
   hide();
-  if (pageSettings().enabled && pinnedState.pinned) createView(null);
+  if (pageSettings().enabled && visiblePin().pinned) restorePinnedView();
+}
+function syncPinnedSaleCard() {
+  if (location.pathname !== "/market/sell") return false;
+  const card = singleSaleCard(document);
+  if (!card) return false;
+  if (card.anchor !== current?.anchor || contextKey(card) !== contextKey(current) ||
+      popup?.context !== current) {
+    clearTimeout(openTimer);
+    cancelClose();
+    current = card;
+    void show(card, { restorePinned: true });
+  }
+  return true;
+}
+function restorePinnedView() {
+  if (!syncPinnedSaleCard() && !popup && !current) createView(null);
+}
+function syncFusionReview() {
+  if (!preferencesLoaded) return false;
+  const active = settings.fusionSettingsEnabled &&
+    (settings.fusionReviewOverlayButton || settings.fusionReviewOutsideClickOnly) &&
+    fusionReviewVisible();
+  if (active === !!fusionReview) return false;
+  const previous = fusionReview;
+  if (active) {
+    fusionReview = {
+      pin: { pinned: false, position: null, tab: pinnedState.tab },
+      previousCard: popup?.isPinned ? popup.context : null,
+      url: lastUrl,
+    };
+  }
+  hovered = false;
+  hide();
+  friendTooltip.setFusionReview(active);
+  if (!active) {
+    fusionReview = undefined;
+    if (pageSettings().enabled && pinnedState.pinned) {
+      const card = previous?.previousCard;
+      const restored = card?.anchor.isConnected && previous?.url === location.href && resolveCard(card.anchor);
+      if (restored && card && contextKey(restored) === contextKey(card)) {
+        current = restored;
+        void show(restored, { restorePinned: true });
+      } else restorePinnedView();
+    }
+  }
+  return true;
 }
 function checkUrl() {
   if (lastUrl === location.href) return;
@@ -278,19 +456,27 @@ function checkUrl() {
   const previous = settingsForPage(settings, previousUrl.pathname);
   lastUrl = location.href;
   syncRelayPreferences();
-  remainingPacks.refresh();
-  if (packOpeningHotkeys.keepFocusOnRecap(previousUrl)) {
+  const reviewChanged = syncFusionReview();
+  if (packOpeningHotkeys.keepFocusOnRecap(previousUrl, current)) {
     const recap = current && resolveCard(current.anchor);
-    if (recap && current && contextKey(recap) !== contextKey(current))
-      openFromKeyboard(recap);
+    if (recap && current && contextKey(recap) !== contextKey(current)) {
+      if (keyboardOpened) openFromKeyboard(recap);
+      else {
+        current = recap;
+        void show(recap);
+      }
+    }
     return;
   }
   packOpeningHotkeys.reset();
   friendTooltip.setSettings(pageSettings());
   tooltipButtons.setSettings(settings);
-  if (previous.cardOverlaysEnabled !== pageSettings().cardOverlaysEnabled)
+  if (
+    previous.cardOverlaysEnabled !== pageSettings().cardOverlaysEnabled ||
+    priceWarningForPage(settings, previousUrl.pathname) !== priceWarningForPage(settings)
+  )
     overlays.invalidate();
-  navigationAway();
+  if (!reviewChanged) navigationAway();
 }
 function laterHide() {
   cancelClose();
@@ -314,13 +500,13 @@ function options(section?: "stat-boxes") {
 }
 async function show(
   context: CardContext,
-  { fresh = false, fromHover = false } = {},
+  { fresh = false, fromHover = false, restorePinned = false } = {},
 ) {
   await preferencesReady;
   if (
     !pageSettings().enabled ||
     current !== context ||
-    (!buttonOpened && !keyboardOpened && tooltipButtons.showing(context))
+    (!restorePinned && !buttonOpened && !keyboardOpened && tooltipButtons.showing(context))
   )
     return;
   activeRequest?.abort();
@@ -335,6 +521,8 @@ async function show(
   if (
     fromHover &&
     settings.tooltipTakesFocus &&
+    !(context.anchor.matches(".bsell-row") && document.activeElement?.matches(".bsell-row :is(input,select,textarea)")) &&
+    !(context.surface === "summary" && document.activeElement?.matches(".ko-summary .ko-grid-open")) &&
     context.anchor.matches(":hover")
   ) {
     let active = document.activeElement;
@@ -346,28 +534,24 @@ async function show(
   const valid = () =>
     !abort.signal.aborted && popup === view && current === context;
   try {
-    const account = await client.account(abort.signal, fresh);
-    if (!valid()) return;
-    view.setAccount(account, settings.pinnedAlbums[account.key] ?? [], fresh);
-    view.showCachedAuction(context.name, fresh);
+    if (
+      settings.pinnedAlbumsEnabled &&
+      Object.values(settings.pinnedAlbums).some((ids) => ids.length)
+    )
+      void view.loadPrivateAccount();
+    view.showCachedAuction(fresh);
     loadHeaderSignals(view, context, abort.signal);
-    const detail = client.insights(context.subjectId, abort.signal, fresh);
+    const detail =
+      client.hasObservedCopies(context.subjectId) && !client.displayAccount
+        ? client
+            .account(abort.signal, false)
+            .then(() => client.insights(context.subjectId, abort.signal, fresh))
+        : client.insights(context.subjectId, abort.signal, fresh);
     void detail.then(
-      async (d) => {
+      (d) => {
         if (!valid()) return;
         view.setInsights(d, fresh);
-        let chosen;
-        let problem: string | undefined;
-        try {
-          chosen = await client.resolveCopy(context, d.copies, abort.signal);
-          if (context.surface !== "page" && !chosen)
-            problem =
-              "The exact pack copy could not be verified. Select an owned copy explicitly.";
-        } catch {
-          problem =
-            "The pack copy could not be loaded. Select an owned copy explicitly.";
-        }
-        if (valid()) view.setCopies(chosen, problem);
+        if (d.copies.length) void view.loadPrivateAccount();
       },
       (error) => {
         if (valid()) view.insightsFailed(error);
@@ -377,12 +561,7 @@ async function show(
     const settled = new Set<Finish>();
     updateTooltipHistory = (finishes) => {
       if (!valid()) return;
-      const needed = settings.collectSaleRateData
-        ? [
-            ...finishes,
-            ...FINISHES.filter((finish) => !finishes.includes(finish)),
-          ]
-        : finishes;
+      const needed = [...new Set([finishOf(context.variant), ...finishes])];
       for (const [finish, job] of historyJobs) {
         if (needed.includes(finish)) continue;
         job.abort();
@@ -393,10 +572,7 @@ async function show(
         const job = new AbortController();
         historyJobs.set(finish, job);
         const signal = AbortSignal.any([abort.signal, job.signal]);
-        setRequestPriority(
-          signal,
-          finishes.includes(finish) ? "interactive" : "background",
-        );
+        setRequestPriority(signal, "interactive");
         const hit = client.peekHistory(context.subjectId, finish);
         if (hit && Date.now() - hit.until < 86_400_000)
           view.setHistory(finish, hit.value, fresh || hit.stale);
@@ -406,11 +582,18 @@ async function show(
             (history) => {
               if (signal.aborted || !valid()) return;
               settled.add(finish);
-              view.setHistory(finish, history);
+              view.setHistory(
+                finish,
+                history,
+                client.peekHistory(context.subjectId, finish)?.stale,
+              );
             },
             (error) => {
               if (signal.aborted || !valid()) return;
-              view.setHistory(finish, new Error(messageOf(error)));
+              view.setHistory(
+                finish,
+                error instanceof Error ? error : new Error(messageOf(error)),
+              );
             },
           )
           .finally(() => {
@@ -427,25 +610,41 @@ async function show(
     }
   }
 }
+function pinPosition() {
+  const scale = tooltipScale(settings.tooltipUiScale, settings.lockTooltipToBrowserZoom, browserZoom ?? 1);
+  return visiblePin().position ?? settings.popupPosition ?? {
+    left: Math.max(12 * scale, innerWidth - (settings.popupWidth + 12) * scale),
+    top: 12 * scale,
+  };
+}
 function createView(
   context: CardContext | null,
   placement = popup?.pinnedPlacement(),
 ) {
   dialog = topDialog();
-  if (!placement && pinnedState.pinned)
+  const pin = visiblePin();
+  if (!placement && pin.pinned)
     placement = {
-      ...(pinnedState.position ??
-        settings.popupPosition ?? {
-          left: Math.max(12, innerWidth - settings.popupWidth - 12),
-          top: 12,
-        }),
-      tab: pinnedState.tab ?? "market",
+      ...pinPosition(),
+      tab: pin.tab ?? "market",
     };
   const view = new Popup(
     context,
     client,
     () => {
-      if (context) void show(context, { fresh: true });
+      if (!context) return;
+      const signal = activeRequest?.signal;
+      void client
+        .refreshCachedCard(context.subjectId, signal)
+        .then(() => {
+          if (popup !== view || signal?.aborted) return;
+          for (const finish of FINISHES) {
+            const hit = client.peekHistory(context.subjectId, finish);
+            if (hit) view.setHistory(finish, hit.value, hit.stale);
+          }
+          view.showCachedAuction();
+        })
+        .catch(() => {});
     },
     dismiss,
     options,
@@ -471,7 +670,8 @@ function createView(
     },
     (change) => saveLayout(view, change),
     friendTooltip,
-    pinnedState.tab,
+    pin.tab,
+    browserZoom,
   );
   popup = view;
   view.host.addEventListener("mousedown", (event) => {
@@ -530,12 +730,13 @@ function createView(
   return view;
 }
 function saveLayout(view: Popup, change: PopupLayoutChange) {
-  pinnedState = {
-    ...pinnedState,
+  const pin = visiblePin();
+  Object.assign(pin, {
     ...(change.tab ? { tab: change.tab } : {}),
-    pinned: change.pinned ?? pinnedState.pinned,
-    position: change.position ?? pinnedState.position,
-  };
+    pinned: change.pinned ?? pin.pinned,
+    position: change.position ?? pin.position,
+  });
+  if (fusionReview) return;
   settings = {
     ...settings,
     popupPosition: change.position ?? settings.popupPosition,
@@ -571,7 +772,16 @@ function loadHeaderSignals(
     .then(receive)
     .catch(() => {});
 }
+function outsideClickClosesTooltipOnly() {
+  return (
+    settings.outsideClickClosesTooltipOnly ||
+    (settings.fusionSettingsEnabled &&
+      settings.fusionReviewOutsideClickOnly &&
+      inFusionReview(popup?.context?.anchor))
+  );
+}
 function enter(target: Element, pointer?: PointerEvent) {
+  if (pointer) packOpeningHotkeys.inspectSummaryCard(target);
   if (!pageSettings().enabled) return;
   if (tooltipButtons.contains(target)) {
     clearTimeout(openTimer);
@@ -583,11 +793,7 @@ function enter(target: Element, pointer?: PointerEvent) {
     return;
   }
   if (target.closest(`#${HOST_ID}`)) {
-    if (
-      settings.outsideClickClosesTooltipOnly &&
-      popup &&
-      current !== popup.context
-    ) {
+    if (outsideClickClosesTooltipOnly() && popup && current !== popup.context) {
       clearTimeout(openTimer);
       current = popup.context;
     }
@@ -595,6 +801,7 @@ function enter(target: Element, pointer?: PointerEvent) {
     return;
   }
   if (!pointer && (keyboardOpened || target.hasAttribute(PACK_FOCUS))) return;
+  if (popup?.isPinned && syncPinnedSaleCard()) return;
   const context = resolveCard(target);
   if (!context) {
     hovered = false;
@@ -604,7 +811,6 @@ function enter(target: Element, pointer?: PointerEvent) {
     clearTimeout(openTimer);
     return;
   }
-  packOpeningHotkeys.inspectSummaryCard(context);
   hovered = true;
   cancelClose();
   if (
@@ -613,7 +819,7 @@ function enter(target: Element, pointer?: PointerEvent) {
     current.anchor === context.anchor
   )
     return;
-  if (popup?.isPinned || (settings.outsideClickClosesTooltipOnly && popup))
+  if (popup?.isPinned || (popup && outsideClickClosesTooltipOnly()))
     clearTimeout(openTimer);
   else hide();
   keyboardOpened = false;
@@ -624,7 +830,8 @@ function enter(target: Element, pointer?: PointerEvent) {
   }, settings.hoverDelayMs);
 }
 function openFromButton(context: CardContext) {
-  packOpeningHotkeys.inspectSummaryCard(context);
+  if (popup?.isPinned && syncPinnedSaleCard()) return;
+  packOpeningHotkeys.inspectSummaryCard(context.anchor);
   clearTimeout(openTimer);
   cancelClose();
   if (
@@ -681,7 +888,7 @@ function closeOnlyOutside(event: Event) {
   )
     return false;
   return (
-    settings.outsideClickClosesTooltipOnly &&
+    outsideClickClosesTooltipOnly() &&
     !!popup &&
     !popup.isPinned &&
     !insideTooltip(event)
@@ -781,9 +988,34 @@ document.addEventListener(
   },
   true,
 );
+// A summary entrance animation can move a card under a stationary mouse and
+// generate pointerover. Keep the inspection until the user actually moves.
+let pointerX: number | undefined;
+let pointerY: number | undefined;
+let deferredSummaryHover: Element | undefined;
+document.addEventListener("pointermove", (event) => {
+  if (location.pathname !== "/packs/open" || event.pointerType !== "mouse") return;
+  if (event.clientX === pointerX && event.clientY === pointerY) return;
+  pointerX = event.clientX;
+  pointerY = event.clientY;
+  if (deferredSummaryHover && event.target === deferredSummaryHover)
+    enter(deferredSummaryHover, event);
+  deferredSummaryHover = undefined;
+}, true);
 document.addEventListener(
   "pointerover",
   (event) => {
+    deferredSummaryHover = undefined;
+    if (location.pathname === "/packs/open" && event.pointerType === "mouse") {
+      const stationary = pointerX === undefined ||
+        (event.clientX === pointerX && event.clientY === pointerY);
+      if (stationary && current?.surface === "summary" && event.target instanceof Element &&
+          event.target.closest(".ko-summary .ko-grid > li") && !current.anchor.contains(event.target)) {
+        deferredSummaryHover = event.target;
+        cancelClose();
+        return;
+      }
+    }
     if (
       event
         .composedPath()
@@ -923,7 +1155,12 @@ window.addEventListener(
   (event) => popup?.restoreCanceledWheel(event),
   { capture: true, passive: true },
 );
-for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"] as const)
+for (const type of [
+  "touchstart",
+  "touchmove",
+  "touchend",
+  "touchcancel",
+] as const)
   window.addEventListener(type, (event) => popup?.restoreCanceledTouch(event), {
     capture: true,
     passive: true,
@@ -941,13 +1178,14 @@ const navigation = (window as Window & { navigation?: EventTarget }).navigation;
 navigation?.addEventListener("navigatesuccess", checkUrl);
 window.addEventListener("pagehide", hide);
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) navigationAway();
+  if (event.persisted && !syncFusionReview()) navigationAway();
 });
 observePage(() => {
   if (lastUrl !== location.href) {
     checkUrl();
     return;
   }
+  if (syncFusionReview()) return;
   if (popup && topDialog() !== dialog) {
     if (popup.isPinned) {
       dialog = topDialog();
@@ -958,6 +1196,7 @@ observePage(() => {
     }
   }
   if (popup?.isPinned && !popup.host.isConnected) popup.mount();
+  if (popup?.isPinned && syncPinnedSaleCard()) return;
   if (!current) return;
   if (!current.anchor.isConnected) {
     if (!popup?.isPinned) hide();
@@ -969,7 +1208,7 @@ observePage(() => {
     return;
   }
   if (contextKey(next) !== contextKey(current)) {
-    if (settings.useOverlayButtonInsteadOfHover) {
+    if (tooltipButtons.usesButton(next.anchor)) {
       navigationAway();
       return;
     }
@@ -983,6 +1222,49 @@ observePage(() => {
     if (wasHovered) enter(next.anchor);
   }
 });
+let saleRevision = 0;
+function applySaleChanges(next?: SaleStatusCache, before?: SaleStatusCache) {
+  saleRevision++;
+  client.setSaleCache(next);
+  const ids = new Set<string>();
+  for (const id of new Set([...Object.keys(before?.changes ?? {}), ...Object.keys(next?.changes ?? {})])) {
+    const old = before?.changes[id], change = next?.changes[id];
+    if (old?.subjectId === change?.subjectId && old?.finish === change?.finish &&
+        old?.listed === change?.listed && old?.canceled === change?.canceled &&
+        old?.startPrice === change?.startPrice) continue;
+    if (old?.subjectId) ids.add(old.subjectId);
+    if (change?.subjectId) ids.add(change.subjectId);
+  }
+  for (const id of new Set([...Object.keys(before?.copies ?? {}), ...Object.keys(next?.copies ?? {})]))
+    if (before?.copies[id]?.at !== next?.copies[id]?.at) ids.add(id);
+  if (!ids.size) return;
+  overlays.refreshSaleStatus(ids);
+  salesOverlays.refreshCachedPrices(ids);
+  if (current && ids.has(current.subjectId)) popup?.showCachedAuction();
+}
+client.onVerifiedAccount = (account) => {
+  salesOverlays.refreshAccountPrices();
+  overlays.refreshAccountPrices();
+  popup?.refreshAccountPrice();
+  const key = saleStatusKey(account.key);
+  const revision = ++saleRevision;
+  void chrome.storage.local
+    .get(key)
+    .then((data) => {
+      if (
+        revision === saleRevision &&
+        client.displayAccount?.key === account.key
+      )
+        applySaleChanges(data[key] as SaleStatusCache | undefined);
+    })
+    .catch(() => {});
+  if (tracksListingPrices())
+    void request({
+      op: "listingAccountVerified",
+      accountKey: account.key,
+      subjectId: "0",
+    }).catch(() => {});
+};
 client.onAccountChange(() => {
   tradeInterest.refresh();
   friendTooltip.reset();
@@ -996,11 +1278,12 @@ client.onListingsChanged(() => {
 });
 const recheckAccount = () => {
   if (
-    popup ||
-    overlays.enabled() ||
-    salesOverlays.enabled() ||
-    fusionFamily.enabled() ||
-    fusionNextBatch.running
+    client.displayAccount &&
+    (popup?.usesPrivateData ||
+      (overlays.enabled() &&
+        (settings.showOnSaleOverlay || settings.showFriendInterestOverlay)) ||
+      (salesOverlays.enabled() && settings.salesDiscountEnabled) ||
+      fusionFamily?.enabled())
   )
     void client.account().catch(() => {});
 };
@@ -1008,9 +1291,82 @@ window.addEventListener("focus", recheckAccount);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) recheckAccount();
 });
+function applySettings(next: Settings) {
+  const previous = settings;
+  settings = next;
+  // Stat preferences only change what the tooltip draws from its local snapshot.
+  if (
+    JSON.stringify({
+      ...previous,
+      stats: next.stats,
+      statBoxesEnabled: next.statBoxesEnabled,
+    }) === JSON.stringify(next)
+  ) {
+    popup?.setStatSettings(pageSettings());
+    return;
+  }
+  syncRelayPreferences();
+  const reviewChanged = syncFusionReview();
+  if (
+    !reviewChanged && current &&
+    tooltipButtons.usesButton(current.anchor, previous) !==
+      tooltipButtons.usesButton(current.anchor, settings)
+  )
+    navigationAway();
+  friendTooltip.setSettings(pageSettings());
+  navigationHotkeys.settingsChanged();
+  if (previous.packOpeningsEnabled !== settings.packOpeningsEnabled)
+    packOpeningHotkeys.setEnabled(settings.packOpeningsEnabled);
+  if (previous.packOpeningHotkeysEnabled && !settings.packOpeningHotkeysEnabled)
+    packOpeningHotkeys.reset();
+  else if (!settings.hotkeysEnabled) packOpeningHotkeys.cancelHotkeyActions();
+  if (!settings.hotkeysEnabled || !settings.hoverTooltipHotkeysEnabled)
+    heldTooltipKeys.clear();
+  overlays.setSettings(settings);
+  salesOverlays.setSettings(settings);
+  fusionFamily?.setSettings(settings);
+  tooltipButtons.setSettings(settings);
+  if (!pageSettings().enabled) hide();
+  else if (popup) {
+    popup.setSettings(pageSettings());
+    updateTooltipHistory?.(marketFinishes);
+    if (current && activeRequest)
+      loadHeaderSignals(popup, current, activeRequest.signal);
+  } else if (visiblePin().pinned && !settingsForPage(previous, location.pathname).enabled) {
+    restorePinnedView();
+  }
+  packOpeningHotkeys.dismissFoundPackAutomatically();
+  remainingPacks.refresh();
+}
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && settings.collectSaleRateData)
-    saleObservations.external(changes);
+  if (area === "local" && changes[POPUP_PIN_KEY]) {
+    const { pinned, position } = parsePopupState(changes[POPUP_PIN_KEY].newValue);
+    void preferencesReady.then(() => {
+      const wasPinned = pinnedState.pinned;
+      pinnedState = { ...pinnedState, pinned, position };
+      if (fusionReview || !pageSettings().enabled) return;
+      if (popup) popup.setPinnedPlacement(pinned ? pinPosition() : undefined);
+      if (pinned && !wasPinned) restorePinnedView();
+    });
+  }
+  if (area === "local" && client.displayAccount) {
+    const sale = changes[saleStatusKey(client.displayAccount.key)];
+    if (sale)
+      applySaleChanges(
+        sale.newValue as SaleStatusCache | undefined,
+        sale.oldValue as SaleStatusCache | undefined,
+      );
+  }
+  const observed = changes["kosmore.gameAccountHint"]?.newValue;
+  if (
+    area === "local" &&
+    typeof observed === "string" &&
+    client.displayAccount &&
+    client.displayAccount.key !== observed
+  )
+    client.observeIdentity(null);
+  if (area === "local" && changes[SERVICES_STATE_KEY]) refreshServiceControls();
+  if (area === "local") saleObservations.external(changes);
   if (
     area === "local" &&
     Object.keys(changes).some((key) => key.startsWith("kosmore.friend."))
@@ -1020,37 +1376,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (popup && current && activeRequest)
       loadHeaderSignals(popup, current, activeRequest.signal);
   }
-  if (area === "local" && changes[SETTINGS_KEY]) {
-    const previousOverlayMode = settings.useOverlayButtonInsteadOfHover;
-    const previousPackHotkeys = settings.packOpeningHotkeysEnabled;
-    settings = parseSettings(changes[SETTINGS_KEY].newValue);
-    syncSaleRate();
-    if (previousOverlayMode !== settings.useOverlayButtonInsteadOfHover)
-      navigationAway();
-    friendTooltip.setSettings(pageSettings());
-    navigationHotkeys.settingsChanged();
-    if (previousPackHotkeys && !settings.packOpeningHotkeysEnabled)
-      packOpeningHotkeys.reset();
-    else if (!settings.hotkeysEnabled) packOpeningHotkeys.cancelHotkeyActions();
-    if (!settings.hotkeysEnabled || !settings.hoverTooltipHotkeysEnabled)
-      heldTooltipKeys.clear();
-    overlays.setSettings(settings);
-    salesOverlays.setSettings(settings);
-    fusionFamily.setSettings(settings);
-    fusionNextBatch.setSettings(settings);
-    tooltipButtons.setSettings(settings);
-    if (!pageSettings().enabled) hide();
-    else if (popup) {
-      popup.setSettings(pageSettings());
-      updateTooltipHistory?.(marketFinishes);
-      if (current && activeRequest)
-        loadHeaderSignals(popup, current, activeRequest.signal);
-    } else if (pinnedState.pinned) {
-      createView(null);
-    }
-    packOpeningHotkeys.dismissFoundPackAutomatically();
-    remainingPacks.refresh();
-  }
+  if (area === "local" && changes[SETTINGS_KEY])
+    applySettings(parseSettings(changes[SETTINGS_KEY].newValue));
   if (
     area === "local" &&
     changes[MARKET_FINISHES_KEY] &&
@@ -1065,51 +1392,45 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (
     sender.id !== chrome.runtime.id ||
     sender.tab ||
-    (sender.url && sender.url !== chrome.runtime.getURL("background.js")) ||
-    !isTabRequest(message)
+    (sender.url && sender.url !== chrome.runtime.getURL("background.js"))
   )
     return false;
-  if (message.op === "cancelListingBatch") {
-    const controller = listingReads.get(message.target);
-    if (controller) controller.abort();
-    else {
-      canceledListingReads.add(message.target);
-      setTimeout(() => canceledListingReads.delete(message.target), 30_000);
-    }
-    respond({ requestId: message.requestId, ok: true, data: null });
+  if (message?.op === "browserZoomChanged" && Number.isFinite(message.zoom) && message.zoom > 0) {
+    browserZoom = message.zoom;
+    friendTooltip.setBrowserZoom(message.zoom);
+    popup?.setBrowserZoom(message.zoom);
     return false;
   }
+  if (
+    message?.op === "servicesCardsChanged" &&
+    Array.isArray(message.ids) &&
+    message.ids.length <= 100 &&
+    message.ids.every(validCardId)
+  ) {
+    refreshServiceControls(message.ids, message.firstFetchedAt);
+    return false;
+  }
+  if (
+    message?.op === "confirmedListingsChanged" &&
+    message.account === client.displayAccount?.key
+  ) {
+    salesOverlays.invalidateListings();
+    return false;
+  }
+  if (!isTabRequest(message)) return false;
   if (message.op === "listingCacheChanged") {
     client.listingsChanged(message.accountKey);
     respond({ requestId: message.requestId, ok: true, data: null });
     return false;
   }
-  if (message.op === "readListingBatch") {
-    const controller = new AbortController();
-    listingReads.set(message.requestId, controller);
-    if (canceledListingReads.delete(message.requestId)) controller.abort();
-    void client
-      .readListingBatch(message.accountKey, message.limits, controller.signal)
-      .then(
-        (data) => respond({ requestId: message.requestId, ok: true, data }),
-        (error) =>
-          respond({
-            requestId: message.requestId,
-            ok: false,
-            error: messageOf(error),
-            status: error?.status,
-            retryAt: error?.retryAt,
-          }),
-      )
-      .finally(() => listingReads.delete(message.requestId));
-    return true;
-  }
+  if (message.op === "readListingBatch" || message.op === "cancelListingBatch")
+    return false;
   void (async () => {
     const account = await client.account();
     if (message.op === "session") return account;
     if (account.key !== message.accountKey)
       throw new Error(
-        "Your Kosmora account changed. Refresh connected accounts.",
+        "Your Kosmora account changed. Return to Settings with the linked player signed in.",
       );
     return message.op === "listFamilies"
       ? client.families(undefined, true)

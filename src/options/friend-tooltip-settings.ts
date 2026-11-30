@@ -21,7 +21,7 @@ export const FRIEND_TOOLTIP_NUMBERS = [
   [
     "friendTooltipWidth",
     "Friend tooltip width",
-    "Width in pixels (240–1,200), limited to fit your screen.",
+    "Width at 100% UI Scale (240–1,200 pixels), limited to fit your screen.",
     240,
     1200,
     10,
@@ -29,7 +29,7 @@ export const FRIEND_TOOLTIP_NUMBERS = [
   [
     "friendTooltipHeight",
     "Friend tooltip height",
-    "Height in pixels (160–1,600), limited to fit your screen. Long friend details scroll inside the tooltip.",
+    "Height at 100% UI Scale (160–1,600 pixels), limited to fit your screen. Long friend details scroll inside the tooltip.",
     160,
     1600,
     10,
@@ -40,14 +40,14 @@ export const FRIEND_TOOLTIP_KEYS = [
   ...FRIEND_TOOLTIP_NUMBERS.map(([field]) => field),
 ] as const;
 export class FriendTooltipSettings {
-  readonly host = el("section", "panel");
+  readonly host = el("section", "settings-subgroup");
   readonly inputs: {
     field: (typeof FRIEND_TOOLTIP_NUMBERS)[number][0];
     input: HTMLInputElement;
   }[] = [];
   constructor(change: (update: Partial<Settings>) => void) {
     this.host.append(
-      el("h2", "", "Friend Tooltip"),
+      el("h3", "", "Tooltip"),
       el(
         "p",
         "sub",
@@ -57,7 +57,7 @@ export class FriendTooltipSettings {
     for (const [field, title, help, min, max, step] of FRIEND_TOOLTIP_NUMBERS) {
       const row = el("div", "row"),
         info = el("div"),
-        label = el("label", "", title),
+        label = el("label", "setting-name", title),
         input = el("input");
       input.id = field;
       input.type = "number";

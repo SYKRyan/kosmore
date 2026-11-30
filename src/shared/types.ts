@@ -13,6 +13,7 @@ export interface Variant {
 }
 export interface CardContext {
   subjectId: string;
+  numberOne?: boolean;
   copyId?: string;
   name: string;
   variant: Variant;
@@ -31,6 +32,7 @@ export interface OwnedCopy {
   subjectId: string;
   state: string;
   auctionId?: string;
+  finishKnown?: false;
   lockedInAlbum?: boolean;
   exclusive?: boolean;
   inTrade?: boolean;
@@ -47,6 +49,9 @@ export interface CardInsights {
   readership: number | null;
   readershipSource?: string;
   copies: OwnedCopy[];
+  copiesKnown?: boolean;
+  onSale?: boolean;
+  questMember?: boolean;
   families: CardFamily[] | null;
 }
 export interface CardFamily {
@@ -59,11 +64,20 @@ export interface Friend {
   handle: string;
   key: string;
 }
-export interface Sale {
-  auctionId: string;
+export type SaleHighlight = "bid" | "lowest" | "undercut";
+export interface AuctionPrice {
+  price: string;
+  bids?: number;
+  soleOwnListing?: true;
+}
+export interface MarketSale {
   price: string;
   soldAt: string;
   finish: Finish;
+  numberOne?: boolean;
+}
+export interface Sale extends MarketSale {
+  auctionId: string;
 }
 export interface MarketHistory {
   finish: Finish;
@@ -74,6 +88,14 @@ export interface MarketHistory {
   high: string | null;
   sales: Sale[];
   complete: boolean;
+  lastSale?: MarketSale;
+  daily?: {
+    day: string;
+    count: number;
+    low: string;
+    median: string;
+    high: string;
+  }[];
 }
 export interface Album {
   id: string;
@@ -103,6 +125,9 @@ export interface Settings {
   tooltipTakesFocus: boolean;
   outsideClickClosesTooltipOnly: boolean;
   fullScreenCenteredOnOpen: boolean;
+  tooltipUiScale: number;
+  lockTooltipToBrowserZoom: boolean;
+  socialEnabled: boolean;
   socialRemindersMasterEnabled: boolean;
   profileRemindersEnabled: boolean;
   profileRemindersPinned: boolean;
@@ -122,25 +147,25 @@ export interface Settings {
   friendHoverDelayMs: number;
   friendDismissDelayMs: number;
   friendTooltipWidth: number;
+  lockFriendTooltipToBrowserZoom: boolean;
   friendTooltipHeight: number;
   friendTooltipPosition: import("./popup-layout").PopupPosition | null;
   hotkeysEnabled: boolean;
   navigationHotkeysEnabled: boolean;
   hoverTooltipHotkeysEnabled: boolean;
+  packOpeningsEnabled: boolean;
   packOpeningHotkeysEnabled: boolean;
   anyKeyDismissesFoundPack: boolean;
   autoSkipOpening: boolean;
   autoDismissFoundPack: boolean;
   showRemainingPackCount: boolean;
-  fusionEnabled: boolean;
-  fusionNextBatchEnabled: boolean;
-  fusionRespectFamilyImpact: boolean;
-  fusionRespectBlacklist: boolean;
-  fusionRespectPriceThreshold: boolean;
-  fusionExcludeFullArts: boolean;
-  fusionExcludeShiny: boolean;
-  fusionExcludeNumberOnes: boolean;
-  fusionPriceThreshold: number;
+  packShowPriceWarning: boolean;
+  showPriceWarning: boolean;
+  collectionShowPriceWarning: boolean;
+  collectionWarningThreshold: number;
+  albumsShowPriceWarning: boolean;
+  albumsWarningThreshold: number;
+  packWarningThreshold: number;
   cardOverlaysEnabled: boolean;
   disableCardOverlaysInPulsar: boolean;
   disableCardOverlaysInVortex: boolean;
@@ -148,6 +173,9 @@ export interface Settings {
   showSalesLastSale: boolean;
   salesLastSaleSetsPrice: boolean;
   salesLastSaleAdjustment: number;
+  showSalesMedian: boolean;
+  salesMedianSetsPrice: boolean;
+  salesMedianAdjustment: number;
   showSalesLowestListing: boolean;
   salesLowestListingSetsPrice: boolean;
   salesLowestListingAdjustment: number;
@@ -163,7 +191,6 @@ export interface Settings {
   salesQuickPricesEnabled: boolean;
   salesQuickPrices: number[];
   statBoxesEnabled: boolean;
-  collectSaleRateData: boolean;
   pinnedAlbumsEnabled: boolean;
   closeTooltipWhenAddedToAlbum: boolean;
   applyCloseBehaviorToPinnedTooltips: boolean;
@@ -174,11 +201,20 @@ export interface Settings {
   popupPosition: import("./popup-layout").PopupPosition | null;
   showSaleHistoryOverlay: boolean;
   showLastSalePriceOverlay: boolean;
+  useMedianOverlayPrice: boolean;
   showActiveAuctionsOverlay: boolean;
   showLowestListingPriceOverlay: boolean;
+  showAuctionBidCounts: boolean;
   showOnSaleOverlay: boolean;
+  highlightLowestListings: boolean;
+  warnUndercutListings: boolean;
   showFriendInterestOverlay: boolean;
   showQuestOverlay: boolean;
+  fusionSettingsEnabled: boolean;
+  fusionShowPriceWarning: boolean;
+  fusionWarningThreshold: number;
+  fusionReviewOverlayButton: boolean;
+  fusionReviewOutsideClickOnly: boolean;
   familyImpactOverlaysEnabled: boolean;
   useFamilyBlacklist: boolean;
   familyBlacklist: string[];
@@ -198,10 +234,16 @@ export interface Settings {
   pinnedAlbumHotkeys: import("./hotkeys").PinnedAlbumHotkeys;
 }
 export interface KosmoraClient {
+  ownAuctionFor?(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: import("./services").ServicesListing): Promise<string>;
+  saleStatus?(id: string, finish?: Finish): boolean | undefined;
+  saleHighlight?(id: string, finish: Finish): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
+  observeCardIds?(ids: string[], prefetch?: boolean): void;
+  collectionCards?(ids: string[], ahead: boolean): Promise<string[]>;
+  readonly displayAccount?: Account;
   hasInteractiveReads?(): boolean;
   hasActiveAuctions?(
     id: string,
-    name: string,
+    finish: Finish,
     signal?: AbortSignal,
     onMatch?: () => void,
   ): Promise<boolean>;
@@ -212,12 +254,13 @@ export interface KosmoraClient {
   ): Promise<boolean>;
   peekAuction?(
     id: string,
-    name: string,
+    finish: Finish,
   ):
     | {
         until: number;
         stale: boolean;
-        value: { count: number; lowestPrice?: string };
+        fetchedAt?: number;
+        value: { count: number; lowestListing?: AuctionPrice };
       }
     | undefined;
   peekHistory?(
@@ -227,13 +270,8 @@ export interface KosmoraClient {
   cachedListings(
     id: string,
     signal?: AbortSignal,
+    cacheOnly?: boolean,
   ): Promise<import("../kosmora/my-listings").TrackedListingHistory>;
-  listingHistory(
-    id: string,
-    mode: import("./listing-cache").HistoryMode,
-    signal?: AbortSignal,
-    limits?: import("../kosmora/my-listings").ListingLimits,
-  ): Promise<import("../kosmora/my-listings").ListingBatch | undefined>;
   latestListing(
     id: string,
     signal?: AbortSignal,
@@ -250,9 +288,13 @@ export interface KosmoraClient {
     signal?: AbortSignal,
     fresh?: boolean,
   ): Promise<import("../kosmora/trade-interest").InterestCounts>;
+  verifiedCopy(
+    subject: string,
+    copyId: string,
+    expectedAccount: string,
+  ): Promise<OwnedCopy>;
   account(signal?: AbortSignal, fresh?: boolean): Promise<Account>;
   friends(signal?: AbortSignal, fresh?: boolean): Promise<Friend[]>;
-  questSubjects(signal?: AbortSignal, fresh?: boolean): Promise<string[]>;
   families(
     signal?: AbortSignal,
     fresh?: boolean,
@@ -261,20 +303,21 @@ export interface KosmoraClient {
     subjectId: string,
     signal?: AbortSignal,
     fresh?: boolean,
+    includeMyListings?: boolean,
   ): Promise<CardInsights>;
   activeAuctions(
     subjectId: string,
-    name: string,
+    finish: Finish,
     signal?: AbortSignal,
     fresh?: boolean,
     onMatch?: () => void,
   ): Promise<number>;
-  lowestListingPrice(
+  lowestListing(
     subjectId: string,
-    name: string,
+    finish: Finish,
     signal?: AbortSignal,
     fresh?: boolean,
-  ): Promise<string | undefined>;
+  ): Promise<AuctionPrice | undefined>;
   history(
     subjectId: string,
     finish: Finish,
@@ -286,11 +329,12 @@ export interface KosmoraClient {
     signal?: AbortSignal,
     fresh?: boolean,
   ): Promise<Album[]>;
-  resolveCopy(
+  tooltipCopies(
     context: CardContext,
-    copies: OwnedCopy[],
+    account: string,
+    pinnedAlbums: boolean,
     signal?: AbortSignal,
-  ): Promise<OwnedCopy | undefined>;
+  ): Promise<{ copies?: OwnedCopy[]; chosen?: OwnedCopy; problem?: string }>;
   add(albumId: string, copy: OwnedCopy, expectedAccount: string): Promise<void>;
   remove(
     albumId: string,

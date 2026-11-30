@@ -1,5 +1,7 @@
 import {
   validRecordedListing,
+  validReceipt,
+  type ListingReceipt,
   type RecordedListing,
 } from "../kosmora/listing-capture";
 import type { Account } from "./types";
@@ -7,15 +9,62 @@ import {
   listingCopyId,
   SAVED_LISTING_LIMIT,
   validListingLimits,
+  validPersonalListing,
+  type PersonalListing,
   validListingMetadata,
   type ListingLimits,
   type ListingMetadata,
 } from "../kosmora/my-listings";
 import { isPopupLayoutChange, type PopupLayoutChange } from "./popup-layout";
+import {
+  validSaleChange,
+  validFinish,
+  type ListedCopies,
+  type SaleChange,
+} from "./sale-status";
 export type Request =
   | {
       requestId: string;
-      op: "listingCache" | "listingInvalidate" | "listingSavedPrice";
+      op: "listingCopiesObserved";
+      accountKey: string;
+      subjectId: string;
+      copies: ListedCopies;
+    }
+  | {
+      requestId: string;
+      op:
+        | "servicesStatus"
+        | "servicesRetry"
+        | "servicesDisconnect"
+        | "servicesEraseHistory";
+    }
+  | {
+      requestId: string;
+      op: "servicesSave" | "servicesConnect" | "servicesCopyLink";
+      base: string;
+    }
+  | { requestId: string; op: "servicesFinishLink"; query: string }
+  | {
+      requestId: string;
+      op: "servicesObserve" | "servicesPrefetch" | "servicesRead" | "servicesPeek" | "servicesCollectionVisible" | "servicesCollectionAhead";
+      ids: string[];
+      account?: string;
+    }
+  | {
+      requestId: string;
+      op: "listingObserved";
+      accountKey: string;
+      subjectId: string;
+      rows: PersonalListing[];
+      saveHistory?: boolean;
+    }
+  | {
+      requestId: string;
+      op:
+        | "listingCache"
+        | "listingInvalidate"
+        | "listingSavedPrice"
+        | "listingAccountVerified";
       accountKey: string;
       subjectId: string;
     }
@@ -33,6 +82,8 @@ export type Request =
       accountKey: string;
       subjectId: string;
       records: RecordedListing[];
+      receipts?: ListingReceipt[];
+      changes?: SaleChange[];
     }
   | {
       requestId: string;
@@ -43,6 +94,7 @@ export type Request =
     }
   | { requestId: string; op: "listingCancel"; target: string }
   | { requestId: string; op: "popupState" }
+  | { requestId: string; op: "browserZoom" }
   | { requestId: string; op: "popupLayout"; change: PopupLayoutChange }
   | { requestId: string; op: "friendPopupState" }
   | { requestId: string; op: "friendPopupLayout"; change: PopupLayoutChange }
@@ -83,41 +135,70 @@ export function isRequest(x: unknown): x is Request {
   const r = x as Request;
   return (
     validId(r.requestId) &&
-    (([
-      "listingCache",
-      "listingSavedPrice",
-      "listingInvalidate",
-      "listingHistory",
-      "listingRecord",
-      "listingMetadata",
-    ].includes(r.op) &&
-      "accountKey" in r &&
-      "subjectId" in r &&
+    ((r.op === "listingCopiesObserved" &&
       /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
-      typeof r.subjectId === "string" &&
-      /^\d+$/.test(r.subjectId) &&
-      (r.op !== "listingRecord" ||
-        (Array.isArray(r.records) &&
-          r.records.length <= 500 &&
-          r.records.every(validRecordedListing))) &&
-      (r.op !== "listingMetadata" ||
-        (Array.isArray(r.metadata) &&
-          r.metadata.length <= SAVED_LISTING_LIMIT &&
-          r.metadata.every(
-            (pair) =>
-              Array.isArray(pair) &&
-              pair.length === 2 &&
-              typeof pair[0] === "string" &&
-              listingCopyId(pair[0]) === pair[0] &&
-              validListingMetadata(pair[1]),
-          ))) &&
-      (r.op !== "listingHistory" ||
-        (["more", "refresh"].includes(r.mode) &&
-          (r.limits === undefined || validListingLimits(r.limits))))) ||
+      /^[1-9]\d{0,17}$/.test(r.subjectId) &&
+      r.copies &&
+      Number.isSafeInteger(r.copies.at) &&
+      r.copies.at > 0 &&
+      r.copies.at <= Date.now() &&
+      (r.copies.finishes === undefined || (r.copies.finishes !== null && typeof r.copies.finishes === "object" &&
+        Object.entries(r.copies.finishes).every(([id, f]) => listingCopyId(id) === id && validFinish(f)))) &&
+      Array.isArray(r.copies.auctionIds) &&
+      r.copies.auctionIds.every(
+        (id) => typeof id === "string" && listingCopyId(id) === id,
+      )) ||
+      (r.op === "listingObserved" &&
+        /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
+        r.subjectId === "0" &&
+        Array.isArray(r.rows) &&
+        (r.saveHistory === undefined || typeof r.saveHistory === "boolean") &&
+        r.rows.length <= 500 &&
+        r.rows.every(validPersonalListing)) ||
+      ([
+        "listingCache",
+        "listingSavedPrice",
+        "listingAccountVerified",
+        "listingInvalidate",
+        "listingHistory",
+        "listingRecord",
+        "listingMetadata",
+      ].includes(r.op) &&
+        "accountKey" in r &&
+        "subjectId" in r &&
+        /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
+        typeof r.subjectId === "string" &&
+        /^\d+$/.test(r.subjectId) &&
+        (r.op !== "listingRecord" ||
+          (Array.isArray(r.records) &&
+            r.records.length <= 500 &&
+            r.records.every(validRecordedListing) &&
+            (r.changes === undefined ||
+              (Array.isArray(r.changes) &&
+                r.changes.length <= 500 &&
+                r.changes.every(validSaleChange))) &&
+            (r.receipts === undefined ||
+              (Array.isArray(r.receipts) &&
+                r.receipts.length <= 500 &&
+                r.receipts.every(validReceipt))))) &&
+        (r.op !== "listingMetadata" ||
+          (Array.isArray(r.metadata) &&
+            r.metadata.length <= SAVED_LISTING_LIMIT &&
+            r.metadata.every(
+              (pair) =>
+                Array.isArray(pair) &&
+                pair.length === 2 &&
+                typeof pair[0] === "string" &&
+                listingCopyId(pair[0]) === pair[0] &&
+                validListingMetadata(pair[1]),
+            ))) &&
+        (r.op !== "listingHistory" ||
+          (["more", "refresh"].includes(r.mode) &&
+            (r.limits === undefined || validListingLimits(r.limits))))) ||
       (r.op === "listingCancel" && validId(r.target)) ||
       (r.op === "openOptions" &&
         (r.section === undefined || r.section === "stat-boxes")) ||
-      ["sessions", "popupState", "friendPopupState"].includes(r.op) ||
+      ["sessions", "popupState", "friendPopupState", "browserZoom"].includes(r.op) ||
       (r.op === "popupLayout" && isPopupLayoutChange(r.change)) ||
       (r.op === "friendPopupLayout" &&
         isPopupLayoutChange(r.change, { minWidth: 240, minHeight: 160 })) ||

@@ -1,4 +1,8 @@
+import { FAMILY_IMPACT_AVAILABLE } from "../../src/shared/feature-availability";
 import { questCatalog } from "../fixtures/quests";
+import { mockServiceCard } from "./service-card";
+import { serviceDetails } from "../fixtures/services";
+import { parseServicesCard } from "../../src/shared/services";
 import {
   test,
   expect,
@@ -29,7 +33,6 @@ import type { TrackedListing } from "../../src/kosmora/my-listings";
 import {
   FUSION_FAMILIES,
   familyMilestones,
-  fusionBatchFixture,
   fusionFixture,
   fusionGrid,
   fusionMembership,
@@ -68,6 +71,7 @@ let variantFailure = false,
   inventoryEmpty = false,
   writeRequests = 0,
   membership = false,
+  albumItems = 12,
   account = "FixturePlayer";
 const artwork = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="350"><defs><radialGradient id="g"><stop stop-color="#674b94"/><stop offset="1" stop-color="#16132e"/></radialGradient></defs><rect width="400" height="350" fill="url(#g)"/><g fill="#e8d4a2"><circle cx="75" cy="55" r="2"/><circle cx="330" cy="90" r="3"/><circle cx="125" cy="220" r="2"/><circle cx="270" cy="290" r="2"/><path d="M200 90 212 155 280 175 212 194 200 255 184 194 120 175 184 155Z"/></g></svg>`;
 function fixture(mode: "summary" | "reveal" | "page" = "summary", count = 6) {
@@ -159,7 +163,7 @@ test.beforeAll(async () => {
           return;
         }
         body = prices(url.searchParams.get("finish") === "fullart" ? 0 : 3);
-      } else if (path === "/api/albums") body = albums(membership);
+      } else if (path === "/api/albums") body = albums(membership, albumItems + Number(membership));
       else if (path.startsWith("/api/openings/")) body = opening;
       else {
         await route.fulfill({ status: 404, json: { code: "not_found" } });
@@ -242,12 +246,37 @@ test.beforeEach(async () => {
   holdSlow = false;
   inventoryEmpty = false;
   membership = false;
+  albumItems = 12;
   writeRequests = 0;
   account = "FixturePlayer";
   await worker.evaluate(
     async ({ a, b }) => {
       await chrome.storage.session.clear();
-      await chrome.storage.local.remove("kosmore.myListingPrices");
+      if (
+        (await indexedDB.databases()).some(
+          (db) => db.name === "kosmore.confirmed-listings",
+        )
+      ) {
+        await new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open("kosmore.confirmed-listings");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction(["records", "state"], "readwrite");
+            for (const store of ["records", "state"])
+              tx.objectStore(store).clear();
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onabort = () => {
+              db.close();
+              reject(tx.error);
+            };
+          };
+        });
+      }
+      await chrome.storage.local.remove(["kosmore.myListingPrices", "kosmore.popupPin"]);
       const all = await chrome.storage.local.get(null);
       await chrome.storage.local.remove(
         Object.keys(all).filter(
@@ -287,6 +316,28 @@ test.afterAll(async () => {
     await rm(target, { recursive: true, force: true });
   }
 });
+
+async function mockLinkedAccount(options: Page, handle = "FixturePlayer") {
+  await options.addInitScript((handle) => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = new Proxy(send, {
+      apply(target, receiver, args) {
+        const [message] = args;
+        if (message?.op === "servicesStatus")
+          return Promise.resolve({
+            requestId: message.requestId,
+            ok: true,
+            data: {
+              base: "https://services.example.test",
+              handle,
+              playerId: "000000000000000000000001",
+            },
+          });
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+  }, handle);
+}
 
 async function enableTooltipButtons() {
   await worker.evaluate(async () => {
@@ -592,52 +643,69 @@ test("Pulsar: tooltip buttons follow only the hover exclusion and return on exit
 });
 
 test("Pulsar: exclusions leave Vortex and the hub enabled while disabling the other game routes", async () => {
-  await pulsarSettings({
-    disableHoverTooltipInPulsar: true,
-    disableCardOverlaysInPulsar: true,
-    showQuestOverlay: true,
-  });
-  await page.goto("https://kosmora.io/collection");
-  const popup = page.locator("#kosmore-root");
-  const overlay = page.locator("[data-kosmore-card-overlays] .quest");
-  for (const path of ["/games", "/vortex"]) {
-    await navigatePulsar(path);
-    await expect(overlay).toBeVisible();
-    await page.mouse.move(0, 0);
-    await page.locator(".kc-article").hover();
-    await expect(popup).toBeVisible();
-    await expect(popup.locator(".quest")).toBeVisible();
-  }
-  await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
-  await navigatePulsar("/aion");
-  await expect(popup).toHaveCount(0);
-  await expect(overlay).toHaveCount(0);
-  await navigatePulsar("/vortex");
-  await expect(popup).toHaveAttribute("data-pinned", "");
-  await popup
-    .getByRole("button", { name: "Close KosMore popup", exact: true })
-    .click();
-  await pulsarSettings({ useOverlayButtonInsteadOfHover: true });
-  await expect(tooltipButton()).toBeVisible();
-  await tooltipButton().click();
-  await expect(popup).toBeVisible();
-  for (const path of [
-    "/constellation",
-    "/aion/challenge/test",
-    "/photon",
-    "/horizon",
-    "/umbra",
-  ]) {
-    await navigatePulsar(path);
+  // Quest membership on a card comes from its Services view.
+  const details = serviceDetails("42");
+  const card = parseServicesCard(
+    {
+      ...details,
+      card: { ...details.card, quests: [{ id: "wanderers" }] },
+    },
+    "42",
+  );
+  const fixture = await mockServiceCard(worker, card);
+  try {
+    await pulsarSettings({
+      disableHoverTooltipInPulsar: true,
+      disableCardOverlaysInPulsar: true,
+      showQuestOverlay: true,
+    });
+    await page.goto("https://kosmora.io/collection");
+    const popup = page.locator("#kosmore-root");
+    const overlay = page.locator("[data-kosmore-card-overlays] .quest");
+    for (const path of ["/games", "/vortex"]) {
+      await navigatePulsar(path);
+      await expect(overlay).toBeVisible();
+      await page.mouse.move(0, 0);
+      await page.locator(".kc-article").hover();
+      await expect(popup).toBeVisible();
+      await expect(popup.locator(".quest")).toBeVisible();
+    }
+    await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
+    await navigatePulsar("/aion");
     await expect(popup).toHaveCount(0);
-    await expect(tooltipButtonLayer()).toHaveCount(0);
     await expect(overlay).toHaveCount(0);
+    await navigatePulsar("/vortex");
+    await expect(popup).toHaveAttribute("data-pinned", "");
+    await popup
+      .getByRole("button", { name: "Close KosMore popup", exact: true })
+      .click();
+    await pulsarSettings({ useOverlayButtonInsteadOfHover: true });
+    await expect(tooltipButton()).toBeVisible();
+    await tooltipButton().click();
+    await expect(popup).toBeVisible();
+    for (const path of [
+      "/constellation",
+      "/aion/challenge/test",
+      "/photon",
+      "/horizon",
+      "/umbra",
+      "/parallax",
+      "/nadir/challenge/test",
+      "/kepler",
+    ]) {
+      await navigatePulsar(path);
+      await expect(popup).toHaveCount(0);
+      await expect(tooltipButtonLayer()).toHaveCount(0);
+      await expect(overlay).toHaveCount(0);
+    }
+    await navigatePulsar("/vortex");
+    await expect(tooltipButton()).toBeVisible();
+    await expect(overlay).toBeVisible();
+    await tooltipButton().click();
+    await expect(popup).toBeVisible();
+  } finally {
+    await fixture.evaluate((remove) => remove());
   }
-  await navigatePulsar("/vortex");
-  await expect(tooltipButton()).toBeVisible();
-  await expect(overlay).toBeVisible();
-  await tooltipButton().click();
-  await expect(popup).toBeVisible();
 });
 
 test("tooltip icon tabs remember the last selection across cards, dismissal, refresh and navigation", async () => {
@@ -775,6 +843,43 @@ test("overlay button: hover and focus wait for a press, recap copies stay exact,
   expect(await page.locator("body").getAttribute("data-opens")).toBe("1");
 });
 
+test("overlay button: pack summary labels stay below the card-corner button", async () => {
+  await enableTooltipButtons();
+  const phone = await context.newPage();
+  try {
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await phone.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+    await phone.addStyleTag({ content: ".ko-grid-open { z-index: 10 }" });
+    const tile = phone.locator(".ko-grid > li").first();
+    const button = tile.getByRole("button", {
+      name: "Open card tooltip for Northern Lights",
+    });
+    const face = tile.locator(".kc-article");
+    const expectCardCorner = async () => {
+      await expect.poll(async () => {
+        const card = (await face.boundingBox())!;
+        const icon = (await button.boundingBox())!;
+        return Math.max(
+          Math.abs(icon.x + icon.width / 2 - (card.x + 8)),
+          Math.abs(icon.y + icon.height / 2 - (card.y + card.height - 8)),
+        );
+      }).toBeLessThan(1);
+    };
+    await expect(button).toBeVisible();
+    await expectCardCorner();
+    await tile.locator(".new").evaluate((label) => {
+      label.append(document.createElement("br"), "✦ NEW FOR EVERYONE ✦");
+    });
+    await face.evaluate((card) => (card.style.marginLeft = "9px"));
+    await expectCardCorner();
+    await button.click();
+    await expect(phone.locator("#kosmore-root")).toContainText("Northern Lights");
+    await expect(phone.locator("body")).toHaveAttribute("data-opens", "0");
+  } finally {
+    await phone.close();
+  }
+});
+
 test("overlay button: touch opens a linked card without navigation, overlaps its corner, and dismisses on outside tap", async () => {
   await enableTooltipButtons();
   const phone = await context.newPage();
@@ -822,6 +927,16 @@ test("overlay button: touch opens a linked card without navigation, overlaps its
     await phone.screenshot({
       path: "test-results/screenshots/tooltip-button-phone.png",
     });
+    const covered = await button.evaluate(element => {
+      const r = element.getBoundingClientRect();
+      const cover = document.createElement("div");
+      cover.style.cssText = "position:fixed;inset:0;z-index:2";
+      document.body.append(cover);
+      const above = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === cover;
+      cover.remove();
+      return above;
+    });
+    expect(covered).toBe(true);
     await tap(button);
     await expect(phone.locator("#kosmore-root")).toContainText(
       "Northern Lights",
@@ -886,7 +1001,7 @@ test("overlay button: follows replaced cards and scroll clipping without changin
     e.before(clip);
     clip.append(e);
   });
-  await expect(tooltipButton()).toBeHidden();
+  await expect(tooltipButton()).not.toBeInViewport();
   await page.locator("#clip").evaluate((e) => (e.scrollTop = e.scrollHeight));
   await expect(tooltipButton()).toBeVisible();
   await page
@@ -972,7 +1087,7 @@ test("overlay button: stays attached through synchronous nested scrolling withou
   }
 });
 
-test("overlay button: many-sale cards use the listing-box corner and leave price and copy controls unchanged", async () => {
+test("overlay button: many-sale cards use the thumbnail corner and leave price and copy controls unchanged", async () => {
   await enableTooltipButtons();
   await page.goto("https://kosmora.io/market/sell/batch");
   const rows = page.locator(".bsell-row"),
@@ -984,7 +1099,7 @@ test("overlay button: many-sale cards use the listing-box corner and leave price
   await expect(
     rows.locator(".kc-article [data-kosmore-tooltip-buttons]"),
   ).toHaveCount(0);
-  const box = (await rows.first().boundingBox())!,
+  const box = (await rows.first().locator(".bsell-thumb").boundingBox())!,
     rect = (await first.boundingBox())!;
   expect(Math.abs(rect.x + rect.width / 2 - (box.x + 8))).toBeLessThan(1);
   expect(
@@ -1306,6 +1421,64 @@ test("mobile friendly: subgroup contains all three opt-in settings and supports 
   }
 });
 
+test("hover tooltip UI scale compensates for browser zoom and scales resize limits", async () => {
+  await enableTooltipButtons();
+  await pulsarSettings({ popupHeight: 600 });
+  await page.goto("https://kosmora.io/collection");
+  await tooltipButton().click();
+  const popup = page.locator("#kosmore-root");
+  await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
+  const control = popup.getByRole("button", { name: "Unpin popup" });
+  const controlHeight = () => control.evaluate(el => el.getBoundingClientRect().height);
+  const originalHeight = await controlHeight();
+  const options = await context.newPage();
+  const zoomGame = (zoom: number) => worker.evaluate(async factor => {
+    const [tab] = await chrome.tabs.query({ url: "https://kosmora.io/collection" });
+    await chrome.tabs.setZoom(tab.id!, factor);
+  }, zoom);
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#hover-tooltip`);
+    const group = options.locator("#hover-tooltip");
+    const scale = group.getByRole("spinbutton", { name: "UI Scale" });
+    const lock = group.getByRole("switch", { name: "Lock to browser zoom" });
+    const save = group.getByRole("button", { name: "Save", exact: true });
+    await expect(scale).toHaveValue("100");
+    await scale.fill("33");
+    await save.click();
+    const width = () => popup.evaluate(el => el.getBoundingClientRect().width);
+    await expect.poll(width).toBeCloseTo(440 * 0.33, 0);
+    await lock.check();
+    await expect(scale).toBeEditable();
+    await expect(scale).toHaveValue("33");
+    await save.click();
+    await zoomGame(3);
+    await expect.poll(width).toBeCloseTo(440 * 0.11, 0);
+    await scale.fill("75");
+    await expect(group.getByText(/effective scale is 25%/)).toBeVisible();
+    await save.click();
+    await expect.poll(width).toBeCloseTo(440 * 0.25, 0);
+    await expect.poll(async () => (await controlHeight()) * 3).toBeCloseTo(originalHeight * 0.75, 0);
+    for (const [edge, key] of [["e", "ArrowLeft"], ["s", "ArrowUp"]]) {
+      const handle = popup.getByLabel(`Resize popup ${edge} edge`, { exact: true });
+      await handle.press(`Shift+${key}`);
+      await handle.press(`Shift+${key}`);
+    }
+    await expect.poll(width).toBeCloseTo(320 * 0.25, 0);
+    await expect.poll(() => popup.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(480 * 0.25, 0);
+    await zoomGame(1);
+    await expect(scale).toHaveValue("75");
+    await expect.poll(width).toBeCloseTo(320 * 0.75, 0);
+    await options.reload();
+    await expect(lock).toBeChecked();
+    await lock.uncheck();
+    await expect(scale).toBeEnabled();
+    await expect(scale).toHaveValue("75");
+  } finally {
+    await zoomGame(1);
+    await options.close();
+  }
+});
+
 test("mobile friendly: full-screen fills and centers in the viewport on every open and resize without overwriting saved size", async () => {
   await enableTooltipButtons();
   await worker.evaluate(async () => {
@@ -1440,19 +1613,30 @@ test("mobile friendly: full-screen hover tooltips close from the buffer even wit
   await expect(popup).toHaveCount(0);
 });
 
-test("recap overlay resolves repeated subjects to their exact copies and adds only on an explicit click", async () => {
+test("recap overlay resolves repeated subjects to their exact copies and adds to an album above 2,000 cards on an explicit click", async () => {
+  albumItems = 2100;
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
   await page.locator(".ko-grid-open").nth(1).hover();
   const popup = page.locator("#kosmore-root");
   await expect(popup).toBeVisible();
   await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+  await expect(popup.getByLabel("Owned copy").locator("option").first()).toHaveAttribute("value", COPY_B);
   await expect(popup.locator(".stats")).toContainText("Standard");
   await expect(popup.locator(".stats")).toContainText("Shiny");
   await expect(popup.locator(".stats")).toContainText("Full art");
   expect(writeRequests).toBe(0);
+  const added = page.waitForRequest(
+    (req) =>
+      req.method() === "POST" &&
+      new URL(req.url()).pathname === `/api/albums/${ALBUM_A}/items`,
+  );
   await popup
     .getByRole("button", { name: "Space & discovery", exact: true })
     .click();
+  expect((await added).postDataJSON()).toEqual({
+    subjectIds: ["42"],
+    copyId: COPY_B,
+  });
   await expect(
     popup.getByRole("button", { name: /Space & discovery.*Already added/ }),
   ).toBeDisabled();
@@ -1461,6 +1645,26 @@ test("recap overlay resolves repeated subjects to their exact copies and adds on
   await expect(page.locator("body")).toHaveAttribute("data-advances", "0");
   await mkdir("test-results/screenshots", { recursive: true });
   await page.screenshot({ path: "test-results/screenshots/recap.png" });
+});
+test("a missing pack opening lets the player choose an owned copy in the tooltip", async () => {
+  const path = "**/api/openings/*";
+  await page.route(path, (route) => route.fulfill({ status: 404, json: {} }));
+  try {
+    await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+    await page.locator(".ko-grid-open").nth(1).hover();
+    const popup = page.locator("#kosmore-root");
+    const choice = popup.getByLabel("Owned copy");
+    const add = popup.locator(".album-add").first();
+    await expect(choice).toHaveValue(COPY_A);
+    await expect(choice.locator("option").first()).toHaveAttribute("value", COPY_A);
+    await expect(add).toBeEnabled();
+    await choice.selectOption(COPY_B);
+    await expect(choice).toHaveValue(COPY_B);
+    await expect(add).toBeEnabled();
+    expect(writeRequests).toBe(0);
+  } finally {
+    await page.unroute(path);
+  }
 });
 test("already-added albums show a small red removal action on the right and refresh without closing", async () => {
   membership = true;
@@ -1531,24 +1735,38 @@ test("already-added albums show a small red removal action on the right and refr
         trash = rect(".album-remove");
       const buttons = [...root.querySelectorAll(".copy-actions button")];
       const style = getComputedStyle(root.querySelector(".footer")!);
-      const gearStyle = getComputedStyle(root.querySelector(".settings-button")!);
+      const gearStyle = getComputedStyle(
+        root.querySelector(".settings-button")!,
+      );
       return {
         gridOffset: Math.abs(album.left - metric.left),
         columnDifference: Math.abs(album.width - metric.width),
-        actionCenterOffset: Math.abs((sell.left + gift.right) / 2 - (footer.left + footer.right) / 2),
-        settingsOffset: Math.abs(footer.right - settings.right - parseFloat(style.paddingRight)),
-        settingsRowOffset: Math.abs((settings.top + settings.bottom) / 2 - (brand.top + brand.bottom) / 2),
+        actionCenterOffset: Math.abs(
+          (sell.left + gift.right) / 2 - (footer.left + footer.right) / 2,
+        ),
+        settingsOffset: Math.abs(
+          footer.right - settings.right - parseFloat(style.paddingRight),
+        ),
+        settingsRowOffset: Math.abs(
+          (settings.top + settings.bottom) / 2 - (brand.top + brand.bottom) / 2,
+        ),
         gearBackground: gearStyle.backgroundColor,
         gearBorder: gearStyle.borderTopWidth,
         brandOffset: Math.abs(
           brand.left + brand.width / 2 - footer.left - footer.width / 2,
         ),
         buttonOrder: buttons.map((button) => button.textContent),
-        iconWidths: buttons.map((button) => button.querySelector("svg")?.getBoundingClientRect().width),
+        iconWidths: buttons.map(
+          (button) =>
+            button.querySelector("svg")?.getBoundingClientRect().width,
+        ),
         brandBelowButtons: buttons.every(
           (button) => button.getBoundingClientRect().bottom < brand.top,
         ),
-        singleButtonRow: buttons.every((button) => Math.abs(button.getBoundingClientRect().top - sell.top) < 1),
+        singleButtonRow: buttons.every(
+          (button) =>
+            Math.abs(button.getBoundingClientRect().top - sell.top) < 1,
+        ),
         statusOffset: Math.abs(
           status.top + status.height / 2 - trash.top - trash.height / 2,
         ),
@@ -1601,22 +1819,22 @@ test("already-added albums show a small red removal action on the right and refr
   await expect(popup).toHaveCount(0);
   expect(writeRequests).toBe(2);
 });
-test("album removal does not require choosing an owned copy", async () => {
+test("album removal keeps the default owned copy selected", async () => {
   membership = true;
   await page.goto("https://kosmora.io/collection");
   await page.locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
-  await expect(popup.getByLabel("Owned copy")).toHaveValue("");
+  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
   await popup
     .getByRole("button", { name: "Remove from Space & discovery", exact: true })
     .click();
   await expect(popup.locator(".album-status")).toHaveText(
     "Removed from album.",
   );
-  await expect(popup.getByLabel("Owned copy")).toHaveValue("");
+  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
   await expect(
-    popup.getByRole("button", { name: /Space & discovery.*Choose a copy/ }),
-  ).toBeDisabled();
+    popup.getByRole("button", { name: "Space & discovery", exact: true }),
+  ).toBeEnabled();
   expect(writeRequests).toBe(1);
 });
 test("pending removal disables album actions, failure stays visible, and keyboard retry removes membership", async () => {
@@ -1760,16 +1978,10 @@ test("the opt-in album setting saves, cancels and closes a pinned tooltip only a
     await expect
       .poll(() =>
         worker.evaluate(async () =>
-          Object.values(await chrome.storage.session.get(null)).some(
-            (value) =>
-              value &&
-              typeof value === "object" &&
-              "pinned" in value &&
-              value.pinned === true,
-          ),
+          (await chrome.storage.local.get("kosmore.popupPin"))["kosmore.popupPin"],
         ),
       )
-      .toBe(false);
+      .toMatchObject({ pinned: true });
     expect(writeRequests).toBe(1);
     await expect(page.locator("body")).toHaveAttribute("data-opens", "0");
     await expect(page.locator("body")).toHaveAttribute("data-advances", "0");
@@ -1819,6 +2031,7 @@ test("pinned tooltips stay open unless both album close settings are enabled", a
     await expect(popup).toHaveAttribute("data-pinned", "");
     await expect(popup.locator(".album-status")).toHaveText("Added to album.");
     expect(writeRequests).toBe(++additions);
+    await popup.getByRole("button", { name: "Unpin popup", exact: true }).click();
     await page.keyboard.press("Escape");
   }
 });
@@ -1831,11 +2044,11 @@ test("a failed album addition keeps the tooltip open and a successful retry clos
       "kosmore.settings": { ...saved, closeTooltipWhenAddedToAlbum: true },
     });
   });
-  let failed = true;
+  let failureStatus = 409;
   await page.route(`**/api/albums/${ALBUM_A}/items`, async (route) => {
     writeRequests++;
-    if (failed)
-      await route.fulfill({ status: 503, json: { error: "unavailable" } });
+    if (failureStatus)
+      await route.fulfill({ status: failureStatus, json: {} });
     else {
       membership = true;
       await route.fulfill({ json: { added: 1 } });
@@ -1851,14 +2064,20 @@ test("a failed album addition keeps the tooltip open and a successful retry clos
       });
     await expect(album).toBeEnabled();
     await album.click();
-    await expect(popup.locator(".album-status.error")).toContainText("503");
-    await expect(popup).toBeVisible();
+    const error = popup.locator(".album-status.error");
+    await expect(error).toHaveText("This album may be full (409).");
+    await expect(error).toHaveCSS("color", "rgb(241, 170, 181)");
     expect(writeRequests).toBe(1);
-    failed = false;
+    failureStatus = 503;
+    await album.click();
+    await expect(error).toHaveText("Kosmora could not complete the request (503).");
+    await expect(popup).toBeVisible();
+    expect(writeRequests).toBe(2);
+    failureStatus = 0;
     await expect(album).toBeEnabled();
     await album.click();
     await expect(popup).toHaveCount(0);
-    expect(writeRequests).toBe(2);
+    expect(writeRequests).toBe(3);
   } finally {
     await page.unroute(`**/api/albums/${ALBUM_A}/items`);
   }
@@ -2001,13 +2220,16 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
       name: "Set shortcut for Next Card",
       exact: true,
     });
-    const save = pack.getByRole("button", {
+    const hotkeys = options.locator("#hotkeys");
+    const save = hotkeys.getByRole("button", {
       name: "Save",
       exact: true,
     });
     const toggle = pack.getByRole("switch", {
       name: "Enable pack opening hotkeys",
     });
+    await expect(hotkeys.locator(".tab-panels .savebar")).toHaveCount(0);
+    await expect(hotkeys.locator(".savebar")).toHaveCount(1);
     const anyKey = behavior.getByRole("checkbox", {
       name: "Any key dismisses found pack",
     });
@@ -2023,11 +2245,24 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     await expect(autoDismiss).not.toBeChecked();
     await expect(anyKey).toBeDisabled();
     await toggle.check();
+    await record.click();
+    await record.press("ArrowRight");
+    await options.getByRole("radio", { name: "Navigation" }).click();
+    const navSwitch = nav.getByRole("switch", { name: "Enable navigation hotkey" });
+    await navSwitch.uncheck();
+    await hotkeys.getByRole("button", { name: "Cancel" }).click();
+    await expect(navSwitch).toBeChecked();
+    await options.getByRole("radio", { name: "Pack Opening" }).click();
+    await expect(toggle).not.toBeChecked();
+    await expect(record).toHaveText("Not set");
+    await toggle.check();
+    await expect(anyKey).toBeDisabled();
+    await save.click();
     await expect(anyKey).toBeEnabled();
     await anyKey.uncheck();
     await autoSkip.check();
     await autoDismiss.check();
-    await pack.getByRole("button", { name: "Cancel" }).click();
+    await hotkeys.getByRole("button", { name: "Cancel" }).click();
     await behavior.getByRole("button", { name: "Cancel" }).click();
     await expect(anyKey).toBeChecked();
     await expect(autoSkip).not.toBeChecked();
@@ -2036,7 +2271,7 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     await autoSkip.check();
     await autoDismiss.check();
     await save.click();
-    await expect(pack.locator(".savebar .status")).toContainText("Saved");
+    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
     await behavior.getByRole("button", { name: "Save" }).click();
     await expect(behavior.locator(".savebar .status")).toContainText("Saved");
     await options.reload();
@@ -2044,6 +2279,7 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     await expect(anyKey).not.toBeChecked();
     await expect(autoSkip).toBeChecked();
     await expect(autoDismiss).toBeChecked();
+    await expect(pack.getByRole("button", { name: "Set shortcut for Open 10 at once" })).toHaveCount(0);
     await expect(
       pack.getByRole("button", {
         name: "Set shortcut for Next Pack/Back to Packs",
@@ -2054,27 +2290,29 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     await record.click();
     await record.press("ArrowRight");
     await expect(record).toHaveText("Arrow Right");
-    await pack.getByRole("button", { name: "Cancel" }).click();
+    await hotkeys.getByRole("button", { name: "Cancel" }).click();
     await expect(record).toHaveText("Not set");
+    await options.getByRole("radio", { name: "Navigation" }).click();
     const home = nav.getByRole("button", {
       name: "Set shortcut for Home",
       exact: true,
     });
     await home.click();
     await home.press("h");
-    await nav.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(nav.getByRole("status")).toContainText("Saved");
+    // Both bindings are drafts until the single Hotkeys save.
+    await options.getByRole("radio", { name: "Pack Opening" }).click();
     await record.click();
     await record.press("h");
     await save.click();
-    await expect(pack.locator(".savebar .status")).toContainText("both use H");
+    await expect(hotkeys.locator(".savebar .status")).toContainText("both use H");
     await record.click();
     await record.press("ArrowRight");
     await save.click();
-    await expect(pack.locator(".savebar .status")).toContainText("Saved");
+    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
     await toggle.uncheck();
+    await save.click();
     await expect(record).toBeDisabled();
-    await expect(pack.locator(".savebar .status")).toContainText("Saved");
+    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
     await options.reload();
     await expect(toggle).not.toBeChecked();
     await toggle.check();
@@ -2084,7 +2322,7 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
       .getByRole("button", { name: "Clear shortcut for Next Card" })
       .click();
     await save.click();
-    await expect(pack.locator(".savebar .status")).toContainText("Saved");
+    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
     await options.reload();
     await expect(record).toHaveText("Not set");
   } finally {
@@ -2103,7 +2341,8 @@ test("tooltip hotkeys record independently and Escape cancels the recorder", asy
     const record = group.getByRole("button", {
       name: "Set shortcut for Close Tooltip",
     });
-    const save = group.getByRole("button", { name: "Save", exact: true });
+    const hotkeys = options.locator("#hotkeys");
+    const save = hotkeys.getByRole("button", { name: "Save", exact: true });
     await expect(
       group.getByText(
         "Escape always closes the tooltip, even when this shortcut is unset.",
@@ -2116,18 +2355,18 @@ test("tooltip hotkeys record independently and Escape cancels the recorder", asy
     await record.click();
     await record.press("h");
     await save.click();
-    await expect(group.getByRole("status")).toContainText("both use H");
+    await expect(hotkeys.getByRole("status")).toContainText("both use H");
     await record.click();
     await record.press("x");
     await save.click();
-    await expect(group.getByRole("status")).toContainText("Saved");
+    await expect(hotkeys.getByRole("status")).toContainText("Saved");
     await options.reload();
     await expect(record).toHaveText("X");
     await group
       .getByRole("button", { name: "Clear shortcut for Close Tooltip" })
       .click();
     await save.click();
-    await expect(group.getByRole("status")).toContainText("Saved");
+    await expect(hotkeys.getByRole("status")).toContainText("Saved");
     await options.reload();
     await expect(record).toHaveText("Not set");
     await expect(
@@ -2144,33 +2383,59 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
     packOpeningHotkeysEnabled: true,
     hotkeys: shortcutBindings({ home: "KeyH" }),
     hoverTooltipHotkeys: shortcutBindings({ pin: "KeyP" }),
-    pinnedAlbumHotkeys: { fixtureplayer: shortcutBindings({ [ALBUM_A]: "KeyA" }) },
+    pinnedAlbumHotkeys: {
+      fixtureplayer: shortcutBindings({ [ALBUM_A]: "KeyA" }),
+    },
   });
   const options = await context.newPage();
   try {
-    await options.goto(`chrome-extension://${extensionId}/options.html#hotkeys`);
+    await options.goto(
+      `chrome-extension://${extensionId}/options.html#hotkeys`,
+    );
     const hotkeys = options.locator("#hotkeys");
     const hover = options.locator("#hover-tooltip-hotkeys");
     const master = hotkeys.getByRole("switch", { name: "Enable all hotkeys" });
-    const tooltipSwitch = hover.getByRole("switch", { name: "Enable hover tooltip hotkeys" });
+    const tooltipSwitch = hover.getByRole("switch", {
+      name: "Enable hover tooltip hotkeys",
+    });
     const navigation = options.locator("#navigation-hotkeys");
-    const anyKey = options.locator("#pack-openings").getByRole("checkbox", { name: "Any key dismisses found pack" });
-    await expect(navigation.getByRole("heading", { name: "Navigation", exact: true })).toBeVisible();
+    const anyKey = options
+      .locator("#pack-openings")
+      .getByRole("checkbox", { name: "Any key dismisses found pack" });
+    await expect(
+      navigation.getByRole("heading", { name: "Navigation", exact: true }),
+    ).toBeVisible();
     const subtitle = hotkeys.locator(".hotkeys-subtitle");
     await expect(subtitle).toHaveCount(1);
-    await expect(hotkeys.locator(".settings-subgroup .sub:not(:empty):not(.hotkey-help)")).toHaveCount(0);
+    await expect(
+      hotkeys.locator(".settings-subgroup .sub:not(:empty):not(.hotkey-help)"),
+    ).toHaveCount(0);
     const subtitleBox = (await subtitle.boundingBox())!;
     const navigationBox = (await navigation.boundingBox())!;
-    expect(navigationBox.y - (subtitleBox.y + subtitleBox.height)).toBeGreaterThanOrEqual(12);
+    expect(
+      navigationBox.y - (subtitleBox.y + subtitleBox.height),
+    ).toBeGreaterThanOrEqual(12);
+    const navigationTab = hotkeys.getByRole("radio", { name: "Navigation" });
+    await navigationTab.press("End");
+    await expect(hover).toBeVisible();
+    await expect(navigation).toBeHidden();
     await tooltipSwitch.uncheck();
-    await expect(hover.locator(".savebar .status")).toContainText("Saved.");
-    await expect(hover.getByRole("button", { name: "Set shortcut for Pin/Unpin" })).toBeDisabled();
+    await hotkeys.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(hotkeys.getByRole("status")).toContainText("Saved.");
+    await expect(
+      hover.getByRole("button", { name: "Set shortcut for Pin/Unpin" }),
+    ).toBeDisabled();
     await master.uncheck();
-    await expect(hotkeys.locator("[data-feature-status]")).toContainText("Saved.");
-    await expect(navigation.getByRole("switch")).toBeDisabled();
+    await expect(hotkeys.getByRole("status")).toContainText(
+      "Saved.",
+    );
     await expect(tooltipSwitch).toBeDisabled();
+    await navigationTab.click();
+    await expect(navigation.getByRole("switch")).toBeDisabled();
     await expect(anyKey).toBeDisabled();
-    await expect(options.getByRole("checkbox", { name: "Auto-skip on next pack" })).toBeEnabled();
+    await expect(
+      options.getByRole("checkbox", { name: "Auto-skip on next pack" }),
+    ).toBeEnabled();
 
     const collection = "https://kosmora.io/collection";
     const popup = page.locator("#kosmore-root");
@@ -2205,9 +2470,12 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
 
     await options.bringToFront();
     await master.check();
-    await expect(hotkeys.locator("[data-feature-status]")).toContainText("Saved.");
-    await expect(tooltipSwitch).not.toBeChecked();
+    await expect(hotkeys.getByRole("status")).toContainText(
+      "Saved.",
+    );
     await expect(navigation.getByRole("switch")).toBeChecked();
+    await hotkeys.getByRole("radio", { name: "Hover Tooltip" }).click();
+    await expect(tooltipSwitch).not.toBeChecked();
     await expect(anyKey).toBeEnabled();
     await page.bringToFront();
     await page.keyboard.press("d");
@@ -2217,14 +2485,17 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
     await page.keyboard.press("p");
     await expect(popup).not.toHaveAttribute("data-pinned", "");
     await page.keyboard.press("a");
-    await expect(popup.getByRole("button", { name: /Space & discovery.*Already added/ })).toBeDisabled();
+    await expect(
+      popup.getByRole("button", { name: /Space & discovery.*Already added/ }),
+    ).toBeDisabled();
     expect(writeRequests).toBe(1);
     await page.keyboard.press("h");
     await expect(page).toHaveURL("https://kosmora.io/home");
 
     await options.bringToFront();
     await tooltipSwitch.check();
-    await expect(hover.locator(".savebar .status")).toContainText("Saved.");
+    await hotkeys.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(hotkeys.getByRole("status")).toContainText("Saved.");
     await openCard();
     await page.keyboard.press("p");
     await expect(popup).toHaveAttribute("data-pinned", "");
@@ -2348,11 +2619,54 @@ test("tooltip hotkeys reuse popup actions, respect typing and native dialogs, an
   await expect(page).toHaveURL(`https://kosmora.io${marketPath}`);
 });
 
-test("Pack Openings shows the ready-pack count above the native Next Pack button", async () => {
+test("native Pack Spree works alongside the count after upgrading old pack shortcuts", async () => {
+  await pulsarSettings({
+    packOpeningHotkeysEnabled: true,
+    showRemainingPackCount: true,
+    packOpeningHotkeys: shortcutBindings({ openTen: "KeyB", nextPack: "KeyN" }),
+  });
+  const tab = await context.newPage();
+  const another = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  let ready = [OPENING], reads = 0;
+  const talentCalls: string[] = [];
+  try {
+    await tab.route("**/api/talents3**", route => {
+      talentCalls.push(route.request().url());
+      return route.fulfill({ json: {} });
+    });
+    await tab.route("**/api/packs/inventory", route => {
+      reads++;
+      return route.fulfill({ json: { packs: ready.map(openingId => ({ status: "ready", openingId })) } });
+    });
+    await tab.route("**/packs/open?*", route => route.fulfill({
+      contentType: "text/html",
+      body: '<main class="ko-summary"><div class="op-actions-stack"><button class="btn-gold btn-lg" onclick="this.dataset.used=1">Open 10 at once</button><button class="btn-gold btn-lg" onclick="this.dataset.used=1">Open the next pack</button></div></main>',
+    }));
+    await tab.goto(`https://kosmora.io/packs/open?id=${OPENING}`);
+    const spree = tab.getByRole("button", { name: "Open 10 at once", exact: true });
+    const count = tab.locator("[data-kosmore-remaining-packs]");
+    await expect(count).toHaveText("0 packs ready");
+    ready = [OPENING, another];
+    await count.getByRole("button", { name: "Refresh available pack count" }).click();
+    await expect(count).toHaveText("1 pack ready");
+    await tab.keyboard.press("b");
+    await tab.keyboard.press("n");
+    await expect(tab.getByRole("button", { name: "Open the next pack" })).toHaveAttribute("data-used", "1");
+    await expect(spree).not.toHaveAttribute("data-used", "1");
+    await spree.click();
+    await expect(spree).toHaveAttribute("data-used", "1");
+    expect(talentCalls).toEqual([]);
+    expect(reads).toBe(2);
+  } finally { await tab.close(); }
+});
+
+test("Pack Openings shows the ready-pack count below the native summary buttons", async () => {
   const path = "**/api/packs/inventory";
   const nextId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-  await page.route(path, (route) =>
-    route.fulfill({
+  let checks = 0;
+  await page.route(path, (route) => {
+    checks++;
+    return route.fulfill({
       json: {
         packs: [
           { status: "ready", openingId: OPENING },
@@ -2368,8 +2682,8 @@ test("Pack Openings shows the ready-pack count above the native Next Pack button
           },
         ],
       },
-    }),
-  );
+    });
+  });
   const options = await context.newPage();
   try {
     await page.goto(
@@ -2380,10 +2694,10 @@ test("Pack Openings shows the ready-pack count above the native Next Pack button
     await expect(page.locator(".ko-beat-shown")).toBeVisible();
     await page.keyboard.press("ArrowRight");
     const count = page.locator(
-      ".op-actions-stack > .ko-mega-progress:has(+ button)",
+      ".op-actions-stack > [data-kosmore-remaining-packs]:last-child",
     );
     await expect(count).toHaveText("2 packs ready");
-    await expect(count).toHaveCSS("margin-block-start", "-4px");
+    await expect(count).toHaveCSS("margin-block-start", "0px");
     await options.goto(
       `chrome-extension://${extensionId}/options.html#pack-opening-hotkeys`,
     );
@@ -2396,14 +2710,30 @@ test("Pack Openings shows the ready-pack count above the native Next Pack button
         .locator("#pack-opening-hotkeys")
         .getByRole("switch", { name: "Enable pack opening hotkeys" }),
     ).not.toBeChecked();
+    await expect(pack.getByLabel("Show Pack Spree button")).toHaveCount(0);
+    await expect(pack.locator(":scope > fieldset > :first-child")).toHaveText("Enable Pack Opening under Hotkeys to use the following options.");
     const setting = pack.getByRole("checkbox", {
       name: "Show remaining pack count",
     });
+    const master = pack.getByRole("switch", { name: "Enable pack openings" });
+    await expect(master).toBeChecked();
+    await master.uncheck();
+    await expect(count).toHaveCount(0);
+    await options.reload();
+    await expect(master).not.toBeChecked();
+    await expect(pack.getByText("Disabled", { exact: true })).toBeVisible();
+    for (const control of await pack.getByRole("checkbox").all())
+      await expect(control).toBeDisabled();
+    await expect(pack.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(setting).toBeChecked();
+    await master.check();
+    await expect(count).toHaveText("2 packs ready");
     await expect(setting).toBeChecked();
     await setting.uncheck();
     await expect(count).toHaveCount(0);
     await setting.check();
     await expect(count).toHaveText("2 packs ready");
+    expect(checks).toBe(1);
     await page.bringToFront();
     const prompt = page.getByRole("button", { name: "Continue", exact: true });
     await prompt.click();
@@ -2424,6 +2754,7 @@ test("Pack Openings shows the ready-pack count above the native Next Pack button
 test("pinned album hotkeys record in the album row and use the available tooltip button", async () => {
   await page.goto("https://kosmora.io/collection");
   const options = await context.newPage();
+  await mockLinkedAccount(options);
   try {
     await options.goto(
       `chrome-extension://${extensionId}/options.html#pinned-albums`,
@@ -2458,7 +2789,7 @@ test("pinned album hotkeys record in the album row and use the available tooltip
     await expect(pins.locator(".savebar .status")).toContainText("Saved");
     await options.reload();
     await expect(album).toHaveText("J");
-    const nav = options.locator("#navigation-hotkeys");
+    const nav = options.locator("#hotkeys");
     const home = nav.getByRole("button", {
       name: "Set shortcut for Home",
       exact: true,
@@ -2635,8 +2966,17 @@ test("Tooltip takes focus clears the active control on hover, including pinned u
   await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
 });
 
+async function mockScrollableFusionHistory() {
+  const details = serviceDetails("42");
+  const day = details.history.plain[0];
+  details.history.plain = Array.from({ length: 6 }, (_, i) => ({
+    ...day, day: `2026-11-${20 - i}`,
+  }));
+  return mockServiceCard(worker, parseServicesCard(details, "42"));
+}
+
 test("tooltip content scrolls over fusion results when the page locks the wheel", async () => {
-  await pulsarSettings({ popupWidth: 320, popupHeight: 480 });
+  await pulsarSettings({ popupWidth: 320, popupHeight: 480, tooltipUiScale: 80 });
   await page.route("https://kosmora.io/fusion?result=fixture", (route) =>
     route.fulfill({ contentType: "text/html", body: fixture("page") }),
   );
@@ -2658,9 +2998,14 @@ test("tooltip content scrolls over fusion results when the page locks the wheel"
       { capture: true, passive: false },
     );
   });
-  await page.getByTestId("fusion-summary").locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
-  await expect(popup.locator(".sales li")).toHaveCount(5);
+  const service = await mockScrollableFusionHistory();
+  try {
+    await page.getByTestId("fusion-summary").locator(".kc-article").hover();
+    await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
+  } finally {
+    await service.evaluate(remove => remove());
+  }
   await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
   const content = popup.locator(".tab-content");
   await expect
@@ -2683,6 +3028,7 @@ test("mobile tooltip scrolls over Fusion results when the page cancels touch scr
     outsideClickClosesTooltipOnly: true,
   });
   const phone = await context.newPage();
+  const service = await mockScrollableFusionHistory();
   try {
     await phone.setViewportSize({ width: 390, height: 600 });
     const touch = await context.newCDPSession(phone);
@@ -2731,7 +3077,7 @@ test("mobile tooltip scrolls over Fusion results when the page cancels touch scr
 
     const popup = phone.locator("#kosmore-root");
     await expect(popup).toHaveAttribute("data-full-screen", "");
-    await expect(popup.locator(".sales li")).toHaveCount(5);
+    await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     const content = popup.locator(".body");
     await expect
       .poll(() => content.evaluate((el) => el.scrollHeight - el.clientHeight))
@@ -2757,6 +3103,7 @@ test("mobile tooltip scrolls over Fusion results when the page cancels touch scr
     await expect(popup).toHaveCount(0);
     await expect(result).toBeVisible();
   } finally {
+    await service.evaluate(remove => remove());
     await phone.close();
   }
 });
@@ -2844,12 +3191,10 @@ test("auto-skip on next pack works by mouse and hotkey and leaves rare-pack warn
 });
 
 test("auto-dismiss closes both found-pack alerts while keeping both summary notices", async () => {
-  await worker.evaluate(async () => {
-    const key = "kosmore.settings";
-    const saved = (await chrome.storage.local.get(key))[key] as object;
-    await chrome.storage.local.set({
-      [key]: { ...saved, packOpeningHotkeysEnabled: true },
-    });
+  await pulsarSettings({
+    packOpeningsEnabled: false,
+    packOpeningHotkeysEnabled: true,
+    autoDismissFoundPack: true,
   });
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&packHotkeys=1`);
   await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
@@ -2858,15 +3203,11 @@ test("auto-dismiss closes both found-pack alerts while keeping both summary noti
   await expect(page.locator(".ko-beat-shown")).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator(".ko-drop-rogue")).toBeVisible();
+  await page.keyboard.press("d");
+  await expect(page.locator(".ko-drop-rogue")).toBeVisible();
   await expect(page.locator("body")).not.toHaveAttribute("data-dismiss", /.+/);
 
-  await worker.evaluate(async () => {
-    const key = "kosmore.settings";
-    const saved = (await chrome.storage.local.get(key))[key] as object;
-    await chrome.storage.local.set({
-      [key]: { ...saved, autoDismissFoundPack: true },
-    });
-  });
+  await pulsarSettings({ packOpeningsEnabled: true });
   await expect(page.locator(".ko-drop")).toHaveCount(0);
   await expect(page.locator("body")).toHaveAttribute("data-dismiss", "2");
   const notices = page.getByRole("list", { name: "Found packs" });
@@ -2874,6 +3215,53 @@ test("auto-dismiss closes both found-pack alerts while keeping both summary noti
   await expect(notices.getByText("Mega Pack", { exact: true })).toBeVisible();
   await page.locator(".ko-grid-open").first().click();
   await expect(page.locator("dialog")).toBeVisible();
+});
+
+test("a late Rogue Pack prompt leaves the fifth hotkey-selected card and its pinned tooltip in place", async () => {
+  await pulsarSettings({
+    packOpeningHotkeysEnabled: true,
+    autoDismissFoundPack: true,
+    packOpeningHotkeys: shortcutBindings({ nextCard: "ArrowRight", previousCard: "ArrowLeft" }),
+  });
+  await worker.evaluate(() => chrome.storage.local.set({ "kosmore.popupPin": { pinned: true } }));
+  await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  const cards = page.locator(".ko-grid-open");
+  const popup = page.locator("#kosmore-root");
+  await expect(cards.first()).toBeFocused();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect(cards.nth(4)).toBeFocused();
+  await expect(popup.locator("h2")).toHaveText("Orion Nebula");
+
+  const result = await cards.nth(4).evaluate(async (card) => {
+    const tooltip = document.querySelector("#kosmore-root");
+    let blurs = 0;
+    card.addEventListener("blur", () => blurs++, { once: true });
+    // Kosmora mounts the reward after the grid entrance and autofocuses Continue.
+    const drop = document.createElement("div");
+    drop.className = "ko-drop ko-drop-rogue";
+    drop.setAttribute("role", "dialog");
+    drop.setAttribute("aria-modal", "true");
+    const button = document.createElement("button");
+    button.className = "ko-drop-btn";
+    button.textContent = "Continue";
+    drop.append(button);
+    const dismissed = new Promise<void>((done) => {
+      button.addEventListener("click", () => requestAnimationFrame(() => {
+        drop.remove();
+        requestAnimationFrame(() => done());
+      }), { once: true });
+    });
+    card.closest(".ko-summary")!.prepend(drop);
+    button.focus();
+    await dismissed;
+    return { blurs, sameTooltip: tooltip === document.querySelector("#kosmore-root"),
+      selected: card === document.activeElement && card.hasAttribute("data-kosmore-pack-focus") };
+  });
+  expect(result).toEqual({ blurs: 0, sameTooltip: true, selected: true });
+  await expect(popup.locator("h2")).toHaveText("Orion Nebula");
+  await page.keyboard.press("ArrowLeft");
+  await expect(cards.nth(3)).toBeFocused();
+  await expect(popup.locator("h2")).toHaveText("Andromeda");
 });
 
 test("pack hotkeys dismiss found packs with an unassigned key by default", async () => {
@@ -3105,14 +3493,10 @@ test("a pinned tooltip follows card reveals and focuses the first summary card a
   await expect
     .poll(() =>
       worker.evaluate(async () =>
-        Object.entries(await chrome.storage.session.get(null)).some(
-          ([key, state]) =>
-            key.startsWith("kosmore.popup.") &&
-            (state as { pinned?: boolean }).pinned,
-        ),
+        (await chrome.storage.local.get("kosmore.popupPin"))["kosmore.popupPin"],
       ),
     )
-    .toBe(true);
+    .toMatchObject({ pinned: true });
 
   await page.goto(
     `https://kosmora.io/packs/open?id=${OPENING}&packHotkeys=1&secondCard=1`,
@@ -3141,7 +3525,9 @@ test("a pinned tooltip follows card reveals and focuses the first summary card a
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
     if (document.activeElement?.matches(".ko-grid-open"))
-      throw new Error("Focused a later card while the first card was unavailable");
+      throw new Error(
+        "Focused a later card while the first card was unavailable",
+      );
     button.disabled = false;
   });
   await expect(cards.first()).toBeFocused();
@@ -3194,8 +3580,130 @@ test("a pinned tooltip follows card reveals and focuses the first summary card a
   await expect(cards.nth(1)).toBeFocused();
 });
 
+test("a quick hover or last-card shortcut wins over pending pack summary autofocus", async () => {
+  await pulsarSettings({
+    packOpeningHotkeysEnabled: true,
+    packOpeningHotkeys: { focusLastCard: { code: "End", ctrl: false, alt: false, shift: false, meta: false } },
+  });
+  await worker.evaluate(() => chrome.storage.local.set({ "kosmore.popupPin": { pinned: true } }));
+  for (const action of ["hover", "hotkey"]) {
+    await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&packHotkeys=1&autoSkipCase=normal`);
+    await expect(page.locator("#kosmore-root")).toHaveAttribute("data-pinned", "");
+    await page.evaluate(async action => {
+      document.querySelector<HTMLButtonElement>(".ko-skip:not(.ko-later,.ko-talents,[hidden])")!.click();
+      document.querySelector(".ko-drop")!.remove();
+      const [first, second] = document.querySelectorAll<HTMLButtonElement>(".ko-grid-open");
+      first.addEventListener("focus", () => document.body.dataset.focusStolen = "yes");
+      if (action === "hover") {
+        const face = second.parentElement!.querySelector(".kc-article")!;
+        face.remove();
+        second.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+        second.before(face);
+      } else {
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "End", code: "End", bubbles: true, cancelable: true }));
+      }
+      await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    }, action);
+    if (action === "hotkey") await expect(page.locator(".ko-grid-open").last()).toBeFocused();
+    await expect(page.locator("body")).not.toHaveAttribute("data-focus-stolen");
+  }
+});
+
+for (const action of ["hotkey", "hover", "overlay"] as const) {
+  test(`pack summary animation preserves a card selected by ${action}`, async () => {
+    await pulsarSettings({
+      packOpeningHotkeysEnabled: true,
+      packOpeningHotkeys: shortcutBindings({ nextCard: "ArrowRight", focusFirstCard: "Home" }),
+      useOverlayButtonInsteadOfHover: action === "overlay",
+    });
+    await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+    const cards = page.locator(".ko-grid-open");
+    const selected = cards.nth(2);
+    await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+    const summary = page.locator(".ko-summary");
+    await summary.evaluate((element) => {
+      const animation = element.animate([{ opacity: 0.95 }, { opacity: 1 }], 1000);
+      animation.id = "summary-entrance";
+      animation.pause();
+      animation.onfinish = () => element.querySelector<HTMLButtonElement>(".ko-grid-open")!.focus();
+    });
+    if (action === "hotkey") {
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await expect(selected).toBeFocused();
+    } else if (action === "hover") {
+      await selected.hover();
+    } else {
+      await tooltipButton("Voyager 1").click();
+    }
+    const title = page.locator("#kosmore-root h2");
+    await expect(title).toHaveText("Voyager 1");
+    const focusEvents = await summary.evaluate(async (element) => {
+      const events: string[] = [];
+      const listeners = new AbortController();
+      for (const type of ["focusin", "focusout"])
+        document.addEventListener(type, () => events.push(type), { capture: true, signal: listeners.signal });
+      const animation = element.getAnimations().find((entry) => entry.id === "summary-entrance")!;
+      const finished = new Promise((done) => animation.addEventListener("finish", done, { once: true }));
+      animation.finish();
+      await finished;
+      await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      listeners.abort();
+      return events;
+    });
+    expect(focusEvents).toEqual([]);
+    await expect(cards.first()).not.toBeFocused();
+    await expect(title).toHaveText("Voyager 1");
+    if (action === "hotkey") await expect(selected).toBeFocused();
+    if (action === "overlay") await expect(tooltipButton("Voyager 1")).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(cards.first()).toBeFocused();
+    if (action === "hotkey") {
+      await page.keyboard.press("ArrowRight");
+      await expect(cards.nth(1)).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await expect(cards.first()).toBeFocused();
+    }
+  });
+}
+
+test("a summary card moving under a stationary mouse preserves hotkey inspection", async () => {
+  await pulsarSettings({
+    packOpeningHotkeysEnabled: true,
+    packOpeningHotkeys: shortcutBindings({ focusFirstCard: "Home", nextCard: "ArrowRight" }),
+    hoverDelayMs: 20,
+  });
+  await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  const cards = page.locator(".ko-grid-open");
+  const point = await cards.first().evaluate((button) => {
+    const { x, y } = button.getBoundingClientRect();
+    button.parentElement!.style.transform = "translateX(-900px)";
+    return { x: x + 40, y: y + 40 };
+  });
+  await page.mouse.move(point.x, point.y);
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  const title = page.locator("#kosmore-root h2");
+  await expect(title).toHaveText("Voyager 1");
+  await cards.first().evaluate(async (button) => {
+    const tile = button.parentElement!;
+    tile.style.transform = "";
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
+  await expect.poll(() => cards.first().evaluate((card) => card.matches(":hover"))).toBe(true);
+  await expect(cards.nth(2)).toBeFocused();
+  // Wait through the hover delay so the assertion sees any scheduled tooltip change.
+  await page.waitForTimeout(300);
+  await expect(title).toHaveText("Voyager 1");
+  await page.mouse.move(point.x + 5, point.y);
+  await expect(title).toHaveText("Northern Lights");
+});
+
 test("an unpinned pack tooltip follows the mouse without changing keyboard focus", async () => {
   await pulsarSettings({
+    tooltipTakesFocus: true,
     packOpeningHotkeysEnabled: true,
     packOpeningHotkeys: {
       nextCard: {
@@ -3233,7 +3741,9 @@ test("an unpinned pack tooltip follows the mouse without changing keyboard focus
   await expect(cards.nth(1)).toBeFocused();
   await expect(face).toHaveCSS("outline-style", "none");
   expect(
-    await face.evaluate((element) => getComputedStyle(element, "::after").backgroundImage),
+    await face.evaluate(
+      (element) => getComputedStyle(element, "::after").backgroundImage,
+    ),
   ).toBe("none");
 });
 
@@ -3337,73 +3847,75 @@ test("settings groups are ordered with separate account controls and a fixed anc
   await page.goto("https://kosmora.io/collection");
   const options = await context.newPage();
   try {
-    await options.goto(`chrome-extension://${extensionId}/options.html`);
-    await expect(
-      options.getByText("Connected to FixturePlayer.", { exact: true }),
-    ).toBeVisible();
+    await options.goto(
+      `chrome-extension://${extensionId}/options.html#pinned-albums`,
+    );
+    const groups = [
+      ["Hover Tooltip", "hover-tooltip"],
+      ["Pinned Albums", "pinned-albums"],
+      ["Tooltip Stat Boxes", "stat-boxes"],
+      ["Card Overlays", "card-overlays"],
+      ["Pack Openings", "pack-openings"],
+      ["Sales Overlay", "sales-overlay"],
+      ["Fusion", "fusion"],
+      ["Social", "social"],
+      ["Hotkeys", "hotkeys"],
+      ["Connected Account", "connected-account"],
+      ["Backup & Restore", "backup-restore"],
+    ];
+    const labels = groups.map(([label]) => label);
     expect(
       await options
         .locator("#app > section")
         .evaluateAll((sections) =>
           sections.map((section) => section.querySelector("h2")?.textContent),
         ),
-    ).toEqual([
-      "Hover Tooltip",
-      "Pinned Albums",
-      "Tooltip Stat Boxes",
-      "Card Overlays",
-      "Family Impact Overlay",
-      "Friend Tooltip",
-      "Social Reminders",
-      "Trade Reminders",
-      "Sales Overlay",
-      "Hotkeys",
-      "Pack Openings",
-      "Fusion",
-      "Backup & Restore",
-      "Connected Account",
-    ]);
+    ).toEqual(labels);
     const connection = options.locator("#connected-account"),
       albums = options.locator("#pinned-albums"),
       nav = options.getByRole("navigation", { name: "Settings groups" });
-    await expect(nav.getByRole("link")).toHaveText([
-      "Hover Tooltip",
-      "Pinned Albums",
-      "Tooltip Stat Boxes",
-      "Card Overlays",
-      "Family Impact Overlay",
-      "Friend Tooltip",
-      "Social Reminders",
-      "Trade Reminders",
-      "Sales Overlay",
-      "Hotkeys",
-      "Pack Openings",
-      "Fusion",
-      "Backup & Restore",
-      "Connected Account",
-    ]);
-    await expect(connection.getByLabel("Kosmora account")).toBeVisible();
+    await expect(nav.getByRole("link")).toHaveText(labels);
+    const settingNameSize = await options.locator("#hover-tooltip .settings-toggle").first()
+      .evaluate((label) => getComputedStyle(label).fontSize);
+    for (const section of ["hover-tooltip", "friend-tooltip", "trade-reminders"]) {
+      const labelSizes = await options.locator(`#${section} input[type=number]`).evaluateAll(
+        (inputs) => inputs.map((input) => getComputedStyle((input as HTMLInputElement).labels![0]).fontSize),
+      );
+      expect(labelSizes).toEqual(Array(section === "trade-reminders" ? 4 : 5).fill(settingNameSize));
+    }
+    const socialSelector = options.getByRole("radiogroup", { name: "Social settings" });
+    await expect(socialSelector.locator("label")).toHaveText(["Reminders", "Trade", "Tooltip"]);
+    const reminders = socialSelector.getByRole("radio", { name: "Reminders" });
+    await expect(reminders).toBeChecked();
+    await reminders.press("ArrowRight");
+    await expect(socialSelector.getByRole("radio", { name: "Trade" })).toBeChecked();
+    await expect(options.locator("#trade-reminders")).toBeVisible();
+    await expect(options.getByRole("radio", { name: "Navigation" })).toBeChecked();
+    await socialSelector.getByRole("radio", { name: "Trade" }).press("Home");
+    await expect(reminders).toBeChecked();
+    await expect(connection.getByRole("combobox")).toHaveCount(0);
+    await expect(connection.getByRole("button", { name: "Refresh accounts" })).toHaveCount(0);
+    await expect(connection.getByLabel("KosMore Services API base URL")).toHaveAttribute("type", "password");
     await expect(
       connection.locator(".album-list,.pin-list,.savebar"),
     ).toHaveCount(0);
     await expect(albums.getByLabel("Search albums")).toBeVisible();
     await expect(albums.locator(".album-account")).toHaveCount(0);
     for (const selector of [
-      "#hotkeys > .hotkeys-subtitle + .hotkey-subgroups",
+      "#hotkeys > .settings-tabs + .tab-panels",
       "#backup-restore .sub + .rule + .notice",
-      "#connected-account .sub + .rule + .account-row",
       "#trade-reminders .rule + .row:has(#tradeNotesHoverDelayMs)",
       "#trade-reminders .rule + .row:has(#tradeNotesDismissDelayMs)",
       "#trade-reminders .rule + .row:has(#tradeNotesWidth)",
       "#trade-reminders .rule + .row:has(#tradeNotesHeight)",
-      "#pack-opening-hotkeys [data-shortcut='nextPack']",
       "#pack-opening-hotkeys .hotkey-row:has([data-shortcut='nextPack']) + .hotkey-row [data-shortcut='dismissFoundPack']",
     ])
       await expect(options.locator(selector)).toHaveCount(1);
     for (const label of [
       "Enable navigation hotkey",
       "Enable card overlays",
-      "Enable family impact overlays",
+      "Enable pack openings",
+      "Enable Fusion",
       "Enable social reminders",
       "Enable sales overlay",
       "Enable stat boxes",
@@ -3411,11 +3923,11 @@ test("settings groups are ordered with separate account controls and a fixed anc
     ])
       await expect(options.getByLabel(label, { exact: true })).toBeChecked();
     await expect(
-      options.getByRole("switch", { name: "Enable pack opening hotkeys" }),
+      options.getByLabel("Enable pack opening hotkeys", { exact: true }),
     ).not.toBeChecked();
     await expect(
-      options.locator(".settings-group-heading").getByRole("switch"),
-    ).toHaveCount(14);
+      options.locator(".settings-group-heading").getByRole("switch", { includeHidden: true }),
+    ).toHaveCount(15);
     for (const [name, id] of [
       ["Show on social page", "socialRemindersEnabled"],
       ["Show on profile page", "profileRemindersEnabled"],
@@ -3479,6 +3991,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
             const headingLeft = text.getBoundingClientRect().left;
             const panel = section.getBoundingClientRect();
             const body = content.getBoundingClientRect();
+            const selector = section.querySelector(":scope > .settings-tabs")?.getBoundingClientRect();
             const save = section
               .querySelector(":scope > .savebar")
               ?.getBoundingClientRect();
@@ -3491,6 +4004,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
               icon: { width: icon.width, height: icon.height },
               offsets: [
                 body.left - headingLeft,
+                ...(selector ? [selector.left - body.left, selector.right - body.right] : []),
                 body.left - panel.left - (panel.right - body.right),
                 ...(save
                   ? [save.left - body.left, save.right - body.right]
@@ -3504,6 +4018,9 @@ test("settings groups are ordered with separate account controls and a fixed anc
           }),
         );
       const iconSize = options.viewportSize()!.width <= 480 ? 22 : 24;
+      const overlayContent = await options.locator("#card-overlays > .settings-group-content").boundingBox();
+      const threshold = await options.locator("#fusion-warning-threshold").boundingBox();
+      expect(threshold!.x + threshold!.width).toBeCloseTo(overlayContent!.x + overlayContent!.width, 0);
       for (const { label, icon, offsets } of alignment) {
         expect(icon, label ?? undefined).toEqual({
           width: iconSize,
@@ -3542,15 +4059,15 @@ test("settings groups are ordered with separate account controls and a fixed anc
             );
           }),
         );
-      expect(salesOffsets).toHaveLength(3);
+      expect(salesOffsets).toHaveLength(4);
       for (const offset of salesOffsets) expect(offset).toBeLessThanOrEqual(1);
     };
     const checkActionSizes = async () => {
       const groups = await options
-        .locator("#app .save-actions")
+        .locator("#app .save-actions:visible")
         .evaluateAll((rows) =>
           rows.map((row) => ({
-            nested: !!row.closest(".hotkey-subgroups"),
+            nested: !!row.closest(".tab-panels"),
             sizes: [...row.children].map((button) => {
               const { width, height } = button.getBoundingClientRect();
               return { width, height };
@@ -3574,22 +4091,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
       (await navigationIcon.getAttribute("d"))!,
     );
     const initial = (await nav.boundingBox())!;
-    for (const [label, id] of [
-      ["Hover Tooltip", "hover-tooltip"],
-      ["Pinned Albums", "pinned-albums"],
-      ["Tooltip Stat Boxes", "stat-boxes"],
-      ["Card Overlays", "card-overlays"],
-      ["Family Impact Overlay", "family-impact-overlay"],
-      ["Friend Tooltip", "friend-tooltip"],
-      ["Social Reminders", "social-reminders"],
-      ["Trade Reminders", "trade-reminders"],
-      ["Sales Overlay", "sales-overlay"],
-      ["Hotkeys", "hotkeys"],
-      ["Pack Openings", "pack-openings"],
-      ["Fusion", "fusion"],
-      ["Backup & Restore", "backup-restore"],
-      ["Connected Account", "connected-account"],
-    ]) {
+    for (const [label, id] of groups) {
       const link = nav.getByRole("link", { name: label, exact: true });
       const heading = options.locator(`#${id} h2`).first();
       const icon = heading.locator("svg");
@@ -3604,26 +4106,41 @@ test("settings groups are ordered with separate account controls and a fixed anc
       const now = (await nav.boundingBox())!;
       expect({ x: now.x, y: now.y }).toEqual({ x: initial.x, y: initial.y });
     }
-    const socialIcon = options.locator("#social-reminders h2 svg");
+    const socialIcon = options.locator("#social h2 svg");
     const socialLink = nav.getByRole("link", {
-      name: "Social Reminders",
+      name: "Social",
       exact: true,
     });
-    await expect(socialIcon).toHaveCSS("color", "rgb(198, 179, 216)");
+    await expect(socialIcon).toHaveCSS("color", "rgb(164, 191, 210)");
     await socialLink.click();
     await expect(socialLink).toHaveAttribute("aria-current", "location");
-    await expect(socialIcon).toHaveCSS("color", "rgb(255, 229, 167)");
+    await expect(socialIcon).toHaveCSS("color", "rgb(66, 239, 220)");
     await options
       .getByRole("checkbox", { name: "Show on social page" })
       .focus();
     await options.evaluate(() => window.scrollTo(0, 0));
     await expect(socialLink).not.toHaveAttribute("aria-current", "location");
-    await expect(socialIcon).toHaveCSS("color", "rgb(255, 229, 167)");
-    await nav
-      .getByRole("link", { name: "Connected Account", exact: true })
-      .click();
+    await expect(socialIcon).toHaveCSS("color", "rgb(66, 239, 220)");
+    const accountBadge = options.locator("header").getByRole("button", { name: "Connect Account" });
+    await expect(accountBadge).toHaveCSS("border-top-color", "rgb(240, 128, 128)");
+    const accountLink = nav.getByRole("link", { name: "Connected Account", exact: true });
+    await expect(nav.getByRole("link", { name: "Backup & Restore", exact: true })).toHaveCSS("animation-name", "none");
+    for (const control of [accountBadge, accountLink])
+      await expect(control).toHaveCSS("animation-name", "connection-pulse");
+    await expect(connection).toHaveCSS("animation-name", "connection-border-pulse");
+    await options.emulateMedia({ reducedMotion: "reduce" });
+    await expect(connection).toHaveCSS("animation-name", "none");
+    await expect(connection).toHaveCSS("border-top-color", "rgb(240, 128, 128)");
+    for (const control of [accountBadge, accountLink]) {
+      await expect(control).toHaveCSS("background-color", "rgb(70, 37, 44)");
+      await expect(control).toHaveCSS("animation-name", "none");
+    }
+    await options.emulateMedia({ reducedMotion: "no-preference" });
+    await accountBadge.click({ position: { x: 5, y: 10 } });
+    await expect(options).toHaveURL(/#connected-account$/);
+    await expect(connection.getByRole("heading", { name: "Connected Account" })).toBeInViewport();
     await options.screenshot({
-      path: "test-results/screenshots/settings-account-bottom.png",
+      path: "test-results/screenshots/settings-connected-account.png",
     });
     await nav.getByRole("link", { name: "Hover Tooltip", exact: true }).click();
     await options.screenshot({
@@ -3631,6 +4148,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
     });
     for (const width of [640, 390, 320]) {
       await options.setViewportSize({ width, height: 900 });
+      await expect(accountBadge).toBeVisible();
       await nav.getByRole("link", { name: "Hotkeys", exact: true }).click();
       await expect(options.locator("#hotkeys h2")).toBeInViewport();
       await nav
@@ -3644,11 +4162,12 @@ test("settings groups are ordered with separate account controls and a fixed anc
       await checkSwitchLayout();
       await checkContentAlignment();
       await checkActionSizes();
-      expect(
-        await options.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth,
-        ),
-      ).toBe(true);
+      const overflowing = await options.evaluate(() =>
+        [...document.querySelectorAll("#app *")]
+          .filter((element) => element.getBoundingClientRect().right > innerWidth + 1)
+          .map((element) => element.id || element.className || element.tagName),
+      );
+      expect(overflowing, `Controls outside the ${width}px viewport`).toEqual([]);
       const before = (await nav.boundingBox())!;
       await nav
         .getByRole("link", { name: "Connected Account", exact: true })
@@ -3671,6 +4190,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
 test("feature switches save immediately and disabled settings groups are read-only", async () => {
   await page.goto("https://kosmora.io/collection");
   const options = await context.newPage();
+  await mockLinkedAccount(options);
   const groups = [
     ["hover-tooltip", "Enable card hover tooltips", "Hover delay"],
     ["pinned-albums", "Enable pinned albums", "Search albums"],
@@ -3688,14 +4208,18 @@ test("feature switches save immediately and disabled settings groups are read-on
       "Show sale history icon on cards",
     ],
     ["sales-overlay", "Enable sales overlay", "Show Last Sale price"],
-    ["navigation-hotkeys", "Enable navigation hotkey", "Set shortcut for Home"],
   ];
   try {
-    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    await options.goto(`chrome-extension://${extensionId}/options.html#pinned-albums`);
     await expect(
-      options.getByText("Connected to FixturePlayer.", { exact: true }),
+      options.getByRole("button", { name: "Move up Favourites" }),
     ).toBeVisible();
+    const showGroup = async (id: string) => {
+      const tab = options.locator("#" + id + "-tab");
+      if (await tab.count()) await tab.click();
+    };
     const checkDisabled = async (id: string) => {
+      await showGroup(id);
       const group = options.locator(`#${id}`);
       await expect(group).toHaveClass(/settings-group-disabled/);
       await expect(group.locator(".settings-group-state")).toHaveText(
@@ -3715,6 +4239,7 @@ test("feature switches save immediately and disabled settings groups are read-on
         await expect(button).toBeDisabled();
     };
     for (const [id, label, editable] of groups) {
+      await showGroup(id);
       const group = options.locator(`#${id}`);
       await group.getByRole("switch", { name: label, exact: true }).uncheck();
       await checkDisabled(id);
@@ -3731,18 +4256,12 @@ test("feature switches save immediately and disabled settings groups are read-on
       await checkDisabled(id);
     }
     await options.reload();
+    await options.locator("#pinned-albums").scrollIntoViewIfNeeded();
     await expect(
-      options.getByText("Connected to FixturePlayer.", { exact: true }),
-    ).toBeVisible();
-    // Account refresh rebuilds album buttons without making a disabled group editable.
-    await options
-      .getByRole("button", { name: "Refresh accounts", exact: true })
-      .click();
-    await expect(
-      options.getByText("Connected to FixturePlayer.", { exact: true }),
-    ).toBeVisible();
+      options.getByRole("button", { name: "Move up Favourites" }),
+    ).toBeDisabled();
     for (const [id] of groups) await checkDisabled(id);
-    await expect(options.getByLabel("Kosmora account")).toBeEnabled();
+    await expect(options.getByLabel("KosMore Services API base URL")).toBeEnabled();
     await mkdir("test-results/screenshots", { recursive: true });
     await options
       .getByRole("link", { name: "Hover Tooltip", exact: true })
@@ -3971,9 +4490,10 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
     const set = async (label: string, group: string, on: boolean) => {
       await options.getByLabel(label, { exact: true }).setChecked(on);
       const section = options.getByRole("region", { name: group, exact: true });
+      if (group === "Hotkeys") await section.getByRole("button", { name: "Save", exact: true }).click();
       await expect(section.getByRole("status")).toContainText("Saved.");
     };
-    await set("Enable navigation hotkey", "navigation hotkeys", false);
+    await set("Enable navigation hotkey", "Hotkeys", false);
     await set("Enable card overlays", "overlay settings", false);
     await expect(page.locator("[data-kosmore-card-overlays]")).toHaveCount(0);
     await expect(popup.locator(".header-signals .signal-badge")).toHaveCount(0);
@@ -4035,7 +4555,7 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
     await set("Enable pinned albums", "album shortcuts", true);
     await expect(popup.locator(".album-add")).toHaveCount(2);
     await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
-    await set("Enable navigation hotkey", "navigation hotkeys", true);
+    await set("Enable navigation hotkey", "Hotkeys", true);
     await page.locator("h1").click();
     await page.keyboard.press("Alt+Shift+H");
     await expect(page).toHaveURL("https://kosmora.io/home");
@@ -4045,12 +4565,34 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
   }
 });
 test("options discovers the real content-script session, saves ordered pins and cancels drafts", async () => {
+  account = "AnotherPlayer";
   await page.goto("https://kosmora.io/collection");
   const options = await context.newPage();
-  await options.goto(`chrome-extension://${extensionId}/options.html`);
-  await expect(
-    options.getByText("Connected to FixturePlayer.", { exact: true }),
-  ).toBeVisible();
+  await options.goto(`chrome-extension://${extensionId}/options.html#pinned-albums`);
+  const catalog = options.locator("#pinned-albums .album-list");
+  await expect(catalog).toContainText("Link your Kosmora account");
+  await mockLinkedAccount(options);
+  await options.reload();
+  await expect(catalog).toContainText("sign in as FixturePlayer");
+  account = "FixturePlayer";
+  await page.reload();
+  await options.reload();
+  const catalogUnpin = catalog.getByRole("button", { name: "Unpin Favourites", exact: true });
+  const pinsList = options.locator("#pinned-albums .pin-list");
+  const pinnedUnpin = pinsList.getByRole("button", { name: "Unpin Favourites", exact: true });
+  await expect(pinnedUnpin.locator("+ button")).toHaveAccessibleName("Move up Favourites");
+  for (const icon of [pinnedUnpin, catalogUnpin]) {
+    await expect(icon).toHaveText("");
+    await expect(icon.locator("svg")).toBeVisible();
+    await icon.hover();
+    await expect(icon).toHaveCSS("color", "rgb(255, 118, 126)");
+  }
+  const unpinPath = await catalogUnpin.locator("svg path").getAttribute("d");
+  await expect(pinnedUnpin.locator("svg path")).not.toHaveAttribute("d", unpinPath!);
+  await catalogUnpin.click();
+  const pin = catalog.getByRole("button", { name: "Pin Favourites", exact: true });
+  await expect(pin.locator("svg")).toBeVisible();
+  await pin.click();
   await options
     .getByRole("button", { name: "Move up Favourites", exact: true })
     .click();
@@ -4305,21 +4847,16 @@ test("pinned albums precede stat boxes and market history", async () => {
   await mkdir("test-results/screenshots", { recursive: true });
   await page.screenshot({ path: "test-results/screenshots/popup-updated.png" });
 });
-test("recent sales defaults to five and expands to every returned sale", async () => {
+test("daily sale prices group the selected variants by day, newest first", async () => {
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
   await page.locator(".ko-grid-open").first().hover();
-  const popup = page.locator("#kosmore-root");
-  await expect(popup.locator(".sales li")).toHaveCount(5);
-  const collapsed = await popup.boundingBox();
-  await popup.getByRole("button", { name: "Show All", exact: true }).click();
-  await expect(popup.locator(".sales li")).toHaveCount(6);
-  const expanded = await popup.boundingBox();
-  expect(expanded!.width).toBeCloseTo(collapsed!.width, 2);
-  expect(expanded!.height).toBeCloseTo(collapsed!.height, 2);
-  expect(expanded!.y + expanded!.height).toBeLessThanOrEqual(1000);
-  await popup.getByRole("button", { name: "Show Less", exact: true }).click();
-  await expect(popup.locator(".sales li")).toHaveCount(5);
-  expect((await popup.boundingBox())!.height).toBeCloseTo(collapsed!.height, 2);
+  const days = page.locator("#kosmore-root .daily-prices tbody");
+  await expect(days).toHaveCount(3);
+  await expect(days.first().locator("tr")).toHaveCount(2);
+  const dates = await days
+    .locator("time")
+    .evaluateAll((times) => times.map((t) => t.getAttribute("datetime")));
+  expect(dates).toEqual([...dates].sort().reverse());
   expect(writeRequests).toBe(0);
 });
 test("popup dimensions stay fixed while data loads, filters hide content, and a new card opens", async () => {
@@ -4342,7 +4879,7 @@ test("popup dimensions stay fixed while data loads, filters hide content, and a 
     expect(initial!.height).toBeCloseTo(900, 2);
     release();
     await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
-    await expect(popup.locator(".sales li")).toHaveCount(5);
+    await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     const dimensions = async () => {
       return popup.evaluate((element) => ({
         width: (element as HTMLElement).offsetWidth,
@@ -4359,7 +4896,7 @@ test("popup dimensions stay fixed while data loads, filters hide content, and a 
       .evaluate((e) => e.clientWidth);
     for (const finish of ["Standard", "Shiny", "Full art"])
       await popup.getByLabel(finish, { exact: true }).uncheck();
-    await expect(popup.locator(".sales li")).toHaveCount(0);
+    await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(0);
     expect(await dimensions()).toEqual(expected);
     expect(await popup.locator(".body").evaluate((e) => e.clientWidth)).toBe(
       bodyWidth,
@@ -4380,7 +4917,7 @@ test("variant checkboxes persist across popups and options saves without closing
   const popup = page.locator("#kosmore-root");
   await popup.getByLabel("Shiny", { exact: true }).uncheck();
   await expect(popup).toBeVisible();
-  await expect(popup.locator(".sales li")).toHaveCount(3);
+  await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(3);
   await expect
     .poll(() =>
       worker.evaluate(
@@ -4396,9 +4933,6 @@ test("variant checkboxes persist across popups and options saves without closing
   await expect(popup.getByLabel("Shiny", { exact: true })).not.toBeChecked();
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options.html`);
-  await expect(
-    options.getByText("Connected to FixturePlayer.", { exact: true }),
-  ).toBeVisible();
   await options
     .locator("#hover-tooltip")
     .getByRole("button", { name: "Save", exact: true })
@@ -4554,7 +5088,7 @@ test("Gift stays on the selected copy if the native Send control is unavailable"
     await page.unroute(giftRoute);
   }
 });
-test("the gavel requires copy selection when ambiguous even without pinned albums", async () => {
+test("the gavel uses the first observed owned copy by default without pinned albums", async () => {
   await worker.evaluate(async () => {
     const s = (await chrome.storage.local.get("kosmore.settings"))[
       "kosmore.settings"
@@ -4562,21 +5096,24 @@ test("the gavel requires copy selection when ambiguous even without pinned album
     s.pinnedAlbums.fixtureplayer = [];
     await chrome.storage.local.set({ "kosmore.settings": s });
   });
-  await page.goto("https://kosmora.io/collection");
-  await page.locator(".kc-article").hover();
-  const popup = page.locator("#kosmore-root");
-  await expect(
-    popup.getByRole("button", { name: "Sell card", exact: true }),
-  ).toBeDisabled();
-  await popup.getByLabel("Owned copy").selectOption(COPY_A);
-  await expect(
-    popup.getByRole("button", { name: "Sell card", exact: true }),
-  ).toBeEnabled();
-  await popup.getByRole("button", { name: "Sell card", exact: true }).click();
-  await expect(page).toHaveURL(
-    `https://kosmora.io/market/sell?subject=42&instance=${COPY_A}`,
-  );
-  expect(writeRequests).toBe(0);
+  const service = await mockServiceCard(worker, parseServicesCard(serviceDetails("42"), "42"));
+  try {
+    await page.goto("https://kosmora.io/collection");
+    await page.evaluate(async () => {
+      await fetch("/api/me").then(response => response.json());
+      await fetch("/api/collection/42").then(response => response.json());
+    });
+    await page.locator(".kc-article").hover();
+    const popup = page.locator("#kosmore-root");
+    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+    await popup.getByRole("button", { name: "Sell card", exact: true }).click();
+    await expect(page).toHaveURL(
+      `https://kosmora.io/market/sell?subject=42&instance=${COPY_A}`,
+    );
+    expect(writeRequests).toBe(0);
+  } finally {
+    await service.evaluate(remove => remove());
+  }
 });
 test("closing the popup after pressing the gavel still opens sale details", async () => {
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
@@ -5043,7 +5580,7 @@ test("Market is selected by default and Trade matches only current friends' save
   await expect(
     popup.getByRole("tabpanel", { name: "Market", exact: true }),
   ).toBeVisible();
-  await expect(popup.locator(".sales li")).toHaveCount(5);
+  await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
   expect(writeRequests).toBe(0);
 });
 test("my listing history loads only on demand, keeps native newest order, refreshes and remembers its tab", async () => {
@@ -5302,9 +5839,10 @@ test("listing performance: concurrent game tabs share their in-flight history re
       await target.goto("https://kosmora.io/collection");
       await target.locator(".kc-article").hover();
       const popup = target.locator("#kosmore-root");
-      await popup
-        .getByRole("button", { name: "Pin popup", exact: true })
-        .click();
+      if (target === page)
+        await popup
+          .getByRole("button", { name: "Pin popup", exact: true })
+          .click();
       await popup
         .getByRole("tab", { name: "My listing history", exact: true })
         .click();
@@ -5396,7 +5934,7 @@ test("a failed friend read leaves the Market tab usable and offers Retry", async
       popup.getByRole("button", { name: "Retry matches", exact: true }),
     ).toBeVisible();
     await popup.getByRole("tab", { name: "Market", exact: true }).click();
-    await expect(popup.locator(".sales li")).toHaveCount(5);
+    await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     expect(writeRequests).toBe(0);
   } finally {
     await page.unroute("**/api/friends");
@@ -5521,10 +6059,10 @@ test("card market indicators remain independent while tooltip headers use price 
         popup.locator(".header-signals .auction,.header-signals .sale"),
       ).toHaveCount(0);
       await expect(popup.locator(".last-sold")).toHaveText(
-        history ? "Last Sale: $12.00" : "Last Sale: No sales",
+        history ? "Last Sale: $12.00" : "Last Sale: -",
       );
       await expect(popup.locator(".listed-for")).toHaveText(
-        auctions ? "Listed For: $10" : "Listed For: —",
+        auctions ? "Listed For: $10" : "Listed For: -",
       );
       await page.keyboard.press("Escape");
       await page.mouse.move(10, 10);
@@ -5567,45 +6105,35 @@ test("For Sale marks only your listings, centers in albums and honors overlay se
       },
     });
   });
-  await page.route("**/api/collection/*", async (route) => {
-    const id = new URL(route.request().url()).pathname.split("/").at(-1)!;
-    const source = card(id);
-    await route.fulfill({
-      json: {
-        ...source,
-        copies:
-          id === "42"
-            ? [
-                {
-                  ...source.copies[0],
-                  state: "escrow",
-                  auction_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-                },
-              ]
-            : source.copies,
-      },
-    });
-  });
+  const marketFixtures = await Promise.all(["42", "43"].map(id => {
+    const data = parseServicesCard(serviceDetails(id), id);
+    data.families = [{ id: "space.astronomy", name: "Astronomy" }];
+    data.quests = ["wanderers"];
+    return mockServiceCard(worker, data, id === "42" ? [{
+      id: id.padStart(24, "0"), finish: "plain", startPrice: "7500000", endsAt: "2099-01-01",
+    }] : []);
+  }));
   const options = await context.newPage();
   try {
     const albumUrl = `https://kosmora.io/albums/${ALBUM_A}`;
     await page.route(albumUrl, (route) =>
       route.fulfill({ contentType: "text/html", body: fixture("page") }),
     );
-    const showCards = () => page.evaluate(
-      (html) => {
-        document.querySelector("main")!.innerHTML = html;
-      },
-      '<style>.kc-window > .kc-img { display:block }</style>' +
-        '<h1>For Sale overlay</h1><div style="display:flex;gap:20px">' +
-        ["42", "43"]
-          .map(
-            (id) =>
-              `<a id="card-${id}" href="/card/${id}" style="display:block;width:200px">${face(id)}</a>`,
-          )
-          .join("") +
-        "</div>",
-    );
+    const showCards = () =>
+      page.evaluate(
+        (html) => {
+          document.querySelector("main")!.innerHTML = html;
+        },
+        "<style>.kc-window > .kc-img { display:block }</style>" +
+          '<h1>For Sale overlay</h1><div style="display:flex;gap:20px">' +
+          ["42", "43"]
+            .map(
+              (id) =>
+                `<a id="card-${id}" href="/card/${id}" style="display:block;width:200px">${face(id)}</a>`,
+            )
+            .join("") +
+          "</div>",
+      );
     await page.goto("https://kosmora.io/collection");
     await showCards();
     const own = page.locator("#card-42"),
@@ -5613,7 +6141,7 @@ test("For Sale marks only your listings, centers in albums and honors overlay se
     await expect(label).toHaveText("For Sale");
     await expect(label).toHaveAttribute(
       "aria-label",
-      "You have this card for sale on the market",
+      "You have this finish for sale on the market",
     );
     await expect(
       own.locator("[data-kosmore-card-overlays] .signal-badge"),
@@ -5748,7 +6276,7 @@ test("For Sale marks only your listings, centers in albums and honors overlay se
     expect(writeRequests).toBe(0);
   } finally {
     await options.close();
-    await page.unroute("**/api/collection/*");
+    for (const handle of marketFixtures) await handle.evaluate(remove => remove());
   }
 });
 test("market overlays show sale and listing prices at top right and quest before friends at bottom right with independent price switches", async () => {
@@ -5852,7 +6380,7 @@ test("market overlays show sale and listing prices at top right and quest before
     }
     await options.goto(`chrome-extension://${extensionId}/options.html`);
     const lastPrice = options.getByRole("switch", {
-        name: "Show last sale price",
+        name: "Show price",
         exact: true,
       }),
       listingPrice = options.getByRole("switch", {
@@ -5888,7 +6416,7 @@ test("market overlays show sale and listing prices at top right and quest before
       options
         .locator("#card-overlays")
         .getByText(
-          "Last sale price across all finishes in Kosmora’s 30-day history.",
+          "Show the selected sale price beside the gavel.",
           { exact: true },
         ),
     ).toBeVisible();
@@ -6091,7 +6619,7 @@ test("the configured dismiss delay starts after leaving and cancels on reentry",
   const card = page.locator(".kc-article"),
     popup = page.locator("#kosmore-root");
   await card.hover();
-  await expect(popup.locator(".sales li")).toHaveCount(5);
+  await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
   await page.mouse.move(10, 10);
   await page.waitForTimeout(350);
   await expect(popup).toBeVisible();
@@ -6138,7 +6666,7 @@ test("a pinned popup drags, stays visible, and updates cards without moving or a
   expect(updated).toEqual(moved);
   await popup.getByRole("tab", { name: "Market", exact: true }).click();
   await popup.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(popup.locator(".sales li")).toHaveCount(5);
+  await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
   expect(await popup.boundingBox()).toEqual(moved);
   await page.screenshot({ path: "test-results/screenshots/pinned-popup.png" });
   await page.evaluate(() => {
@@ -6192,7 +6720,7 @@ test("the smallest popup keeps its tabs and footer accessible by scrolling", asy
   await page.goto("https://kosmora.io/collection");
   await page.locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
-  await expect(popup.locator(".sales li")).toHaveCount(5);
+  await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
   await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
   const bounds = (await popup.boundingBox())!;
   expect({ width: bounds.width, height: bounds.height }).toEqual({
@@ -6226,7 +6754,9 @@ test("the smallest popup keeps its tabs and footer accessible by scrolling", asy
     popup.getByRole("button", { name: "Settings", exact: true }).click(),
   ]);
   try {
-    await expect(options).toHaveURL(`chrome-extension://${extensionId}/options.html`);
+    await expect(options).toHaveURL(
+      `chrome-extension://${extensionId}/options.html`,
+    );
   } finally {
     await options.close();
   }
@@ -6380,16 +6910,13 @@ test("shortcut recording detects conflicts and group saves preserve other drafts
   const options = await context.newPage();
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html`);
-    const hotkeys = options.getByRole("region", {
-      name: "navigation hotkeys",
-      exact: true,
-    });
+    const hotkeys = options.locator("#hotkeys");
     const record = (label: string) =>
       hotkeys.getByRole("button", {
         name: `Set shortcut for ${label}`,
         exact: true,
       });
-    await expect(hotkeys.locator(".hotkey-row")).toHaveCount(NAVIGATION.length);
+    await expect(hotkeys.locator("#navigation-hotkeys .hotkey-row")).toHaveCount(NAVIGATION.length);
     await options.getByLabel("Tooltip width", { exact: true }).fill("600");
     await record("Home").click();
     await record("Home").press("Alt+Shift+H");
@@ -6621,7 +7148,7 @@ test("My Profile uses the current account and a delayed lookup cannot override l
   }
   expect(writeRequests).toBe(0);
 });
-test("pinning remembers position across page loads, clears the card, and unpinning restores card placement", async () => {
+test("pinning shares position across tabs and page loads until explicitly unpinned", async () => {
   await mkdir("test-results/screenshots", { recursive: true });
   await worker.evaluate(async () => {
     const settings = (await chrome.storage.local.get("kosmore.settings"))[
@@ -6634,7 +7161,7 @@ test("pinning remembers position across page loads, clears the card, and unpinni
   await page.goto("https://kosmora.io/collection");
   await page.locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
-  await expect(popup.locator(".last-sold")).toContainText("Last Sale: $");
+  await expect(popup.locator(".last-sold")).toBeVisible();
   await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
   const header = (await popup.locator(".top").boundingBox())!;
   await page.mouse.move(header.x + 25, header.y + 20);
@@ -6644,14 +7171,11 @@ test("pinning remembers position across page loads, clears the card, and unpinni
   const pinned = (await popup.boundingBox())!;
   await expect
     .poll(() =>
-      worker.evaluate(async () => {
-        const states = Object.values(
-          await chrome.storage.session.get(null),
-        ) as { pinned: boolean }[];
-        return states.some((state) => state.pinned);
-      }),
+      worker.evaluate(async () =>
+        (await chrome.storage.local.get("kosmore.popupPin"))["kosmore.popupPin"],
+      ),
     )
-    .toBe(true);
+    .toMatchObject({ pinned: true, position: { left: pinned.x, top: pinned.y } });
   await page.mouse.move(10, 10);
   await page.goto("https://kosmora.io/home");
   await expect(
@@ -6679,7 +7203,21 @@ test("pinning remembers position across page loads, clears the card, and unpinni
   const other = await context.newPage();
   try {
     await other.goto("https://kosmora.io/collection");
-    await expect(other.locator("#kosmore-root")).toHaveCount(0);
+    const otherPopup = other.locator("#kosmore-root");
+    await expect(otherPopup.getByText("No Card Selected", { exact: true })).toBeVisible();
+    expect(await otherPopup.boundingBox()).toEqual(pinned);
+    await other.locator(".kc-article").hover();
+    await expect(otherPopup.locator("h2")).toHaveText("Northern Lights");
+    await otherPopup.getByRole("button", { name: "Close KosMore popup", exact: true }).click();
+    await expect(otherPopup).toHaveCount(0);
+    await expect(popup).toHaveAttribute("data-pinned", "");
+    await other.reload();
+    await otherPopup.getByRole("button", { name: "Unpin popup", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await other.locator(".kc-article").hover();
+    await otherPopup.getByRole("button", { name: "Pin popup", exact: true }).click();
+    await expect(popup).toHaveAttribute("data-pinned", "");
+    expect(await popup.boundingBox()).toEqual(pinned);
   } finally {
     await other.close();
   }
@@ -7009,7 +7547,7 @@ test("tooltip header shows family badges and matching inline market prices indep
     await expect(listed).toHaveAttribute("title", /Last known/);
     mode = "none";
     await popup.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(listed).toBeHidden();
+    await expect(listed).toHaveText("Listed For: -");
     await expect(last).toBeVisible();
     mode = "listed";
     await popup.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -7029,7 +7567,7 @@ test("tooltip header shows family badges and matching inline market prices indep
     await page.unroute("**/api/auctions?**");
   }
 });
-test("tooltip price badges hide independently for absent history and listings and return after refresh", async () => {
+test("tooltip price badges keep their positions as history and listings change", async () => {
   let hasHistory = false,
     hasListings = false;
   await page.route("**/api/cards/*/prices?**", (route) =>
@@ -7051,25 +7589,25 @@ test("tooltip price badges hide independently for absent history and listings an
       listed = popup.locator(".listed-for"),
       row = popup.locator(".header-prices"),
       refresh = popup.getByRole("button", { name: "Refresh", exact: true });
-    await expect(last).toBeHidden();
-    await expect(listed).toBeHidden();
-    await expect(row).toBeHidden();
+    await expect(last).toHaveText("Last Sale: -");
+    await expect(listed).toHaveText("Listed For: -");
+    await expect(row).toBeVisible();
     await mkdir("test-results/screenshots", { recursive: true });
     await popup.screenshot({
-      path: "test-results/screenshots/tooltip-no-price-badges.png",
+      path: "test-results/screenshots/tooltip-empty-prices.png",
     });
     hasListings = true;
     await refresh.click();
     await expect(listed).toBeVisible();
     await expect(listed).toHaveText("Listed For: $8");
-    await expect(last).toBeHidden();
+    await expect(last).toHaveText("Last Sale: -");
     await expect(row).toBeVisible();
     hasHistory = true;
     hasListings = false;
     await refresh.click();
     await expect(last).toBeVisible();
     await expect(last).toHaveText("Last Sale: $12.00");
-    await expect(listed).toBeHidden();
+    await expect(listed).toHaveText("Listed For: -");
     await expect(row).toBeVisible();
     hasListings = true;
     await refresh.click();
@@ -7078,9 +7616,9 @@ test("tooltip price badges hide independently for absent history and listings an
     hasHistory = false;
     hasListings = false;
     await refresh.click();
-    await expect(last).toBeHidden();
-    await expect(listed).toBeHidden();
-    await expect(row).toBeHidden();
+    await expect(last).toHaveText("Last Sale: -");
+    await expect(listed).toHaveText("Listed For: -");
+    await expect(row).toBeVisible();
     expect(writeRequests).toBe(0);
   } finally {
     await page.unroute("**/api/cards/*/prices?**");
@@ -7119,9 +7657,9 @@ test("empty market history is a centered bold message while pending and failed h
     release();
     const empty = market.locator("strong");
     await expect(empty).toHaveText("No Market History");
-    await expect(popup.locator(".last-sold")).toBeHidden();
+    await expect(popup.locator(".last-sold")).toHaveText("Last Sale: -");
     await expect(
-      market.locator(".chart,.stats,.sales,.legend,.section-head"),
+      market.locator(".chart,.stats,.daily-prices,.legend,.section-head"),
     ).toHaveCount(0);
     await expect(market.locator(":scope > *")).toHaveCount(1);
     expect(
@@ -7148,7 +7686,7 @@ test("empty market history is a centered bold message while pending and failed h
     await expect(market).toContainText("503");
     await expect(popup.locator(".last-sold")).toBeVisible();
     await expect(popup.locator(".last-sold")).toHaveText(
-      "Last Sale: Unavailable",
+      "Last Sale: -",
     );
     await expect(
       market.getByText("No Market History", { exact: true }),
@@ -7158,53 +7696,6 @@ test("empty market history is a centered bold message while pending and failed h
     release();
     await page.unroute("**/api/cards/*/prices?**");
   }
-});
-test("the header shows the newest completed sale across selected variants", async () => {
-  await page.route("**/api/cards/*/prices*", async (route) => {
-    const finish = new URL(route.request().url()).searchParams.get("finish")!;
-    const amount =
-      finish === "fullart"
-        ? "12345000"
-        : finish === "veil"
-          ? "90000000"
-          : "2000000";
-    const day = finish === "fullart" ? "03" : finish === "veil" ? "02" : "01";
-    const fixture = prices(1);
-    await route.fulfill({
-      json: {
-        prices: {
-          ...fixture.prices,
-          low: amount,
-          median: amount,
-          high: amount,
-          sales: [
-            {
-              ...fixture.prices.sales[0],
-              price: amount,
-              soldAt: `2026-11-${day}T00:00:00Z`,
-            },
-          ],
-        },
-      },
-    });
-  });
-  try {
-    await page.goto("https://kosmora.io/collection");
-    await page.locator(".kc-article").hover();
-    const popup = page.locator("#kosmore-root");
-    await expect(popup.locator(".top .last-sold")).toHaveText(
-      "Last Sale: $12.35",
-    );
-    await popup.getByLabel("Full art", { exact: true }).uncheck();
-    await expect(popup.locator(".last-sold")).toHaveText("Last Sale: $90.00");
-    await popup.getByLabel("Shiny", { exact: true }).uncheck();
-    await expect(popup.locator(".last-sold")).toHaveText("Last Sale: $2.00");
-    await popup.getByLabel("Standard", { exact: true }).uncheck();
-    await expect(popup.locator(".last-sold")).toBeHidden();
-  } finally {
-    await page.unroute("**/api/cards/*/prices*");
-  }
-  expect(writeRequests).toBe(0);
 });
 test("activity buttons replace hover and focus across boxes and journal rows without activating native controls", async () => {
   await page.goto("https://kosmora.io/market?tab=overview&view=mine");
@@ -7485,7 +7976,7 @@ test("long-press multi-select supports popup hover, focus and pinning while pres
     await expect(popup.locator("h2")).toHaveText(name);
     await expect(popup.locator(".subtitle")).toContainText(finish);
     await popup.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(popup.locator(".sales li")).toHaveCount(5);
+    await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     await page.keyboard.press("Escape");
     await picks.nth(index).focus();
     await expect(popup.locator("h2")).toHaveText(name);
@@ -7536,7 +8027,7 @@ test("Sell Many picker supports hover and focus without selecting cards or closi
     await expect(pick).toHaveAttribute("aria-pressed", "false");
     await expect(popup.locator(".last-sold")).toContainText("Last Sale: $");
     await popup.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(popup.locator(".sales li")).toHaveCount(5);
+    await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
     await expect(dialog).toBeVisible();
@@ -7577,19 +8068,19 @@ test("Sell Many picker supports hover and focus without selecting cards or closi
   );
   expect(writeRequests).toBe(0);
 });
-test("Sell Many batch thumbnails and names update the pinned popup without changing sale inputs", async () => {
+test("Sell Many boxes update the floating and pinned popup without changing sale inputs", async () => {
   await mkdir("test-results/screenshots", { recursive: true });
   await page.goto(
     "https://kosmora.io/market/sell/batch?s=42.v,46.f&from=market",
   );
   const rows = page.locator(".bsell-row"),
     popup = page.locator("#kosmore-root");
-  await rows.nth(0).locator(".kc-img").hover();
+  await rows.nth(0).hover({ position: { x: 4, y: 4 } });
   await expect(popup.locator("h2")).toHaveText("Northern Lights");
   await expect(popup.locator(".subtitle")).toContainText("No. 42 · Shiny");
   await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
   const before = await popup.boundingBox();
-  for (const selector of [".bsell-name", ".kc-img"]) {
+  for (const selector of ["input", ".bsell-name", ".kc-img"]) {
     await rows.nth(1).locator(selector).hover();
     await expect(popup.locator("h2")).toHaveText("Andromeda");
     await expect(popup.locator(".subtitle")).toContainText("No. 46 · Full art");
@@ -7608,7 +8099,7 @@ test("Sell Many batch thumbnails and names update the pinned popup without chang
   await page
     .getByLabel("Starting price for Northern Lights", { exact: true })
     .fill("17.50");
-  await expect(popup.locator("h2")).toHaveText("Andromeda");
+  await expect(popup.locator("h2")).toHaveText("Northern Lights");
   await page
     .getByRole("button", {
       name: "Choose copy of Northern Lights",
@@ -7624,6 +8115,39 @@ test("Sell Many batch thumbnails and names update the pinned popup without chang
     "true",
   );
   expect(writeRequests).toBe(0);
+});
+test("Sell Single loads the pinned card on entry and keeps it while editing in button mode", async () => {
+  await enableTooltipButtons();
+  await worker.evaluate(() => chrome.storage.local.set({ "kosmore.popupPin": { pinned: true } }));
+  await page.goto("https://kosmora.io/market/sell?subject=42");
+  const popup = page.locator("#kosmore-root[data-pinned]");
+  await expect(popup.locator("h2")).toHaveText("Northern Lights");
+  const input = page.getByRole("textbox", { name: "Starting price" });
+  await input.fill("18.50");
+  await expect(input).toBeFocused();
+  await tooltipButton().click();
+  await expect(popup.locator("h2")).toHaveText("Northern Lights");
+  await expect(input).toHaveValue("18.50");
+  await page.evaluate(() => {
+    history.pushState({}, "", "/market");
+    document.querySelector(".deal")!.remove();
+  });
+  await expect(popup).toBeVisible();
+  await expect(popup).not.toContainText("Northern Lights");
+});
+test("Sell Single picks up a shared pin and a card rendered after navigation", async () => {
+  await page.goto("https://kosmora.io/market/sell?subject=42");
+  const popup = page.locator("#kosmore-root[data-pinned]");
+  await worker.evaluate(() => chrome.storage.local.set({ "kosmore.popupPin": { pinned: true } }));
+  await expect(popup.locator("h2")).toHaveText("Northern Lights");
+  await page.evaluate(() => history.pushState({}, "", "/market/sell?subject=46"));
+  await expect(popup).not.toContainText("Northern Lights");
+  await page.locator(".deal-visual").evaluate((visual, nextCard) => {
+    visual.innerHTML = nextCard;
+  }, face("46", "Andromeda"));
+  await expect(popup.locator("h2")).toHaveText("Andromeda");
+  await page.locator(".sell-form").hover();
+  await expect(popup.locator("h2")).toHaveText("Andromeda");
 });
 test("sales badges fill only their own controlled batch price fields with independent adjustments", async () => {
   await page.route("**/api/auctions?**", async (route) => {
@@ -7766,16 +8290,38 @@ test("my last listing fills only its card, shares sale settings, and uses starti
       second = page.locator(".bsell-row").nth(1);
     await expect(first.locator(".price-badge.history")).toContainText("—");
     expect(reads).toBe(0);
-    await first
-      .getByRole("button", { name: "Refresh my listing history" })
-      .click();
+    await page.route("**/api/market/listings/batch", (route) =>
+      route.fulfill({
+        json: {
+          results: [
+            { ok: true, auctionId: myListing(90).id, instanceId: COPY_A },
+            { ok: true, auctionId: myListing(91).id, instanceId: COPY_B },
+          ],
+        },
+      }),
+    );
+    await first.getByRole("button", { name: "Verify account" }).click();
+    await page.evaluate(
+      async ([a, b]) => {
+        await fetch("/api/market/listings/batch", {
+          method: "POST",
+          body: JSON.stringify({
+            items: [
+              { instanceId: a, subjectId: "42", startPrice: "17123456" },
+              { instanceId: b, subjectId: "46", startPrice: "23000000" },
+            ],
+          }),
+        });
+      },
+      [COPY_A, COPY_B],
+    );
     await expect(
       first.getByRole("button", { name: /^My Last Listing: \$17/ }),
     ).toBeEnabled();
     await expect(
       second.getByRole("button", { name: /^My Last Listing: \$23/ }),
     ).toBeEnabled();
-    expect(reads).toBe(1);
+    expect(reads).toBe(0);
     await expect(first.locator("input")).toHaveValue("12.00");
     await first.getByRole("button", { name: /^My Last Listing: \$17/ }).click();
     await expect(first.locator("input")).toHaveValue("17.123456");
@@ -7813,6 +8359,7 @@ test("my last listing fills only its card, shares sale settings, and uses starti
       path: "test-results/screenshots/my-last-listing-settings.png",
     });
     await page.goto("https://kosmora.io/market/sell?subject=42");
+    await page.getByRole("button", { name: "Verify account" }).click();
     const start = page.getByTestId("sell-start"),
       badge = page.getByRole("button", { name: /^My Last Listing: \$17/ });
     await expect(badge).toBeEnabled();
@@ -7827,42 +8374,35 @@ test("my last listing fills only its card, shares sale settings, and uses starti
     );
     expect(writeRequests).toBe(0);
     account = "OtherPlayer";
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.evaluate(() => fetch("/api/me").then((r) => r.json()));
     await expect(page.locator(".price-badge.history")).toContainText("—");
-    expect(reads).toBe(1);
+    expect(reads).toBe(0);
     await group
       .getByLabel("Show My Last Listing price", { exact: true })
       .uncheck();
     await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator("[data-kosmore-sales-overlay]")).toHaveCount(0);
   } finally {
+    await page.unroute("**/api/market/listings/batch");
     await options.close();
     await page.unroute("**/api/me/auctions?**");
   }
 });
 
-test("listing performance: saved sale prices stay visible during refresh and confirmed writes update them without history reads", async () => {
-  let reads = 0,
-    price = "17000000",
-    hold = false,
-    release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/api/me/auctions?**", async (route) => {
+test("listing performance: confirmed writes update the saved sale price without history reads", async () => {
+  let reads = 0;
+  await page.route("**/api/me/auctions?**", (route) => {
     reads++;
-    if (hold) await held;
-    await route.fulfill({
-      json: myListingPage([
-        ...(price === "23000000"
-          ? [myListing(4002, "42", { startPrice: price })]
-          : []),
-        myListing(4000, "42"),
-      ]),
-    });
+    return route.fulfill({ json: myListingPage([myListing(4000, "42")]) });
   });
   await page.route("https://kosmora.io/api/auctions", (route) =>
-    route.fulfill({ json: { auctionId: myListing(4001).id } }),
+    route.fulfill({
+      json: {
+        auctionId: myListing(4001).id,
+        subjectId: "42",
+        startPrice: "29000000",
+      },
+    }),
   );
   await page.route("**/api/auctions/" + myListing(4001).id, (route) =>
     route.fulfill({
@@ -7891,24 +8431,12 @@ test("listing performance: saved sale prices stay visible during refresh and con
     );
     await expect(badge).toContainText("—");
     expect(reads).toBe(0);
-    const refresh = page.getByRole("button", {
-      name: "Refresh my listing history",
-    });
-    await refresh.click();
-    await expect(badge).toContainText("$17");
-    expect(reads).toBe(1);
+    await page.getByRole("button", { name: "Verify account" }).click();
+    await expect(badge).toContainText("No recorded listing");
     await page.reload();
-    await expect(badge).toContainText("$17");
-    expect(reads).toBe(1);
-    price = "23000000";
-    hold = true;
-    await refresh.click();
-    await expect(badge).toContainText("$17");
-    await expect(badge).toBeEnabled();
-    await expect.poll(() => reads).toBe(2);
-    release();
-    await expect(badge).toContainText("$23");
-    hold = false;
+    await page.getByRole("button", { name: "Verify account" }).click();
+    await expect(badge).toContainText("No recorded listing");
+    expect(reads).toBe(0);
     await page.getByTestId("sell-start").fill("99");
     await page.evaluate(() =>
       fetch("/api/auctions/quote", {
@@ -7918,7 +8446,7 @@ test("listing performance: saved sale prices stay visible during refresh and con
       }),
     );
     await page.waitForTimeout(180);
-    expect(reads).toBe(2);
+    expect(reads).toBe(0);
     await page.evaluate(() =>
       fetch("/api/auctions", {
         method: "POST",
@@ -7927,7 +8455,7 @@ test("listing performance: saved sale prices stay visible during refresh and con
       }),
     );
     await expect(badge).toContainText("$29");
-    expect(reads).toBe(2);
+    expect(reads).toBe(0);
     await expect(page.getByTestId("sell-start")).toHaveValue("99");
     await badge.click();
     await expect(page.getByTestId("sell-start")).toHaveValue("29");
@@ -7940,7 +8468,6 @@ test("listing performance: saved sale prices stay visible during refresh and con
       path: "test-results/screenshots/last-listing-cached-single.png",
     });
   } finally {
-    release();
     await page.unroute("**/api/me/auctions?**");
     await page.unroute("https://kosmora.io/api/auctions");
     await page.unroute("https://kosmora.io/api/auctions/quote");
@@ -8102,39 +8629,81 @@ test("single-sale badges share settings and respect click toggles, visibility, r
     await options.close();
   }
 });
+test("Discount type preserves saved settings and verified sell screens omit the history refresh", async () => {
+  await pulsarSettings({
+    salesDiscountEnabled: true,
+    salesDiscountMode: "percent",
+    salesDiscountAmount: 18,
+  });
+  const options = await context.newPage();
+  let historyReads = 0;
+  await page.route("**/api/me/auctions?**", (route) => {
+    historyReads++;
+    return route.abort();
+  });
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    const sales = options.locator("#sales-overlay");
+    const type = sales.getByRole("group", { name: "Discount type", exact: true });
+    const flat = type.getByRole("radio", { name: "Flat", exact: true });
+    const percent = type.getByRole("radio", { name: "Percent", exact: true });
+    await expect(percent).toBeChecked();
+    await percent.press("ArrowLeft");
+    await expect(flat).toBeChecked();
+    await sales.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(percent).toBeChecked();
+    await flat.click();
+    await sales.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sales.getByRole("status")).toContainText("Saved");
+    await options.reload();
+    await expect(flat).toBeChecked();
+    await expect(percent).not.toBeChecked();
+    await expect(sales.getByLabel("Amount", { exact: true })).toHaveValue("18");
+    for (const path of ["/market/sell?subject=42", "/market/sell/batch?s=42.v,46.f"]) {
+      await page.goto("https://kosmora.io" + path);
+      const row = page.locator("[data-kosmore-sales-overlay]").first();
+      await expect(row.locator(".price-badge.history")).toContainText("No recorded listing");
+      await expect(row.getByRole("button", { name: "Refresh my listing history" })).toHaveCount(0);
+    }
+    expect(historyReads).toBe(0);
+  } finally {
+    await page.unroute("**/api/me/auctions?**");
+    await options.close();
+  }
+});
+
 test("Quick Prices retain their order and nodes through refreshes, and rarity warnings leave submission available", async () => {
   const options = await context.newPage();
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html`);
     const settings = options.locator("#sales-overlay"),
       quickSwitch = settings.getByRole("checkbox", {
-        name: "Quick Prices",
+        name: "Show Custom Quick Prices",
         exact: true,
       });
     await expect(quickSwitch).not.toBeChecked();
     const discount = settings.getByRole("checkbox", {
-      name: "Enable Discount button",
+      name: "Show Discount button",
     });
     const amount = settings.getByLabel("Amount", { exact: true }),
-      type = settings.getByLabel("Discount type", { exact: true }),
+      type = settings.getByRole("group", { name: "Discount type", exact: true }),
       threshold = settings.getByLabel("Threshold", { exact: true });
     await expect(discount).not.toBeChecked();
     await expect(amount).toBeVisible();
     await expect(amount).toBeDisabled();
     await discount.check();
     await expect(amount).toHaveValue("25");
-    await expect(type).toHaveValue("flat");
+    await expect(type.getByRole("radio", { name: "Flat" })).toBeChecked();
     await expect(threshold).toHaveValue("5");
     const amountBox = (await amount.boundingBox())!,
       typeBox = (await type.boundingBox())!,
       thresholdBox = (await threshold.boundingBox())!;
-    expect(typeBox.width).toBe(amountBox.width);
-    expect(typeBox.x).toBe(amountBox.x);
+    expect(typeBox.x + typeBox.width).toBeCloseTo(amountBox.x + amountBox.width, 0);
     expect(typeBox.y).toBeGreaterThan(amountBox.y + amountBox.height);
     expect(thresholdBox.y).toBeGreaterThan(typeBox.y + typeBox.height);
     await discount.uncheck();
-    const quick = settings.getByRole("group", { name: "Quick Prices" }),
-      priceInput = quick.getByLabel("Price", { exact: true }),
+    const quick = settings.getByRole("group", { name: "Show Custom Quick Prices" }),
+      priceInput = quick.getByLabel("New Price", { exact: true }),
       addPrice = quick.getByRole("button", { name: "Add price" });
     await expect(priceInput).toBeVisible();
     await expect(priceInput).toBeDisabled();
@@ -8142,6 +8711,9 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     await quickSwitch.check();
     const priceBox = (await priceInput.boundingBox())!,
       addBox = (await addPrice.boundingBox())!;
+    const labelBox = (await quick.getByText("New Price", { exact: true }).boundingBox())!;
+    expect(labelBox.x).toBe(priceBox.x);
+    expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(priceBox.y);
     expect(priceBox.x).toBe(amountBox.x);
     expect(addBox.x + addBox.width).toBeCloseTo(priceBox.x + priceBox.width, 0);
     expect(addBox.y).toBeGreaterThan(priceBox.y + priceBox.height);
@@ -8149,6 +8721,12 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
       await priceInput.fill(price);
       await addPrice.click();
     }
+    const firstPrice = quick.getByRole("listitem").first();
+    await expect(firstPrice.getByRole("button").first()).toHaveAccessibleName("Remove price 1");
+    await expect(firstPrice.getByRole("button").first().locator("svg")).toBeVisible();
+    await firstPrice.getByRole("button").first().hover();
+    await expect(firstPrice.getByRole("button").first()).toHaveCSS("color", "rgb(255, 118, 126)");
+    await expect(firstPrice.getByRole("button").nth(1)).toHaveAccessibleName("Move price 1 up");
     await quick.getByRole("button", { name: "Move price 2 up" }).click();
     await quick.getByRole("button", { name: "Remove price 3" }).click();
     await settings
@@ -8157,8 +8735,12 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     const minimums = settings.getByRole("group", {
       name: "Use Custom Rarity Minimums",
     });
-    const commonBox = (await minimums.getByLabel("Common", { exact: true }).boundingBox())!,
-      uncommonBox = (await minimums.getByLabel("Uncommon", { exact: true }).boundingBox())!;
+    const commonBox = (await minimums
+        .getByLabel("Common", { exact: true })
+        .boundingBox())!,
+      uncommonBox = (await minimums
+        .getByLabel("Uncommon", { exact: true })
+        .boundingBox())!;
     expect(uncommonBox.y).toBeGreaterThan(commonBox.y + commonBox.height);
     const epic = minimums.getByLabel("Epic", { exact: true });
     await expect(epic).toHaveValue("20");
@@ -8215,18 +8797,22 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     await prices
       .first()
       .evaluate((node) => node.setAttribute("data-test-original", ""));
-    await refresh.click();
-    await expect(refresh).toBeEnabled();
-    await expect(prices.first()).toHaveAttribute("data-test-original", "");
-    await settings.getByLabel("Last Sale price adjustment", { exact: true }).fill("-1");
+    await expect(refresh).toHaveCount(0);
+    await settings
+      .getByLabel("Last Sale price adjustment", { exact: true })
+      .fill("-1");
     await save.click();
     await expect(settings.getByRole("status")).toContainText("Saved");
     await expect(prices.first()).toHaveAttribute("data-test-original", "");
     const rowWarning = overlay.locator('[data-kosmore-sales-warning="row"]');
     const controlsOffset = () =>
       row.evaluate((element) => {
-        const box = element.querySelector(".bsell-input")!.getBoundingClientRect();
-        const tools = element.querySelector(".suggested")!.getBoundingClientRect();
+        const box = element
+          .querySelector(".bsell-input")!
+          .getBoundingClientRect();
+        const tools = element
+          .querySelector(".suggested")!
+          .getBoundingClientRect();
         return tools.y - box.y;
       });
     await start.fill("50");
@@ -8240,7 +8826,10 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     const startBox = (await start.boundingBox())!,
       warningBox = (await rowWarning.boundingBox())!;
     expect(warningBox.y).toBeGreaterThanOrEqual(startBox.y + startBox.height);
-    const submit = page.getByRole("button", { name: "Put on sale", exact: true }),
+    const submit = page.getByRole("button", {
+        name: "Put on sale",
+        exact: true,
+      }),
       summary = page.locator(
         '.bsell-bar > button + [data-kosmore-sales-warning="summary"]',
       );
@@ -8288,19 +8877,13 @@ async function seedDiscountHistory(listings: TrackedListing[]) {
   );
 }
 
-test("Discount uses the selected copy's saved unsold listings on both sell screens without refreshing history", async () => {
+test("Discount uses saved unsold listings on both sell screens without refreshing history", async () => {
   await pulsarSettings({
     salesDiscountEnabled: true,
     salesDiscountMode: "percent",
     salesDiscountThreshold: 2,
   });
   await seedDiscountHistory([
-    {
-      id: myListing(21).id,
-      copyId: COPY_B,
-      startPrice: "99000000",
-      group: "unsold",
-    },
     {
       id: myListing(20).id,
       copyId: COPY_A,
@@ -8319,63 +8902,52 @@ test("Discount uses the selected copy's saved unsold listings on both sell scree
     historyReads++;
     return route.abort();
   });
-  await page.goto(
-    `https://kosmora.io/market/sell?subject=42&instance=${COPY_A}`,
-  );
-  const sharedRefresh =
-    ".history-controls > .history + .discount + .history-check";
-  await expect(page.locator(sharedRefresh)).toBeVisible();
-  await page
-    .getByRole("button", { name: "Discount: $76.5", exact: true })
-    .click();
-  await expect(page.getByTestId("sell-start")).toHaveValue("76.5");
-  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
-  await page.route("**/api/market/listings/batch?**", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            key: "42.v",
-            instanceId: COPY_A,
-            card: { subjectId: "42" },
-            rarity: "Rare",
-            suggestion: "100",
-          },
-        ],
-      },
-    }),
-  );
-  await page.route("**/api/market/sell-draft", (route) =>
-    route.fulfill({ json: {} }),
-  );
-  await page.evaluate(() =>
-    fetch("/api/market/listings/batch?subjects=42.v").then((response) =>
-      response.json(),
-    ),
-  );
-  const first = page.locator(".bsell-row").first();
-  await expect(first.locator(sharedRefresh)).toBeVisible();
-  await first
-    .getByRole("button", { name: "Discount: $76.5", exact: true })
-    .click();
-  await expect(
-    first.getByRole("textbox", { name: /Starting price/ }),
-  ).toHaveValue("76.5");
-  await page.evaluate(
-    (copy) =>
-      fetch("/api/market/sell-draft", {
-        method: "PUT",
-        body: JSON.stringify({
-          items: [{ subjectId: "42", veil: true, copy }],
-        }),
+  const fixture = await mockServiceCard(worker, parseServicesCard(serviceDetails("42"), "42"));
+  try {
+    await page.goto(
+      `https://kosmora.io/market/sell?subject=42&instance=${COPY_A}`,
+    );
+    const historyButtons = ".history-controls > .history + .discount:last-child";
+    await expect(page.locator(historyButtons)).toBeVisible();
+    await page
+      .getByRole("button", { name: "Discount: $76.5", exact: true })
+      .click();
+    await expect(page.getByTestId("sell-start")).toHaveValue("76.5");
+    await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+    await page.route("**/api/market/listings/batch?**", (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              key: "42.v",
+              instanceId: COPY_A,
+              card: { subjectId: "42" },
+              rarity: "Rare",
+              suggestion: "100",
+            },
+          ],
+        },
       }),
-    COPY_B,
-  );
-  await expect(first.locator(".price-badge.discount")).toHaveCount(0);
-  await expect(
-    first.getByRole("textbox", { name: /Starting price/ }),
-  ).toHaveValue("76.5");
-  expect(historyReads).toBe(0);
+    );
+    await page.evaluate(() =>
+      fetch("/api/market/listings/batch?subjects=42.v").then((response) =>
+        response.json(),
+      ),
+    );
+    const first = page.locator(".bsell-row").first();
+    await expect(first.locator(historyButtons)).toBeVisible();
+    await first
+      .getByRole("button", { name: "Discount: $76.5", exact: true })
+      .click();
+    await expect(
+      first.getByRole("textbox", { name: /Starting price/ }),
+    ).toHaveValue("76.5");
+    expect(historyReads).toBe(0);
+  } finally {
+    await fixture.evaluate((remove) => remove());
+    await page.unroute("**/api/me/auctions?**");
+    await page.unroute("**/api/market/listings/batch?**");
+  }
 });
 
 test("Discount checks the outcomes of saved submissions without a history refresh", async () => {
@@ -8431,7 +9003,7 @@ test("Discount checks the outcomes of saved submissions without a history refres
   expect(historyReads).toBe(0);
 });
 
-test("Discount verifies older saved expirations using Kosmora's live copy fields", async () => {
+test("Discount does not probe older auction details when the saved history is insufficient", async () => {
   await pulsarSettings({ salesDiscountEnabled: true });
   const listings = Array.from({ length: 6 }, (_, i) =>
     myListing(460 + i, "42", {
@@ -8490,35 +9062,10 @@ test("Discount verifies older saved expirations using Kosmora's live copy fields
     ),
   );
   const row = page.locator(".bsell-row").first();
-  await row
-    .getByRole("button", { name: "Refresh my listing history", exact: true })
-    .click();
-  await row
-    .getByRole("button", { name: "Discount: $395", exact: true })
-    .click();
-  await expect(
-    row.getByRole("textbox", { name: /Starting price/ }),
-  ).toHaveValue("395");
-  await expect(
-    page.locator(".bsell-row").nth(1).locator(".discount"),
-  ).toHaveCount(0);
-  expect(detailReads).toBe(5);
-  const saved = await worker.evaluate(async (key) => {
-    const { listings } = (await chrome.storage.local.get(key))[key] as {
-      listings: { copyId?: string; group: string; startPrice: string }[];
-    };
-    return listings;
-  }, savedDiscountHistoryKey);
-  expect(saved.map(({ copyId }) => copyId)).toEqual([
-    COPY_A,
-    COPY_A,
-    COPY_B,
-    COPY_A,
-    COPY_A,
-    COPY_A,
-  ]);
-  expect(saved.every(({ group }) => group === "unsold")).toBe(true);
-  expect(saved[0].startPrice).toBe("420000000");
+  await expect(row.locator(".price-badge.history")).toContainText("No recorded listing");
+  await expect(row.getByRole("button", { name: "Refresh my listing history" })).toHaveCount(0);
+  await expect(row.locator(".discount")).toHaveCount(0);
+  expect(detailReads).toBe(0);
 });
 
 test("late sales prices cannot populate a replaced batch row or edit a new card automatically", async () => {
@@ -8850,7 +9397,7 @@ test("sale screens show only badges for confirmed market history and active auct
     await page.unroute("**/api/auctions?**");
   }
 });
-test("pack summary star waits for offscreen overlays and the final card entrance", async () => {
+test("pack summary star stops when offscreen overlays finish during a card entrance", async () => {
   await worker.evaluate(async () => {
     const key = "kosmore.settings";
     const saved = (await chrome.storage.local.get(key))[key] as object;
@@ -8922,16 +9469,9 @@ test("pack summary star waits for offscreen overlays and the final card entrance
     await expect(
       grid.locator("[data-kosmore-card-overlays] .sale"),
     ).toHaveCount(6);
-    await page.evaluate(async () => {
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      );
-    });
-    await expect(star).toHaveCSS("animation-name", "spin");
-    await last.evaluate((element) => {
-      element.getAnimations().forEach((animation) => animation.finish());
-    });
     await expect(star).toHaveCSS("animation-name", "none");
+    expect(await last.evaluate((element) =>
+      element.getAnimations().some((animation) => animation.playState === "running"))).toBe(true);
     await expect(star).toHaveCSS("color", "rgb(134, 239, 172)");
     await expect(badge.getByText("KosMore")).toHaveCSS(
       "color",
@@ -9035,7 +9575,8 @@ test("20-card pack summary loads all badges without scrolling", async () => {
   const priceRoute = "**/api/cards/*/prices?**";
   const stagger = Array.from(
     { length: 20 },
-    (_, i) => `.ko-grid > li:nth-child(${i + 1}) { animation-delay: ${i * 25}ms; }`,
+    (_, i) =>
+      `.ko-grid > li:nth-child(${i + 1}) { animation-delay: ${i * 25}ms; }`,
   ).join("\n");
   const html = fixture("summary", 20).replace(
     "</body>",
@@ -9095,9 +9636,9 @@ test("20-card pack summary loads all badges without scrolling", async () => {
     const cards = grid.locator(":scope > li");
     await expect(cards.nth(4)).toBeInViewport();
     await expect(cards.nth(5)).not.toBeInViewport();
-    await expect(grid.locator("[data-kosmore-card-overlays] .sale")).toHaveCount(
-      20,
-    );
+    await expect(
+      grid.locator("[data-kosmore-card-overlays] .sale"),
+    ).toHaveCount(20);
     await expect(grid).toHaveAttribute("data-frame-times", /\[/);
     expect(peakOffscreen).toBe(1);
     expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -9247,7 +9788,7 @@ test("live recap prices do not hold up badges on later visible cards", async () 
       await cards.nth(1).locator(".ko-grid-open").hover();
       const popup = page.locator("#kosmore-root");
       await expect(popup).toBeVisible();
-      await expect(popup.getByText("Listed For: Loading…")).toBeVisible();
+      await expect(popup.getByText("Listed For: -")).toBeVisible();
       await expect.poll(() => openingReads).toBe(1);
     }
     releasePrice();
@@ -9496,86 +10037,6 @@ test("performance: quest badges appear before slow market results and survive a 
   }
 });
 
-test("sale rate: pauses live from Stat Boxes and opens that section from the disabled tile", async () => {
-  const options = await context.newPage();
-  try {
-    await options.goto(
-      `chrome-extension://${extensionId}/options.html#stat-boxes`,
-    );
-    const group = options.locator("#stat-boxes");
-    const toggle = group.getByRole("switch", {
-      name: "Collect Sale Rate data",
-    });
-    const saleRateRow = group
-      .locator(".stat-choice")
-      .filter({ has: options.getByLabel(/^Show Sale Rate/) });
-    await expect(toggle).toBeChecked();
-    await expect(
-      group
-        .locator(":scope > .settings-group-independent + .savebar")
-        .getByRole("button", { name: "Save", exact: true }),
-    ).toBeVisible();
-    await page.goto("https://kosmora.io/collection");
-    await page.locator(".kc-article").hover();
-    const popup = page.locator("#kosmore-root");
-    await expect(popup.locator(".stats tbody")).toContainText("Standard");
-    await toggle.uncheck();
-    await expect(
-      saleRateRow.getByText("Disabled", { exact: true }),
-    ).toBeVisible();
-    await expect(saleRateRow.getByLabel(/^Show Sale Rate/)).toBeEnabled();
-    const tile = popup.getByRole("button", { name: /Sale Rate: Disabled/ });
-    await expect(tile).toBeVisible();
-    await expect(tile.locator("strong")).toHaveCSS("font-size", "11px");
-    await expect(tile.locator("strong")).toHaveCSS("white-space", "nowrap");
-    await expect(popup.locator(".stats tbody .sale-rate").first()).toHaveText(
-      "Disabled",
-    );
-    const openedPage = context.waitForEvent("page");
-    await tile.click();
-    const linked = await openedPage;
-    try {
-      await expect(linked).toHaveURL(/options\.html#stat-boxes$/);
-      await expect(
-        linked.getByRole("switch", { name: "Collect Sale Rate data" }),
-      ).not.toBeChecked();
-    } finally {
-      await linked.close();
-    }
-    await toggle.check();
-    await expect(
-      saleRateRow.getByText("Disabled", { exact: true }),
-    ).toHaveCount(0);
-    await expect(tile).toHaveCount(0);
-  } finally {
-    await options.close();
-  }
-});
-
-test("disabled market overlays make no market reads while other badges load", async () => {
-  await pulsarSettings({
-    showQuestOverlay: true,
-    showActiveAuctionsOverlay: false,
-    showSaleHistoryOverlay: false,
-  });
-  const marketRequests: string[] = [];
-  const countMarket = (request: { url(): string }) => {
-    const path = new URL(request.url()).pathname;
-    if (path === "/api/auctions" || path.endsWith("/prices"))
-      marketRequests.push(path);
-  };
-  page.on("request", countMarket);
-  try {
-    await page.goto("https://kosmora.io/collection");
-    await expect(
-      page.locator("[data-kosmore-card-overlays] .quest"),
-    ).toBeVisible();
-    expect(marketRequests).toEqual([]);
-  } finally {
-    page.off("request", countMarket);
-  }
-});
-
 test("sale rate: relays the page's own auction reads and settles them per finish from fresh histories", async () => {
   // Start from an empty observation log.
   await worker.evaluate(async () => {
@@ -9671,6 +10132,10 @@ test("sale rate: relays the page's own auction reads and settles them per finish
 });
 
 test("Vortex family impact: marks stakes and picker cards, preserves native picks and saves its independent setting", async () => {
+  test.skip(
+    !FAMILY_IMPACT_AVAILABLE,
+    "Family Impact is currently unavailable.",
+  );
   let copies = 2;
   await pulsarSettings({
     enabled: false,
@@ -9824,529 +10289,11 @@ test("Vortex family impact: marks stakes and picker cards, preserves native pick
   }
 });
 
-const batchCopyId = (id: string) => `00000000-0000-4000-8000-000000000${id}`;
-
-async function withFusionBatch(
-  run: () => Promise<void>,
-  delays: { insights?: Promise<void>; nativeCopies?: Promise<void> } = {},
-) {
-  const routes = [
-    "https://kosmora.io/fusion",
-    "https://kosmora.io/api/fusion",
-    "https://kosmora.io/api/fusion/cards*",
-    "https://kosmora.io/api/fusion/copies*",
-    "https://kosmora.io/api/families",
-    "https://kosmora.io/api/me/families*",
-    "https://kosmora.io/api/collection/4*",
-    "https://kosmora.io/api/cards/4*/prices*",
-  ];
-  const family = FUSION_FAMILIES.asteroids;
-  const copies = (id: string) => {
-    const normal = { ...card(id).copies[0], id: batchCopyId(id), serial: 2 };
-    if (id === "404") return [{ ...normal, veil: true }];
-    if (id === "405") return [{ ...normal, fullArt: true }];
-    if (id === "406") return [{ ...normal, serial: 1, numberOne: true }];
-    if (id === "408")
-      return [
-        { ...normal, id: batchCopyId("488"), serial: 1, numberOne: true },
-        normal,
-      ];
-    return [normal];
-  };
-  const item = (id: string, rarity: string) => ({
-    card: {
-      subjectId: id,
-      name: `Card ${id}`,
-      rarity,
-      primaryFamily: id === "401" || id === "402" ? family : null,
-    },
-    quantity: copies(id).length,
-    usable: copies(id).length,
-  });
-  await page.route(routes[0], (route) =>
-    route.fulfill({ contentType: "text/html", body: fusionBatchFixture() }),
-  );
-  await page.route(routes[1], (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({
-          json: {
-            recipes: [
-              ...fusionRecipes.recipes,
-              { from: "Uncommon", to: "Rare", cards: 2 },
-            ],
-            maxBatches: 2,
-          },
-        })
-      : route.fallback(),
-  );
-  await page.route(routes[2], (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    const rarity = query.get("rarity") ?? "Common";
-    const first =
-      !query.has("cursor") &&
-      !query.has("ids") &&
-      !query.has("q") &&
-      rarity === "Common";
-    const ids =
-      query.get("ids")?.split(",") ??
-      (rarity === "Uncommon"
-        ? ["411"]
-        : query.get("q") === "mixed"
-          ? ["408", "410"]
-          : query.has("q")
-            ? ["409"]
-            : first
-              ? ["401", "402", "403", "404", "405", "406", "407", "408"]
-              : ["409", "410"]);
-    return route.fulfill({
-      json: {
-        items: ids.map((id) => item(id, rarity)),
-        nextCursor: first ? "two" : null,
-      },
-    });
-  });
-  let copyReads = 0;
-  await page.route(routes[3], async (route) => {
-    const id = new URL(route.request().url()).searchParams.get("subject")!;
-    if (++copyReads === 2) await delays.nativeCopies;
-    return route.fulfill({ json: { copies: copies(id) } });
-  });
-  await page.route(routes[4], (route) =>
-    route.fulfill({ json: familyMilestones }),
-  );
-  await page.route(routes[5], (route) =>
-    route.fulfill({
-      json: { total: 1, families: [{ id: family.id, collected: 3 }] },
-    }),
-  );
-  await page.route(routes[6], async (route) => {
-    const id = new URL(route.request().url()).pathname.split("/").at(-1)!;
-    if (id === "401") await delays.insights;
-    const families =
-      id === "401" || id === "402"
-        ? [family]
-        : id === "403"
-          ? [
-              FUSION_FAMILIES.parrots,
-              { ...FUSION_FAMILIES.mama, economic: false },
-            ]
-          : [];
-    return route.fulfill({
-      json: { ...card(id), copies: copies(id), families },
-    });
-  });
-  await page.route(routes[7], (route) => {
-    const id = new URL(route.request().url()).pathname.split("/").at(-2);
-    const sales = (
-      id === "407" ? ["5000000", "5000001"] : id === "409" ? ["5000000"] : []
-    ).map((price, index) => ({
-      auctionId: index ? COPY_B : COPY_A,
-      price,
-      soldAt: `2026-11-${10 - index}T12:00:00Z`,
-    }));
-    return route.fulfill({
-      json: {
-        prices: {
-          days: 30,
-          count: sales.length,
-          sales,
-          low: "5000000",
-          median: "5000000",
-          high: sales.at(-1)?.price,
-        },
-      },
-    });
-  });
-  try {
-    await run();
-  } finally {
-    for (const route of routes) await page.unroute(route);
-  }
-}
-
-test("Fusion settings use the group controls and update an open native picker", async () => {
-  await withFusionBatch(async () => {
-    await page.goto("https://kosmora.io/fusion");
-    const next = page.getByRole("button", { name: "Next Batch", exact: true });
-    await expect(page.locator(".fu-grid")).toHaveAttribute("aria-busy", "false");
-    await expect(next).toHaveCount(0);
-    const options = await context.newPage();
-    try {
-      await options.goto(
-        `chrome-extension://${extensionId}/options.html#fusion`,
-      );
-      const group = options.locator("#fusion");
-      const master = group.getByRole("switch", { name: "Enable Fusion" });
-      const enabled = group.getByRole("checkbox", {
-        name: "Enable Next Batch button",
-      });
-      const priceFilter = group.getByRole("switch", {
-        name: "Respect Price Threshold",
-      });
-      const price = group.getByRole("spinbutton", {
-        name: "Price threshold (Kosmo)",
-      });
-      const filters = group.getByRole("group", { name: "Next Batch filters" });
-      const save = group.getByRole("button", { name: "Save", exact: true });
-      const warningText =
-        'This feature has been reviewed by the developer. Although approved for use, it may result in "sus points" on your account. Use at your own risk.';
-      const warning = group.locator("strong").filter({ hasText: warningText });
-      const dialog = options.getByRole("dialog", {
-        name: "Enable Fusion Batches?",
-      });
-      const dismiss = dialog.getByRole("button", {
-        name: "Nevermind",
-        exact: true,
-      });
-      async function confirmEnable(accept: boolean) {
-        await master.click();
-        await expect(dialog).toBeVisible();
-        await expect(dialog).toHaveAccessibleDescription(warningText);
-        await expect(dismiss).toBeFocused();
-        await expect(next).toHaveCount(0);
-        if (accept)
-          await dialog
-            .getByRole("button", { name: "Enabled Fusion Batches", exact: true })
-            .click();
-        else
-          await dismiss.click();
-        await expect(dialog).toBeHidden();
-      }
-      await expect(master).not.toBeChecked();
-      await expect(enabled).toBeDisabled();
-      await expect(warning).toBeHidden();
-      await confirmEnable(false);
-      await expect(master).not.toBeChecked();
-      await expect(master).toBeFocused();
-      await expect(warning).toBeHidden();
-      await expect(next).toHaveCount(0);
-      await master.press("Space");
-      await expect(dialog).toBeVisible();
-      await dialog.screenshot({
-        path: "test-results/screenshots/fusion-confirmation.png",
-      });
-      await options.keyboard.press("Escape");
-      await expect(dialog).toBeHidden();
-      await expect(master).not.toBeChecked();
-      await confirmEnable(true);
-      await expect(master).toBeChecked();
-      await expect(warning).toBeVisible();
-      await expect(
-        group.locator(".settings-group-heading + fieldset > p:first-child > strong"),
-      ).toHaveText(warningText);
-      await expect(next).toBeEnabled();
-      await expect(next.locator(".kosmore-star")).toHaveText("✦");
-      await expect(page.locator(".fu-tools > button")).toHaveText([
-        "✦ Next Batch",
-        "Clear",
-      ]);
-      await expect(enabled).toBeChecked();
-      await expect(
-        group.getByText("Fill available slots in the Fusion tray with eligible cards."),
-      ).toBeVisible();
-      await expect(enabled).toHaveCSS("appearance", "auto");
-      await expect(priceFilter).toHaveCSS("appearance", "none");
-      await expect(filters.getByRole("switch")).toHaveCount(6);
-      await expect(filters.locator(":scope > .row > label")).toHaveText([
-        "Respect Family Impact",
-        "Respect Blacklist",
-        "Respect Price Threshold",
-        "Exclude Full Arts",
-        "Exclude Shiny",
-        "Exclude #1s",
-      ]);
-      for (const label of [
-        "Respect Family Impact",
-        "Respect Blacklist",
-        "Exclude Full Arts",
-        "Exclude Shiny",
-        "Exclude #1s",
-      ])
-        await expect(filters.getByRole("switch", { name: label })).toBeChecked();
-      await expect(priceFilter).not.toBeChecked();
-      await expect(price).toHaveValue("0");
-      await expect(price).toBeDisabled();
-      await group.screenshot({ path: "test-results/screenshots/fusion-settings.png" });
-      await enabled.uncheck();
-      await expect(priceFilter).toBeDisabled();
-      await expect(next).toBeVisible();
-      await group.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(enabled).toBeChecked();
-      await priceFilter.check();
-      await price.fill("0.0000001");
-      await save.click();
-      await expect(group.getByRole("status")).toContainText(
-        "up to six decimal places",
-      );
-      await price.fill("5.000001");
-      await save.click();
-      await expect(group.getByRole("status")).toContainText("Saved");
-      await master.uncheck();
-      await expect(next).toHaveCount(0);
-      await expect(warning).toBeHidden();
-      await expect(save).toBeDisabled();
-      await confirmEnable(true);
-      await expect(next).toBeVisible();
-      await expect(warning).toBeVisible();
-      await options.reload();
-      await expect(master).toBeChecked();
-      await expect(warning).toBeVisible();
-      await expect(price).toHaveValue("5.000001");
-      await enabled.uncheck();
-      await save.click();
-      await expect(next).toHaveCount(0);
-    } finally {
-      await options.close();
-    }
-  });
-});
-
-test("Fusion Next Batch fills every open slot, filters exact copies and loads later pages", async () => {
-  await worker.evaluate(() =>
-    chrome.storage.local.set({
-      "kosmore.settings": {
-        schemaVersion: 1,
-        enabled: false,
-        familyImpactOverlaysEnabled: false,
-        fusionEnabled: true,
-        familyBlacklist: ["MAMA Awards"],
-        fusionRespectPriceThreshold: true,
-        fusionPriceThreshold: 5,
-      },
-    }),
-  );
-  await withFusionBatch(async () => {
-    await page.goto("https://kosmora.io/fusion");
-    const next = page.getByRole("button", { name: "Next Batch", exact: true });
-    const status = page.locator(".fu-tools [role=status]");
-    const slots = page.locator(".fu-slot-on");
-    await page.getByRole("button", { name: "Add 401", exact: true }).click();
-    await next.click();
-    await expect(status).toHaveText("Added 3. The Fusion tray is full.");
-    await expect(next).not.toHaveAttribute("aria-busy", "true");
-    expect(
-      await next
-        .locator(".kosmore-star")
-        .evaluate((star) => star.getAnimations().length),
-    ).toBe(0);
-    await expect(slots.locator(".kc-name")).toHaveText([
-      "Card 401",
-      "Card 408",
-      "Card 409",
-      "Card 410",
-    ]);
-    await expect(slots.nth(1)).toHaveAttribute("data-copy", batchCopyId("408"));
-    await page.locator(".fu-tray").screenshot({ path: "test-results/screenshots/fusion-tray.png" });
-    await next.click();
-    await expect(status).toHaveText("The Fusion tray is full.");
-    expect(writeRequests).toBe(0);
-    await page.getByRole("button", { name: "Clear", exact: true }).click();
-    await page.getByRole("searchbox", { name: "Search" }).fill("solo");
-    await next.click();
-    await expect(status).toHaveText("Added 1. 3 slots remain.");
-    await expect(slots.locator(".kc-name")).toHaveText(["Card 409"]);
-    await page.getByRole("radio", { name: "Uncommon" }).click();
-    await next.click();
-    await expect(status).toHaveText("Added 1. 3 slots remain.");
-    await expect(slots.locator(".kc-name")).toHaveText(["Card 411"]);
-    await page.getByRole("radio", { name: "Common", exact: true }).click();
-    await page.getByRole("searchbox", { name: "Search" }).fill("mixed");
-    await expect(page.locator(".fu-grid .pick-hit")).toHaveCount(2);
-    await page.getByRole("button", { name: "Add 408", exact: true }).click();
-    await page.getByRole("button", { name: "Add 410", exact: true }).click();
-    await next.click();
-    await expect(status).toHaveText("Added 1. 1 slot remains.");
-    await expect(slots.locator(".kc-name")).toHaveText([
-      "Card 408",
-      "Card 408",
-      "Card 410",
-    ]);
-    await expect(slots.nth(0)).toHaveAttribute("data-copy", batchCopyId("488"));
-    await expect(slots.nth(1)).toHaveAttribute("data-copy", batchCopyId("408"));
-  });
-});
-
-test("Fusion Next Batch uses the player's tray capacity for each rarity", async () => {
-  await worker.evaluate(() =>
-    chrome.storage.local.set({
-      "kosmore.settings": {
-        schemaVersion: 1,
-        enabled: false,
-        familyImpactOverlaysEnabled: false,
-        fusionEnabled: true,
-        fusionRespectFamilyImpact: false,
-        fusionExcludeFullArts: false,
-        fusionExcludeShiny: false,
-        fusionExcludeNumberOnes: false,
-      },
-    }),
-  );
-  const routes = [
-    "https://kosmora.io/fusion",
-    "https://kosmora.io/api/fusion",
-    "https://kosmora.io/api/fusion/cards*",
-  ];
-  const rarities = ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"];
-  const recipes = [2, 2, 2, 3, 6].map((cards, index) => ({
-    from: rarities[index],
-    to: rarities[index + 1],
-    cards,
-  }));
-  await page.route(routes[0], (route) =>
-    route.fulfill({ contentType: "text/html", body: fusionBatchFixture() }),
-  );
-  await page.route(routes[1], (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({ json: { recipes, maxBatches: 10 } })
-      : route.fallback(),
-  );
-  await page.route(routes[2], (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    const rarity = query.get("rarity");
-    const cursor = Number(query.get("cursor"));
-    const ids =
-      query.get("ids")?.split(",") ??
-      Array.from({ length: 16 }, (_, index) => String(501 + cursor + index));
-    return route.fulfill({
-      json: {
-        items: ids.map((subjectId) => ({
-          card: { subjectId, rarity },
-          quantity: 1,
-          usable: 1,
-        })),
-        nextCursor: cursor < 48 ? String(cursor + 16) : null,
-      },
-    });
-  });
-  try {
-    await page.goto("https://kosmora.io/fusion");
-    const next = page.getByRole("button", { name: "Next Batch", exact: true });
-    const slots = page.locator(".fu-slot-on");
-    const status = page.locator(".fu-tools [role=status]");
-    for (const [rarity, capacity] of [
-      ["Common", 20],
-      ["Uncommon", 20],
-      ["Rare", 20],
-      ["Epic", 30],
-      ["Legendary", 60],
-    ] as const) {
-      await page.getByRole("radio", { name: rarity, exact: true }).click();
-      await next.click();
-      await expect(status).toHaveText(
-        `Added ${capacity}. The Fusion tray is full.`,
-      );
-      await expect(slots).toHaveCount(capacity);
-    }
-    recipes[0].cards = 3;
-    await page.reload();
-    await next.click();
-    await expect(status).toHaveText("Added 30. The Fusion tray is full.");
-    await expect(slots).toHaveCount(30);
-    expect(writeRequests).toBe(0);
-  } finally {
-    for (const route of routes) await page.unroute(route);
-  }
-});
-
-test("Fusion Next Batch cancels a pending scan when the player changes the tray", async () => {
-  await worker.evaluate(() =>
-    chrome.storage.local.set({
-      "kosmore.settings": {
-        schemaVersion: 1,
-        enabled: false,
-        familyImpactOverlaysEnabled: false,
-        fusionEnabled: true,
-      },
-    }),
-  );
-  let release!: () => void;
-  const slow = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await withFusionBatch(async () => {
-    try {
-      await page.goto("https://kosmora.io/fusion");
-      const next = page.getByRole("button", {
-        name: "Next Batch",
-        exact: true,
-      });
-      const request = page.waitForRequest(
-        "https://kosmora.io/api/collection/401",
-      );
-      await next.click();
-      await request;
-      await expect(next).toBeDisabled();
-      await expect(next).toHaveAttribute("aria-busy", "true");
-      const star = next.locator(".kosmore-star");
-      await expect
-        .poll(() =>
-          star.evaluate((icon) =>
-            icon.getAnimations().some((animation) => animation.playState === "running"),
-          ),
-        )
-        .toBe(true);
-      await page.getByRole("button", { name: "Add 402", exact: true }).click();
-      release();
-      await expect(page.locator(".fu-tools [role=status]")).toHaveText(
-        "Selection stopped.",
-      );
-      await expect(next).toBeEnabled();
-      await expect(next).not.toHaveAttribute("aria-busy", "true");
-      expect(await star.evaluate((icon) => icon.getAnimations().length)).toBe(0);
-      await expect(page.locator(".fu-slot-on .kc-name")).toHaveText([
-        "Card 402",
-      ]);
-    } finally {
-      release();
-    }
-  }, { insights: slow });
-});
-
-test("Fusion Next Batch removes an unverified copy when the player takes over", async () => {
-  await worker.evaluate(() =>
-    chrome.storage.local.set({
-      "kosmore.settings": {
-        schemaVersion: 1,
-        enabled: false,
-        familyImpactOverlaysEnabled: false,
-        fusionEnabled: true,
-      },
-    }),
-  );
-  let release!: () => void;
-  const slow = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await withFusionBatch(async () => {
-    try {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto("https://kosmora.io/fusion");
-      await page.getByRole("searchbox", { name: "Search" }).fill("mixed");
-      const next = page.getByRole("button", { name: "Next Batch", exact: true });
-      const slots = page.locator(".fu-slot-on .kc-name");
-      await next.click();
-      await expect(slots).toHaveText(["Card 408"]);
-      await expect(next).toBeDisabled();
-      await expect(next).toHaveAttribute("aria-busy", "true");
-      expect(
-        await next
-          .locator(".kosmore-star")
-          .evaluate((star) => star.getAnimations().length),
-      ).toBe(0);
-      await page.getByRole("button", { name: "Fuse", exact: true }).click();
-      await page.getByRole("button", { name: "Add 410", exact: true }).click();
-      release();
-      await expect(next).toBeEnabled();
-      await expect(slots).toHaveText(["Card 410"]);
-      expect(writeRequests).toBe(0);
-    } finally {
-      release();
-      await page.emulateMedia({ reducedMotion: null });
-    }
-  }, { nativeCopies: slow });
-});
-
 test("fusion family impact: marks tiles safe or not from the page's own reads, follows the tray, never blocks picks, and fits narrow cards", async () => {
+  test.skip(
+    !FAMILY_IMPACT_AVAILABLE,
+    "Family Impact is currently unavailable.",
+  );
   const familyReads: string[][] = [];
   await page.route("https://kosmora.io/fusion", (route) =>
     route.fulfill({
@@ -10568,6 +10515,7 @@ test("persisted settings and listing prices survive a browser restart", async ()
   });
   page = await context.newPage();
   await page.goto("https://kosmora.io/market/sell?subject=42");
+  await page.getByRole("button", { name: "Verify account" }).click();
   await expect(page.locator(".price-badge.history")).toContainText("$17");
   expect(personalReads).toBe(0);
   const pins = await worker.evaluate(
@@ -10641,7 +10589,10 @@ test("read budget: native listing capture avoids deep history on the next sell f
     await page.evaluate(async (instanceId) => {
       await fetch("/api/auctions", {
         method: "POST",
-        body: JSON.stringify({ instanceId, startPrice: "27000000" }),
+        body: JSON.stringify({
+          instanceId,
+          startPrice: "27000000",
+        }),
       }).then((res) => res.json());
     }, COPY_A);
     if (!baseline)
@@ -10660,6 +10611,8 @@ test("read budget: native listing capture avoids deep history on the next sell f
     if (baseline) await pulsarSettings({ showSalesMyLastListing: true });
     const started = performance.now();
     await page.goto("https://kosmora.io/market/sell?subject=42");
+    if (!baseline)
+      await page.getByRole("button", { name: "Verify account" }).click();
     await expect(
       page.getByRole("button", { name: /^My Last Listing: \$27/ }),
     ).toBeEnabled();
@@ -10792,7 +10745,7 @@ test("read budget: first market badge, price and tooltip data on a paginated gri
   }
 });
 
-test("native relists verify the exact auction once and save the accepted starting price", async () => {
+test("native relists use the game’s observed auction to save the accepted starting price", async () => {
   const previous = myListing(999);
   const relisted = myListing(1000, "42", { startPrice: "31000000" });
   let detailReads = 0;
@@ -10809,6 +10762,7 @@ test("native relists verify the exact auction once and save the accepted startin
   });
   try {
     await page.goto("https://kosmora.io/market/sell?subject=42");
+    await page.getByRole("button", { name: "Verify account" }).click();
     for (let i = 0; i < 2; i++) {
       await page.evaluate(async (id) => {
         await fetch("/api/auctions/" + id + "/relist", {
@@ -10816,6 +10770,13 @@ test("native relists verify the exact auction once and save the accepted startin
           body: "{}",
         });
       }, previous.id);
+      if (i === 0) {
+        expect(detailReads).toBe(0);
+        await page.evaluate(
+          (id) => fetch("/api/auctions/" + id).then((r) => r.json()),
+          relisted.id,
+        );
+      }
       await expect(page.locator(".price-badge.history")).toContainText("$31");
     }
     expect(detailReads).toBe(1);
@@ -10846,26 +10807,429 @@ test("Sell Many shows one reconnect notice when the tab outlives an extension re
     await page.evaluate((markup) => {
       history.pushState({}, "", "/market/sell/batch?s=42.v,46.f");
       const batch = new DOMParser().parseFromString(markup, "text/html");
-      document
-        .querySelector("main")!
-        .replaceWith(batch.querySelector("main")!);
+      document.querySelector("main")!.replaceWith(batch.querySelector("main")!);
     }, sellManyFixture(true));
     const notice = page.locator('[data-kosmore-sales-warning="reconnect"]'),
-      refresh = page.getByRole("button", { name: "Refresh my listing history" });
+      refresh = page.getByRole("button", {
+        name: "Refresh my listing history",
+      });
     await expect(popup).toHaveCount(0);
     await expect(notice).toHaveText(
       "Refresh this Kosmora tab to reconnect your listing history.",
     );
-    await expect(refresh).toHaveCount(2);
-    for (const button of await refresh.all()) await expect(button).toBeDisabled();
-    await expect(page.getByText(/Extension context invalidated/i)).toHaveCount(0);
+    await expect(refresh).toHaveCount(0);
+    await expect(page.getByText(/Extension context invalidated/i)).toHaveCount(
+      0,
+    );
     expect(errors).toEqual([]);
 
     await page.reload();
     await expect(page.locator("[data-kosmore-sales-overlay]")).toHaveCount(2);
     await expect(notice).toHaveCount(0);
-    await expect(refresh.first()).toBeEnabled();
+    await expect(refresh).toHaveCount(0);
   } finally {
     await session.detach();
+  }
+});
+
+test("Fusion settings replace Family Impact and support save, cancel and the master switch", async () => {
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#fusion`);
+    const group = options.locator("#fusion");
+    await expect(
+      options.getByRole("heading", { name: "Family Impact Overlay" }),
+    ).toHaveCount(0);
+    await expect(
+      options.getByRole("link", { name: "Family Impact Overlay" }),
+    ).toHaveCount(0);
+    const review = group.getByRole("group", {
+      name: "Show Them All and Keep Some",
+      exact: true,
+    });
+    const overlays = options.locator("#card-overlays");
+    const warning = overlays.getByRole("switch", { name: "Show in Fusion" });
+    const threshold = overlays.getByLabel("Fusion threshold");
+    const master = group.getByRole("switch", {
+      name: "Enable Fusion",
+      exact: true,
+    });
+    await expect(master).toBeChecked();
+    await expect(group.getByText("Show Price Warning", { exact: true })).toHaveCount(0);
+    await expect(warning).toBeChecked();
+    await expect(threshold).toHaveValue("200");
+    await expect(review.getByRole("checkbox")).toHaveCount(2);
+    for (const input of await review.getByRole("checkbox").all())
+      await expect(input).toBeChecked();
+    await warning.uncheck();
+    await expect(threshold).toBeDisabled();
+    await overlays.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(threshold).toBeEnabled();
+    await threshold.fill("12.75");
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(overlays.getByRole("status")).toContainText("Saved.");
+    await options.reload();
+    await expect(threshold).toHaveValue("12.75");
+    await master.uncheck();
+    await expect(review.getByRole("checkbox").first()).toBeDisabled();
+  } finally {
+    await options.close();
+  }
+});
+
+test("Median mode updates card and tooltip prices and the separate Sales badge fills both sell screens", async () => {
+  await pulsarSettings({ showSaleHistoryOverlay: true });
+  const details = serviceDetails("42");
+  details.sales.plain.lastSale.price = "12000000";
+  details.sales.plain.lastSale.numberOne = true;
+  const fixture = await mockServiceCard(worker, parseServicesCard({
+    ...details,
+    sales: {
+      ...details.sales,
+      shiny: { ...details.sales.plain, last30Days: { count: 3, median: "17500000" } },
+    },
+  }, "42"));
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    const overlays = options.locator("#card-overlays");
+    const modes = overlays.getByRole("group", { name: "Card overlay price" });
+    const lastSaleMode = modes.getByRole("radio", { name: "Last Sale" });
+    const medianMode = modes.getByRole("radio", { name: "Median" });
+    await expect(lastSaleMode).toBeChecked();
+    await expect(medianMode).not.toBeChecked();
+    await lastSaleMode.press("ArrowRight");
+    await expect(medianMode).toBeChecked();
+    await overlays.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(lastSaleMode).toBeChecked();
+    await page.goto("https://kosmora.io/collection");
+    const badge = page.locator("[data-kosmore-card-overlays] .sale");
+    await expect(badge.locator(".badge-price")).toHaveText("$12");
+    await expect(badge.locator(".number-one")).toBeVisible();
+    await page.locator(".kc-article").hover();
+    const heading = page.locator("#kosmore-root .last-sold");
+    await expect(heading).toContainText("Last Sale: $12.00");
+    await medianMode.click();
+    await medianMode.click();
+    await expect(medianMode).toBeChecked();
+    await expect(lastSaleMode).not.toBeChecked();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(badge.locator(".badge-price")).toHaveText("$6.5");
+    await expect(badge.locator(".number-one")).toHaveCount(0);
+    await expect(heading).toHaveText("Median: $6.50");
+    await options.reload();
+    await expect(medianMode).toBeChecked();
+
+    const sales = options.locator("#sales-overlay");
+    const showMedian = sales.getByLabel("Show Median price", { exact: true });
+    const adjustment = sales.getByLabel("Median price adjustment", { exact: true });
+    await expect(showMedian).not.toBeChecked();
+    await expect(adjustment).toBeDisabled();
+    await page.goto(`https://kosmora.io/market/sell?subject=42&instance=${COPY_A}`);
+    const last = page.getByRole("button", { name: /^Last Sale: \$12/ });
+    await expect(last).toBeEnabled();
+    const median = page.getByRole("button", { name: /^Median:/ });
+    await expect(median).toHaveCount(0);
+    await showMedian.check();
+    await adjustment.fill("-0.5");
+    await sales.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(last).toBeEnabled();
+    await median.click();
+    await expect(page.getByTestId("sell-start")).toHaveValue("6");
+    await sales.getByLabel("Show Last Sale price", { exact: true }).uncheck();
+    await sales.getByLabel("Show Lowest Listed price", { exact: true }).uncheck();
+    await sales.getByRole("button", { name: "Save", exact: true }).click();
+    await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+    await median.click();
+    await expect(page.locator(".bsell-row input").first()).toHaveValue("17");
+    await expect(page.locator(".bsell-row input").nth(1)).toHaveValue("12.00");
+  } finally {
+    await options.close();
+    await fixture.evaluate((remove) => remove());
+  }
+});
+
+test("Fusion What Goes temporarily closes pinned tooltips in only the review tab", async () => {
+  await pulsarSettings({ popupHeight: 480, showFriendInterestOverlay: true, cardOverlaysEnabled: true });
+  const other = await context.newPage();
+  const path = "https://kosmora.io/fusion?test=what-goes";
+  const pin = { pinned: true, position: { left: 36, top: 78 } };
+  const friendPin = { pinned: true, position: { left: 520, top: 50 } };
+  await page.route(path, route => route.fulfill({
+    contentType: "text/html",
+    body: `<main>${face()}</main><dialog aria-label="What Goes"><ul data-testid="mf-list"><li>${face()}</li></ul></dialog>`,
+  }));
+  try {
+    await worker.evaluate(async pin => { await chrome.storage.local.set({ "kosmore.popupPin": pin }); }, pin);
+    await other.goto("https://kosmora.io/collection");
+    await page.goto(path);
+    await worker.evaluate(async ({ path, friendPin }) => {
+      const [tab] = await chrome.tabs.query({ url: path });
+      await chrome.storage.session.set({ [`kosmore.friendPopup.${tab.id}`]: friendPin });
+    }, { path, friendPin });
+    await page.reload();
+    const popup = page.locator("#kosmore-root");
+    const friend = page.locator("#kosmore-friend-tooltip");
+    const otherPopup = other.locator("#kosmore-root");
+    await expect(popup).toHaveAttribute("data-pinned", "");
+    await expect(friend).toHaveAttribute("data-pinned", "");
+    await expect(otherPopup).toHaveAttribute("data-pinned", "");
+    const bounds = await popup.boundingBox(), friendBounds = await friend.boundingBox();
+    const otherHost = await otherPopup.elementHandle();
+    await page.locator("main .kc-article").hover({ position: { x: 5, y: 5 } });
+    await expect(popup).toHaveAccessibleName(/Northern Lights/);
+    const open = () => page.locator("dialog[aria-label='What Goes']").evaluate((el: HTMLDialogElement) => el.showModal());
+    const close = () => page.locator("dialog[aria-label='What Goes']").evaluate((el: HTMLDialogElement) => el.close());
+    for (const [overlay, outside] of [[true, false], [false, true], [true, true]]) {
+      await pulsarSettings({ fusionReviewOverlayButton: overlay, fusionReviewOutsideClickOnly: outside });
+      await open();
+      await expect(popup).toHaveCount(0);
+      await expect(friend).toHaveCount(0);
+      await expect(otherPopup).toHaveAttribute("data-pinned", "");
+      expect(await otherPopup.evaluate((el, original) => el === original, otherHost)).toBe(true);
+      if (overlay) {
+        await page.getByRole("button", { name: "Open card tooltip for Northern Lights" }).click();
+        await expect(popup).toBeVisible();
+        await expect(popup).not.toHaveAttribute("data-pinned", "");
+      }
+      await close();
+      await expect(popup).toHaveAttribute("data-pinned", "");
+      await expect(popup).toHaveAccessibleName(/Northern Lights/);
+      await expect(friend).toHaveAttribute("data-pinned", "");
+      expect(await popup.boundingBox()).toEqual(bounds);
+      expect(await friend.boundingBox()).toEqual(friendBounds);
+    }
+    await pulsarSettings({ fusionReviewOverlayButton: false, fusionReviewOutsideClickOnly: false });
+    await open();
+    await expect(page.locator("dialog[open] #kosmore-root")).toHaveAttribute("data-pinned", "");
+    await pulsarSettings({ fusionReviewOverlayButton: true });
+    await expect(popup).toHaveCount(0);
+    await page.evaluate(() => history.pushState({}, "", "/collection"));
+    await expect(popup).toHaveAttribute("data-pinned", "");
+    expect(await popup.boundingBox()).toEqual(bounds);
+    expect(await worker.evaluate(async () => (await chrome.storage.local.get("kosmore.popupPin"))["kosmore.popupPin"])).toEqual(pin);
+    await page.goto(path);
+    await popup.getByRole("button", { name: "Unpin popup", exact: true }).click();
+    await page.locator("main .kc-article").hover({ position: { x: 5, y: 5 } });
+    await expect(popup).toHaveAccessibleName(/Northern Lights/);
+    await open();
+    await expect(popup).toHaveCount(0);
+    await page.mouse.move(1, 1);
+    await close();
+    await expect(friend).toHaveAttribute("data-pinned", "");
+    await expect(popup).toHaveCount(0);
+  } finally {
+    await other.close();
+    await page.unroute(path);
+    await worker.evaluate(() => chrome.storage.local.remove("kosmore.popupPin"));
+  }
+});
+
+test("Collection and Albums price warnings have separate switches and finish thresholds", async () => {
+  const details = serviceDetails("42");
+  details.sales.plain.lastSale.price = "10500000";
+  const service = await mockServiceCard(worker, parseServicesCard(details, "42"));
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+    const group = options.locator("#card-overlays");
+    const master = group.getByLabel("Show Price Warning", { exact: true });
+    const collection = group.getByRole("switch", { name: "Show in Collection" });
+    const albums = group.getByRole("switch", { name: "Show in Albums" });
+    const save = group.getByRole("button", { name: "Save", exact: true });
+    await expect(collection).not.toBeChecked();
+    await expect(albums).not.toBeChecked();
+    await expect(group.getByLabel("Collection threshold")).toBeDisabled();
+    await collection.check();
+    await group.getByLabel("Collection threshold").fill("10");
+    await albums.check();
+    await group.getByLabel("Albums threshold").fill("10.5");
+    await save.click();
+    await expect(group.getByRole("status")).toContainText("Saved.");
+    await page.goto("https://kosmora.io/collection");
+    await expect(page.locator("[data-kosmore-collection-price-warning]").first()).toHaveCSS("outline-color", "rgb(255, 69, 79)");
+    for (const suffix of ["", "/fixture"]) {
+      const url = "https://kosmora.io/albums" + suffix;
+      const card = suffix ? face() : `<div class="album-fan" aria-hidden="true">${face()}</div>`;
+      await page.route(url, route => route.fulfill({ contentType: "text/html", body: `<main>${card}</main>` }));
+      await page.goto(url);
+      const target = page.locator("main .kc-article");
+      await group.getByLabel("Albums threshold").fill("10.499999");
+      await save.click();
+      await expect(target).toHaveAttribute("data-kosmore-albums-price-warning", "");
+      await group.getByLabel("Albums threshold").fill("10.5");
+      await save.click();
+      await expect(target).not.toHaveAttribute("data-kosmore-albums-price-warning");
+      await page.unroute(url);
+    }
+    await master.uncheck();
+    await save.click();
+    await expect(albums).toBeDisabled();
+    await page.goto("https://kosmora.io/collection");
+    await expect(page.locator("[data-kosmore-collection-price-warning]")).toHaveCount(0);
+    await options.reload();
+    await expect(master).not.toBeChecked();
+    await expect(collection).toBeChecked();
+    await expect(group.getByLabel("Collection threshold")).toHaveValue("10");
+  } finally {
+    await service.evaluate(remove => remove());
+    await options.close();
+  }
+});
+
+test("Pack Openings price warning uses its own saved threshold only on summary cards", async () => {
+  const details = serviceDetails("42");
+  details.sales.plain.lastSale.price = "200000001";
+  const cached = await mockServiceCard(worker, parseServicesCard(details, "42"));
+  const options = await context.newPage();
+  const route = "**/packs/open?packPriceWarning=1";
+  const html = fixture("summary").replace("</main>", face() + "</main>");
+  await page.route(route, r => r.fulfill({ contentType: "text/html", body: html }));
+  try {
+    await pulsarSettings({ fusionWarningThreshold: 900 });
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+    const pack = options.locator("#pack-openings");
+    const overlays = options.locator("#card-overlays");
+    const toggle = overlays.getByRole("switch", { name: "Show in Pack Openings" });
+    const threshold = overlays.getByLabel("Pack Openings threshold");
+    const save = overlays.getByRole("button", { name: "Save", exact: true });
+    await expect(toggle).not.toBeChecked();
+    await expect(threshold).toBeDisabled();
+    await expect(threshold).toHaveValue("200");
+    await page.goto("https://kosmora.io/packs/open?packPriceWarning=1");
+    const warned = page.locator("[data-kosmore-pack-price-warning]");
+    await expect(warned).toHaveCount(0);
+    await toggle.check();
+    await save.click();
+    const first = page.locator(".ko-grid > li").first();
+    await expect(first.locator("[data-kosmore-pack-price-warning]")).toHaveCSS("outline-color", "rgb(255, 69, 79)");
+    await expect(page.locator("main > [data-kosmore-pack-price-warning]")).toHaveCount(0);
+    await page.locator(".ko-grid > li").nth(1).locator(".kc").evaluate(node => node.classList.add("kc-fa"));
+    await expect(warned).toHaveCount(1);
+    await threshold.fill("200.000001");
+    await save.click();
+    await expect(warned).toHaveCount(0);
+    await threshold.fill("7");
+    await save.click();
+    await expect(warned).toHaveCount(1);
+    await pulsarSettings({ useMedianOverlayPrice: true });
+    await expect(warned).toHaveCount(0);
+    await options.reload();
+    await expect(threshold).toHaveValue("7");
+    await expect(options.locator("#fusion-warning-threshold")).toHaveValue("900");
+    await threshold.fill("6");
+    await save.click();
+    await expect(warned).toHaveCount(1);
+    const master = pack.getByRole("switch", { name: "Enable pack openings" });
+    await master.uncheck();
+    await expect(warned).toHaveCount(0);
+    await master.check();
+    await expect(warned).toHaveCount(1);
+    await page.evaluate(() => history.pushState({}, "", "/collection"));
+    await expect(warned).toHaveCount(0);
+  } finally {
+    await options.close();
+    await cached.evaluate(remove => remove());
+    await page.unroute(route);
+  }
+});
+
+test("Fusion price warnings cover both modes and results, with review-only tooltip controls", async () => {
+  const details = serviceDetails("42");
+  details.sales.plain.lastSale.price = "200000001";
+  const fixture = await mockServiceCard(worker, parseServicesCard(details, "42"));
+  const path = "https://kosmora.io/fusion*";
+  await page.route(path, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `
+    <style>.kc-article,.pick{width:120px;height:170px;position:relative}.kc-img{width:80px}.pick-hit{position:absolute;inset:0}.mf-sheet{width:500px}</style>
+    <main class="fu-screen">${face()}</main>
+    <button onclick="document.querySelector('dialog').showModal()">See them all and keep some</button>
+    <dialog class="mf-sheet"><ul data-testid="mf-list"><li><div class="pick">${face()}
+    <button class="pick-hit" aria-pressed="false" onclick="this.setAttribute('aria-pressed','true')">Keep card</button></div></li></ul>
+    <button onclick="this.closest('dialog').close()">Done</button></dialog>`,
+    }),
+  );
+  try {
+    const warn = "[data-kosmore-fusion-price-warning]";
+    for (const mode of ["one", "many"]) {
+      await page.goto(`https://kosmora.io/fusion?mode=${mode}`);
+      await expect(page.locator("main .kc-article")).toHaveCSS(
+        "outline-color",
+        "rgb(255, 69, 79)",
+      );
+      await expect(
+        page.locator("main [data-kosmore-tooltip-buttons]"),
+      ).toHaveCount(0);
+    }
+    await page.getByText("See them all and keep some").click();
+    const dialog = page.locator("dialog");
+    await expect(dialog.locator(warn)).toBeVisible();
+    await pulsarSettings({ useMedianOverlayPrice: true });
+    await expect(page.locator(warn)).toHaveCount(0);
+    await pulsarSettings({ fusionWarningThreshold: 6 });
+    await expect(dialog.locator(warn)).toBeVisible();
+    await pulsarSettings({ useMedianOverlayPrice: false, fusionWarningThreshold: 200 });
+    const keep = dialog.getByRole("button", { name: "Keep card" });
+    await keep.hover();
+    await page.waitForTimeout(200);
+    const popup = page.locator("#kosmore-root");
+    await expect(popup).toHaveCount(0);
+    await dialog
+      .getByRole("button", { name: "Open card tooltip for Northern Lights" })
+      .click();
+    await expect(popup).toBeVisible();
+    await keep.click();
+    await expect(popup).toHaveCount(0);
+    await expect(keep).toHaveAttribute("aria-pressed", "false");
+    await keep.click();
+    await expect(keep).toHaveAttribute("aria-pressed", "true");
+    await pulsarSettings({
+      fusionReviewOverlayButton: false,
+      fullScreenCenteredOnOpen: true,
+    });
+    await expect(dialog.locator("[data-kosmore-tooltip-buttons]")).toHaveCount(
+      0,
+    );
+    await page.mouse.move(0, 0);
+    await keep.hover();
+    await expect(popup).toHaveAttribute("data-full-screen", "");
+    await page.mouse.click(12, 12);
+    await expect(popup).toHaveCount(0);
+    await dialog.getByText("Done").click();
+    for (const surface of ["fu-result", "fh-grid"]) {
+      await page.locator("main").evaluate(
+        (main, { surface, html }) => {
+          main.innerHTML = `<div class="${surface}">${html}</div>`;
+        },
+        { surface, html: face() },
+      );
+      await expect(page.locator(`.${surface} ${warn}`)).toBeVisible();
+      await expect(
+        page.locator(`.${surface} [data-kosmore-tooltip-buttons]`),
+      ).toHaveCount(0);
+    }
+    const resultFace = page.locator("main .kc");
+    await resultFace.evaluate((card) => card.classList.add("kc-fa"));
+    await expect(page.locator("main").locator(warn)).toHaveCount(0);
+    await resultFace.evaluate((card) => card.classList.remove("kc-fa"));
+    await expect(page.locator("main").locator(warn)).toBeVisible();
+    await pulsarSettings({ fusionSettingsEnabled: false, useOverlayButtonInsteadOfHover: true });
+    await expect(page.locator(warn)).toHaveCount(0);
+    await expect(page.locator("main [data-kosmore-tooltip-buttons]")).toBeVisible();
+    await pulsarSettings({ fusionSettingsEnabled: true, fusionWarningThreshold: 200.000001 });
+    await expect(page.locator(warn)).toHaveCount(0);
+    await pulsarSettings({ fusionWarningThreshold: 200 });
+    await expect(page.locator("main").locator(warn)).toBeVisible();
+    await pulsarSettings({ cardOverlaysEnabled: false });
+    await expect(page.locator(warn)).toHaveCount(0);
+    await pulsarSettings({ cardOverlaysEnabled: true });
+    await expect(page.locator("main").locator(warn)).toBeVisible();
+    await page.evaluate(() => history.pushState({}, "", "/collection"));
+    await expect(page.locator(warn)).toHaveCount(0);
+  } finally {
+    await fixture.evaluate((remove) => remove());
+    await page.unroute(path);
   }
 });

@@ -21,6 +21,13 @@ import {
   type TrackedListingHistory,
 } from "../kosmora/my-listings";
 
+import {
+  saleStatusKey,
+  updateSaleChanges,
+  type ListedCopies,
+  type SaleChange,
+  type SaleStatusCache,
+} from "./sale-status";
 export const LISTING_PRICE_KEY = "kosmore.myListingPrices";
 export const LISTING_SESSION_PREFIX = "kosmore.listingHistory.";
 export type HistoryMode = "more" | "refresh";
@@ -114,6 +121,47 @@ export class ListingCacheService {
   }
   private key(account: string, subject: string) {
     return `kosmore.listingRecord.${account}.${subject}`;
+  }
+  updateSaleStatus(
+    account: string,
+    changes: SaleChange[],
+    identities: (Pick<PersonalListing, "id" | "subjectId" | "copyId"> & { finish?: PersonalListing["finish"] })[] = [],
+    observed?: ListedCopies & { subjectId: string },
+  ) {
+    return this.write(async () => {
+      const key = saleStatusKey(account);
+      const previous = (await this.local.get(key))[key] as
+        SaleStatusCache | undefined;
+      if (!previous && !changes.length && !observed?.auctionIds.length) return;
+      const unresolved = new Set(changes.filter(row => !row.subjectId || !row.finish).map(row => row.auctionId));
+      const known = [...identities];
+      if (unresolved.size) {
+        for (const [subjectId, copies] of Object.entries(previous?.copies ?? {}))
+          for (const id of copies.auctionIds)
+            if (unresolved.has(id)) known.push({ id, subjectId, finish: copies.finishes?.[id] });
+      }
+      const auctions = updateSaleChanges(previous?.changes ?? {}, changes, known);
+      const subjects = new Set(
+        Object.values(auctions).map((row) => row.subjectId),
+      );
+      const copies = { ...previous?.copies };
+      for (const [id, snapshot] of Object.entries(copies))
+        if (!subjects.has(id) && (!snapshot.auctionIds.length || snapshot.at < Date.now() - 86400000)) delete copies[id];
+      if (
+        observed &&
+        (subjects.has(observed.subjectId) || observed.auctionIds.length || previous?.copies[observed.subjectId]) &&
+        observed.at >= (copies[observed.subjectId]?.at ?? 0)
+      )
+        copies[observed.subjectId] = {
+          at: observed.at,
+          auctionIds: observed.auctionIds,
+          finishes: observed.finishes,
+        };
+      const next = { changes: auctions, copies };
+      if (JSON.stringify(previous) !== JSON.stringify(next))
+        await this.local.set({ [key]: next });
+      return auctions;
+    });
   }
   private decode(raw: unknown, legacy: unknown, subject: string): Tracked {
     const previous = raw as
@@ -286,6 +334,21 @@ export class ListingCacheService {
       }
       await this.local.set(updates);
     });
+  }
+  async observe(account: string, rows: PersonalListing[]) {
+    const groups = new Map<string, PersonalListing[]>();
+    for (const row of rows) {
+      const group = groups.get(row.subjectId) ?? [];
+      group.push(row);
+      groups.set(row.subjectId, group);
+    }
+    await this.importRows(
+      account,
+      groups,
+      Date.now(),
+      false,
+      new AbortController().signal,
+    );
   }
   private async importRows(
     account: string,

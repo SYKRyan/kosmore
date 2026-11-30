@@ -1,0 +1,28 @@
+.ko-summary .op-actions-stack:has(> [data-kosmore-remaining-packs]) {
+  row-gap: 0.25rem;
+}
+
+.ko-summary .op-actions-stack > [data-kosmore-remaining-packs] {
+  margin: 0;
+  text-align: center;
+  line-height: 1.25;
+}
+
+[data-kosmore-remaining-packs] > button {
+  padding: 0 0.25em;
+  margin-inline-start: 0.15em;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-kosmore-remaining-packs] > button::before {
+  content: "↻";
+}
+
+[data-kosmore-remaining-packs] > button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

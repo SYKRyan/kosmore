@@ -2,6 +2,38 @@ import type { CardContext } from "../shared/types";
 export const HOST_ID = "kosmore-root";
 export const FRIEND_TOOLTIP_ID = "kosmore-friend-tooltip";
 export const OVERLAY_ATTR = "data-kosmore-card-overlays";
+export const FUSION_REVIEW_GRID = 'ul[data-testid="mf-list"]';
+// During mass fusion the game clones the preview cards into a flight layer.
+const FUSION_ANIMATION = ".mf-scene,.mf-ghost,.mf.is-running .mf-peek,.fu-fly";
+export function isFusionPage(pathname = location.pathname) {
+  return pathname === "/fusion" || pathname === "/fusion/";
+}
+export function isCardGridPage(pathname = location.pathname) {
+  return isFusionPage(pathname) || isCollectionPage(pathname);
+}
+export function isCollectionPage(pathname = location.pathname) {
+  return pathname === "/collection" || pathname === "/collection/";
+}
+export function inFusionReview(anchor?: Element | null) {
+  return isFusionPage() && !!anchor?.closest(FUSION_REVIEW_GRID);
+}
+export function fusionReviewVisible() {
+  if (!isFusionPage()) return false;
+  const candidates = document.querySelectorAll<HTMLElement>(
+    `${FUSION_REVIEW_GRID}, dialog[open], [role="dialog"], [aria-modal="true"]`,
+  );
+  return [...candidates].some((node) => {
+    if (node.closest('[hidden], [aria-hidden="true"]') || !node.getClientRects().length ||
+        getComputedStyle(node).visibility !== "visible") return false;
+    if (node.matches(FUSION_REVIEW_GRID)) return true;
+    const titles = [
+      node.getAttribute("aria-label"),
+      document.getElementById(node.getAttribute("aria-labelledby") ?? "")?.textContent,
+      node.querySelector("h1,h2,h3,[role=heading]")?.textContent,
+    ];
+    return titles.some(title => /^what goes\b/i.test(title?.trim() ?? ""));
+  });
+}
 export const MARKET_ACTIVITY_LINK =
   "a.mk-act-main, a.md-lot-link, .md-ledger > li > a";
 export const MARKET_ACTIVITY_ROW = ".mk-act, .md-lot, .md-ledger > li";
@@ -10,11 +42,11 @@ export function cardOverlaysAllowed(root: Element): boolean {
     ".md-turn, .md-bids, .md-sale, .mk-act, .md-lot, .md-ledger, .bsell-row",
   );
 }
-export function cardOverlayTargets(
+export function* cardOverlayCandidates(
   doc: Document = document,
   scope: Document | Element = doc,
-): Map<HTMLElement, CardContext> {
-  const targets = new Map<HTMLElement, CardContext>();
+): Generator<HTMLElement> {
+  const seen = new Set<HTMLElement>();
   const selector = '.kc-article,a.kc-link,a[href*="/card/"]';
   const enclosing =
     scope instanceof Element ? scope.closest<HTMLElement>(selector) : null;
@@ -22,17 +54,24 @@ export function cardOverlayTargets(
     ...(enclosing ? [enclosing] : []),
     ...scope.querySelectorAll<HTMLElement>(selector),
   ]) {
+    if (!scope.isConnected) return;
     const container = root.matches(".kc-article")
       ? root
       : (root.querySelector<HTMLElement>(".kc-article") ?? root);
-    if (
-      !cardOverlaysAllowed(container) ||
-      targets.has(container) ||
-      !container.querySelector('.kc-img,[data-testid="card-corner"]')
-    )
-      continue;
-    const context = resolveCard(container, doc);
-    if (context) targets.set(container, context);
+    if (seen.has(container)) continue;
+    seen.add(container);
+    yield container;
+  }
+}
+export function overlayContext(root: HTMLElement, doc = document, albumPreview = false) {
+  return root.isConnected && cardOverlaysAllowed(root) &&
+    root.querySelector('.kc-img,[data-testid="card-corner"]') ? resolveCard(root, doc, albumPreview) : null;
+}
+export function cardOverlayTargets(doc = document, scope: Document | Element = doc) {
+  const targets = new Map<HTMLElement, CardContext>();
+  for (const root of cardOverlayCandidates(doc, scope)) {
+    const context = overlayContext(root, doc);
+    if (context) targets.set(root, context);
   }
   return targets;
 }
@@ -42,8 +81,9 @@ function normalize(s: string | null | undefined): string | undefined {
 export function resolveCard(
   target: Element,
   doc: Document = document,
+  albumPreview = false,
 ): CardContext | null {
-  if (target.closest(`#${HOST_ID},#${FRIEND_TOOLTIP_ID},.kc-back,[hidden]`))
+  if (target.closest(`#${HOST_ID},#${FRIEND_TOOLTIP_ID},.kc-back,[hidden],${FUSION_ANIMATION}`))
     return null;
   const picker = target.closest<HTMLElement>(".pick");
   // The shared Pickable overlays its card with a sibling selection button,
@@ -53,12 +93,9 @@ export function resolveCard(
     picker.querySelector(".kc-article")
       ? picker
       : null;
-  const batchHead =
-    doc.location.pathname === "/market/sell/batch" &&
-    !target.closest(
-      "button, input, select, textarea, [role='button'], [role='combobox']",
-    )
-      ? target.closest<HTMLElement>(".bsell-row .bsell-head")
+  const batchRow =
+    doc.location.pathname === "/market/sell/batch"
+      ? target.closest<HTMLElement>(".bsell-row")
       : null;
   // Activity thumbnails are decorative to screen readers, but their outer
   // auction links are visible interactive cards with an independently readable ID.
@@ -88,11 +125,13 @@ export function resolveCard(
     target.closest<HTMLElement>(".kc-article") ??
     summary?.querySelector<HTMLElement>(".kc-article") ??
     reveal?.querySelector<HTMLElement>(".ko-face-front .kc-article");
-  const root = pickable ?? batchHead ?? activityLink ?? article ?? linked;
+  const root = batchRow ?? pickable ?? activityLink ?? article ?? linked;
   if (!root) return null;
-  if (root.closest('[aria-hidden="true"],[hidden],[inert]')) return null;
+  const hidden = root.closest('[aria-hidden="true"],[hidden],[inert]');
+  if (hidden && !(albumPreview && hidden.matches('.album-fan[aria-hidden="true"]:not([hidden],[inert])') &&
+      !hidden.parentElement?.closest('[aria-hidden="true"],[hidden],[inert]'))) return null;
   if (root.closest(".ko-face-back")) return null;
-  const link = linked ?? root.closest<HTMLAnchorElement>('a[href*="/card/"]');
+  const link = batchRow ? null : linked ?? root.closest<HTMLAnchorElement>('a[href*="/card/"]');
   const linkUrl = link?.getAttribute("href")
     ? new URL(link.getAttribute("href")!, doc.location.href)
     : null;
@@ -122,7 +161,7 @@ export function resolveCard(
   const pageCopy =
     url.pathname === `/card/${id}` ? url.searchParams.get("copy") : null;
   const copyId =
-    activityLink || batchHead || pickable
+    activityLink || batchRow || pickable
       ? null
       : (linkUrl?.searchParams.get("copy") ?? pageCopy);
   const openingIds =
@@ -149,8 +188,9 @@ export function resolveCard(
   const anchor = (summary ?? reveal ?? root) as HTMLElement;
   return {
     subjectId: id,
+    numberOne: !!face.querySelector(".kc-no1"),
     name:
-      (batchHead?.querySelector(".bsell-name")?.textContent?.trim() ||
+      (batchRow?.querySelector(".bsell-name")?.textContent?.trim() ||
         undefined) ??
       (activityLink
         ?.querySelector(
@@ -181,6 +221,7 @@ export function contextKey(c: CardContext): string {
     c.surface,
     c.variant.veil,
     c.variant.fullArt,
+    !!c.numberOne,
     c.openingIds.join(","),
     c.entryIndex,
   ].join(":");
