@@ -133,7 +133,7 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     });
     await worker.evaluate(
       async ({ port, existing }) => {
-        const service = "https://services.example.com";
+        const { defaultBaseUrl: service } = await fetch(chrome.runtime.getURL("services-config.json")).then(r => r.json());
         const state = { oauth: "", offline: false, requests: 0 };
         Object.assign(globalThis, { historyFixture: state });
         chrome.permissions.contains = async () => true;
@@ -204,9 +204,8 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
       await options.evaluate(() => {
         chrome.permissions.request = async () => true;
       });
-      const field = options.getByLabel("KosMore Services API base URL");
-      await field.fill("https://services.example.com");
-      await field.blur();
+      await expect(options.getByLabel("KosMore Services API base URL")).toBeHidden();
+      await expect(options.getByLabel("Tester invite code")).toBeHidden();
       await options
         .getByRole("button", { name: "Connect", exact: true })
         .click();

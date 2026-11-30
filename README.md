@@ -13,7 +13,7 @@ The release ZIP is ready to load in a Chromium-based browser. KosMore requires C
 3. Turn on **Developer mode**. Select **Load unpacked**, choose the folder containing `manifest.json`, and confirm. The Extensions page should now list **KosMore 2.0.62**. Keep that folder in place.
 4. Open Kosmora in the same browser profile and sign in to the player you want to link. Refresh any Kosmora tabs that were already open.
 5. Open the browser’s **Extensions** menu and select **KosMore** to open Settings. Select the red **Connect Account** button at the top.
-6. Leave the masked **KosMore Services API base URL** filled in. If you received a tester invite code, enter it. Select **Connect**, allow access to the Services host if prompted, and approve KosMore in the Kosmora sign-in window.
+6. Select **Connect**, allow access to the Services host if prompted, and approve KosMore in the Kosmora sign-in window. If you received a tester invite code, expand **Tester invite code** and enter it before connecting.
 7. Return to KosMore Settings. A green **Connected to** badge showing your player handle confirms setup.
 
 If the sign-in window does not open, select **Copy Link** in **Connected Account**. Paste the link into a new tab in the same browser profile, approve KosMore, then return to Settings. If needed, copy the **Sign-in link** field manually.
@@ -72,10 +72,10 @@ Card overlays, Sales Overlay, profile reminders, trade reminders, and navigation
 
 ### Connected account
 
-1. The **KosMore Services API base URL** is already filled in and masked. If you use a self-hosted service, enter its URL here. Enter your tester invite code if you received one.
-2. Choose **Connect**, allow access to the Services host when prompted, and approve KosMore in the Kosmora sign-in window.
+1. Choose **Connect** to use the default Services host. If you use a self-hosted service or received a tester invite code, expand the corresponding optional field before connecting.
+2. Allow access to the Services host when prompted and approve KosMore in the Kosmora sign-in window.
 3. If the browser cannot open that window, choose **Copy Link** and paste the link into a new tab in the same browser profile. This also works as the first sign-in option. If the clipboard is unavailable, copy the **Sign-in link** field manually. The link expires after ten minutes.
-4. Return to Settings and check the linked handle. Private open listings load on demand when the signed-in game account matches. The provider covers open single-card listings and omits lots and face-down listings.
+4. Return to Settings and check the linked handle at the top of **Connected Account**. Private open listings load on demand when the signed-in game account matches. The provider covers open single-card listings and omits lots and face-down listings.
 
 The default URL follows extension updates. A custom URL stays in effect until you change it. To restore the default, clear the URL field and leave it. If the service address changes, choose **Connect** to link your account at the new address.
 

@@ -214,6 +214,15 @@ test("uses the unified Services response on a cold cache, then reuses it across 
     await expect(
       options.getByRole("button", { name: "Connect", exact: true }),
     ).toBeEnabled();
+    const baseDisclosure = options.locator("summary").filter({ hasText: "KosMore Services API base URL" });
+    const inviteDisclosure = options.locator("summary").filter({ hasText: "Tester invite code" });
+    const invite = options.getByLabel("Tester invite code");
+    await expect(url).toBeHidden();
+    await expect(invite).toBeHidden();
+    await baseDisclosure.focus();
+    await baseDisclosure.press("Enter");
+    await expect(url).toBeVisible();
+    await expect(invite).toBeHidden();
     await url.fill(service);
     await url.blur();
     await expect.poll(() => options.evaluate(async () =>
@@ -227,10 +236,15 @@ test("uses the unified Services response on a cold cache, then reuses it across 
     await options.evaluate(() => {
       chrome.permissions.request = async () => true;
     });
-    await options.getByLabel("Tester invite code").fill("invalid-code");
+    await baseDisclosure.click();
+    await inviteDisclosure.click();
+    await expect(url).toBeHidden();
+    await invite.fill("invalid-code");
     await options.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(options.getByText(/This invite is unavailable/)).toBeVisible();
-    await options.getByLabel("Tester invite code").fill("fixture-invite");
+    await invite.fill("fixture-invite");
+    await inviteDisclosure.press("Space");
+    await expect(invite).toBeHidden();
     await options.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(options.getByText("Linked to FixturePlayer.")).toBeVisible();
 

@@ -1210,6 +1210,25 @@ button.icon-remove:is(:hover, :focus-visible):not(:disabled) {
   display: grid;
   gap: 0.7rem;
 }
+.connection-status {
+  margin: 0;
+  font-weight: 600;
+}
+.connection-feedback:empty {
+  display: none;
+}
+.connection-option > summary {
+  width: fit-content;
+  padding-block: 0.25rem;
+  cursor: pointer;
+}
+.connection-option > summary::marker,
+.connection-option .optional-label {
+  color: var(--settings-muted);
+}
+.connection-option[open] > input {
+  margin-top: 0.35rem;
+}
 .services-connection label {
   display: grid;
   gap: 0.35rem;

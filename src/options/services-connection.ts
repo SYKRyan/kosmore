@@ -8,23 +8,28 @@ import {
 } from "../shared/services";
 import { messageOf } from "../shared/types";
 
+function optionalField(name: string, input: HTMLInputElement) {
+  const details = el("details", "connection-option");
+  const summary = el("summary", "", name);
+  summary.append(el("span", "optional-label", " (optional)"));
+  input.setAttribute("aria-label", name);
+  details.append(summary, input);
+  return details;
+}
+
 export function servicesConnection(showStatus: (status: ConnectionStatus) => void) {
   const section = el("div", "services-connection");
-  const field = el("label", "field");
-  field.append(el("span", "", "KosMore Services API base URL"));
+  const status = el("p", "connection-status");
+  status.setAttribute("role", "status");
   const input = el("input");
   input.type = "password";
   input.inputMode = "url";
-  input.required = true;
   input.autocomplete = "off";
   input.spellcheck = false;
   input.placeholder = "https://services.example.com";
-  field.append(input);
-  const inviteField = el("label", "field");
   const invite = el("input");
   invite.type = "password";
   invite.autocomplete = "off";
-  inviteField.append(el("span", "", "Tester invite code (optional)"), invite);
   const retry = el("button", "", "Retry access");
   retry.type = "button";
   retry.addEventListener("click", async () => {
@@ -52,8 +57,8 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
   linkInput.addEventListener("focus", () => linkInput.select());
   linkField.append(el("span", "", "Sign-in link"), linkInput);
   linkField.hidden = true;
-  const feedback = el("div");
-  feedback.setAttribute("role", "status");
+  const feedback = el("div", "connection-feedback");
+  feedback.setAttribute("aria-live", "polite");
   const erase = el("button", "", "Erase synced listing history");
   erase.type = "button";
   erase.addEventListener("click", async () => {
@@ -86,11 +91,12 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
   });
   controls.append(connect, copyLink, retry, disconnect, erase);
   section.append(
-    field,
-    inviteField,
+    status,
     controls,
     feedback,
     linkField,
+    optionalField("KosMore Services API base URL", input),
+    optionalField("Tester invite code", invite),
   );
 
   let current: ConnectionStatus = { base: "" };
@@ -109,6 +115,13 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
     showStatus(current);
     const url = parsed();
     const linked = current.handle && url === current.base;
+    const description = !ready
+      ? (error ? "Connection status unavailable." : "Checking connection…")
+      : current.blocked
+        ? "Access blocked. Ask the administrator to restore access, then retry."
+        : current.handle ? `Linked to ${current.handle}.` : "Select Connect to link your Kosmora account.";
+    if (status.textContent !== description) status.textContent = description;
+    status.classList.toggle("success", !!current.handle && !current.blocked);
     connect.textContent = linked ? "Reconnect" : "Connect";
     connect.disabled = !ready || busy || !url;
     copyLink.disabled = connect.disabled;
@@ -120,21 +133,9 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
     disconnect.hidden = !linked;
     disconnect.disabled = busy;
     input.disabled = busy || !ready;
-    feedback.replaceChildren(
-      note(
-        error ??
-          (busy
-            ? "Connecting to Kosmora…"
-            : linked && current.blocked
-              ? "Access blocked. Ask the administrator to restore access, then retry."
-              : linked
-                ? `Linked to ${current.handle}.`
-                : url
-                  ? "Link your Kosmora account to load card data."
-                  : "Leave the field empty to restore the default Services URL."),
-        !!error,
-      ),
-    );
+    const message = error ?? (busy ? "Working…" : ready && !url
+      ? "Leave the URL field empty to restore the default Services URL." : "");
+    feedback.replaceChildren(...(message ? [note(message, !!error)] : []));
   }
 
   async function refresh() {

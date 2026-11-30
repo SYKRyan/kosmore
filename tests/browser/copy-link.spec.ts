@@ -121,7 +121,9 @@ for (const popupFailed of [false, true]) {
           },
           { popupFailed },
         );
+        await options.locator("summary").filter({ hasText: "KosMore Services API base URL" }).click();
         await options.getByLabel("KosMore Services API base URL").fill(service);
+        await options.locator("summary").filter({ hasText: "Tester invite code" }).click();
         await options.getByLabel("Tester invite code").fill("fixture-invite");
         if (popupFailed) {
           await options
