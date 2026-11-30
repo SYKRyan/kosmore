@@ -82,7 +82,6 @@ export class ApiError extends Error {
   }
 }
 export class GameClient implements KosmoraClient {
-  private fusionResultGroups = new Map<string, string[]>();
   private reads = new ReadCache(40, 300_000);
   private familyCatalog = new ReadCache(1, FAMILIES_TTL);
   private pendingViews = new Map<string, Promise<Record<string, CardView>>>();
@@ -477,7 +476,6 @@ export class GameClient implements KosmoraClient {
     );
   }
   clearServiceViews() {
-    this.fusionResultGroups.clear();
     this.cardViews.clear();
     this.privateViews.clear();
     this.pendingViews.clear();
@@ -501,15 +499,11 @@ export class GameClient implements KosmoraClient {
     this.pendingViews.delete(id + ":peek");
     return true;
   }
-  observeCardIds(ids: string[]) {
+  observeCardIds(ids: string[], prefetch = false) {
     for (let i = 0; i < ids.length; i += 500)
-      void request({ op: "servicesObserve", ids: ids.slice(i, i + 500) }).catch(
+      void request({ op: prefetch ? "servicesPrefetch" : "servicesObserve", ids: ids.slice(i, i + 500) }).catch(
         () => {},
       );
-  }
-  observeFusionResults(ids: string[], first: boolean) {
-    if (first) this.fusionResultGroups.clear();
-    for (const id of ids) this.fusionResultGroups.set(id, ids);
   }
   async observeCardDetails(raw: unknown, startedAt = Date.now()) {
     try {
@@ -611,13 +605,9 @@ export class GameClient implements KosmoraClient {
     let pending = this.pendingViews.get(pendingKey);
     if (!pending) {
       const account = this.lastAccount?.key;
-      const batchCandidates = this.fusionResultGroups.get(id);
       const read = request<Record<string, CardView>>({
         op: mode === "peek" ? "servicesPeek" : "servicesRead",
         ids: [id],
-        ...(batchCandidates && mode !== "peek" &&
-          document.querySelector('[data-testid="fusion-haul"],.fu-result,.fu-all-grid') &&
-          { batchCandidates }),
         account: mode === "public" ? undefined : account,
         includeMyListings: mode === "mine",
       })
@@ -1248,7 +1238,7 @@ export class GameClient implements KosmoraClient {
   }
 
   async openPackBatch(ids: string[], account: string, previousHeld: string[]): Promise<string> {
-    if (ids.length !== 10 || new Set(ids.map(uuid)).size !== 10 ||
+    if (!ids.length || ids.length > 10 || new Set(ids.map(id => uuid(id).toLowerCase())).size !== ids.length ||
         this.lastAccount?.key !== account)
       throw new Error("The selected packs or account changed.");
     const data = object(await this.send("/talents3/powers/batch-open", "POST",

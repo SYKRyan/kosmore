@@ -323,7 +323,7 @@ export class PackOpeningHotkeys {
     if (location.pathname === "/packs") {
       if (action === "openTen" && event.isTrusted && !modal()) {
         const native = control(document, 'button[data-testid="t3-spree"]');
-        if (native && /\b10\b/.test(native.textContent ?? "")) this.activate(event, native);
+        if (native && /\b(?:[1-9]|10)\b/.test(native.textContent ?? "")) this.activate(event, native);
       }
       return;
     }

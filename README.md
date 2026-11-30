@@ -168,9 +168,9 @@ The **Pack Openings** switch starts on. Turn it off to pause pack price warnings
 
 Find the shortcuts under **Hotkeys → Pack Opening** and the automation and display options under **Pack Openings**. Pack hotkeys start off and bindings start empty. You can also record arrows, Home, and End. Use **Save** at the bottom of Hotkeys to apply changes across all three tabs.
 
-**Show remaining pack count** starts on and shows the number of ready packs below the summary buttons.
+**Show remaining pack count** starts on and shows the number of ready packs below the summary buttons. Click the refresh icon beside the count to check again.
 
-**Open 10 at once** appears on a pack summary when you own the batch-opening talent and have at least ten other ready packs. Each click opens one batch and shows its recap. Under **Hotkeys → Pack Opening**, you can assign **Open 10 at once** to use the same shortcut on the Packs page and on summaries. The shortcut starts unassigned.
+If you own the batch-opening talent, the pack summary lets you open up to ten more ready packs. The button shows how many will open and excludes packs held for individual opening. Each click opens one batch and shows its recap. Under **Hotkeys → Pack Opening**, you can assign **Open 10 at once** to use the same shortcut on the Packs page and on summaries, including for smaller batches. The shortcut starts unassigned.
 
 - **Next Card** tears the ready pack and steps through the reveal. A pinned tooltip follows each card as you advance. On the summary, use **Next Card**, **Previous Card**, **Focus First Card**, or **Focus Last Card** to inspect the grid with the tooltip. The selected card keeps focus while summary badges finish loading.
 - **See Card** opens the focused card’s detail page. Press **Enter** on a focused summary card to use Kosmora’s close-up viewer.

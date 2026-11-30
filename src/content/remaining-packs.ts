@@ -9,6 +9,8 @@ interface Recap {
   href: string;
   excluded: Set<string>;
   count?: number;
+  checkingCount?: boolean;
+  countFailed?: boolean;
   account?: string;
   checkedTalent?: boolean;
   message?: string;
@@ -18,7 +20,10 @@ export class RemainingPacks {
   private recap?: Recap;
   private pending = false;
   private label = el("p", "ko-mega-progress");
+  private countText = el("span");
+  private refreshButton = el("button");
   private button = el("button", "btn-gold btn-lg");
+  private buttonText = el("span");
   private status = el("p", "ko-mega-progress");
 
   constructor(
@@ -27,7 +32,19 @@ export class RemainingPacks {
     private showCount: () => boolean,
   ) {
     this.label.setAttribute("data-kosmore-remaining-packs", "");
-    this.button.append(packStar(), el("span", "", "Open 10 at once"));
+    this.countText.ariaLive = "polite";
+    this.refreshButton.type = "button";
+    this.refreshButton.title = "Refresh available pack count";
+    this.refreshButton.ariaLabel = this.refreshButton.title;
+    this.refreshButton.addEventListener("click", event => {
+      const recap = this.recap;
+      if (!event.isTrusted || !recap || recap.href !== location.href ||
+          this.pending || recap.checkingCount || !this.nextButton()) return;
+      void this.checkCount(recap, true);
+      this.refresh();
+    });
+    this.label.append(this.countText, this.refreshButton);
+    this.button.append(packStar(), this.buttonText);
     this.button.type = "button";
     this.button.setAttribute("data-kosmore-open-ten", "");
     this.status.setAttribute("data-kosmore-batch-status", "");
@@ -74,21 +91,21 @@ export class RemainingPacks {
     if (this.recap?.href !== location.href) {
       const excluded = new Set([shown, params.get("held") ?? ""].join(",").toLowerCase().split(","));
       const recap: Recap = this.recap = { href: location.href, excluded };
-      void this.client.readyPackIds().then(ids => {
-        if (this.recap !== recap || recap.count !== undefined) return;
-        recap.count = ids.filter(id => !recap.excluded.has(id)).length;
-        this.refresh();
-      }).catch(() => {});
+      void this.checkCount(recap);
     }
     const recap = this.recap;
-    if (recap.count !== undefined && this.showCount()) {
-      const text = `${recap.count.toLocaleString()} ${recap.count === 1 ? "pack" : "packs"} ready`;
-      if (this.label.textContent !== text) this.label.textContent = text;
+    if ((recap.count !== undefined || recap.countFailed) && this.showCount()) {
+      const text = recap.countFailed || recap.count === undefined
+        ? "Pack count unavailable"
+        : `${recap.count.toLocaleString()} ${recap.count === 1 ? "pack" : "packs"} ready`;
+      if (this.countText.textContent !== text) this.countText.textContent = text;
+      this.refreshButton.disabled = this.pending || !!recap.checkingCount;
       const stack = next.parentElement!;
       if (stack.lastElementChild !== this.label) stack.append(this.label);
     } else this.label.remove();
 
-    if ((recap.count ?? 0) >= 10 && !recap.checkedTalent && !this.pending) {
+    const batchSize = Math.min(recap.count ?? 0, 10);
+    if (batchSize > 0 && !recap.checkedTalent && !this.pending) {
       recap.checkedTalent = true;
       void this.client.batchOpenAccount().then(account => {
         if (this.recap !== recap) return;
@@ -96,8 +113,10 @@ export class RemainingPacks {
         this.refresh();
       }).catch(() => {});
     }
-    if ((recap.count ?? 0) >= 10 && recap.account) {
-      this.button.disabled = this.pending || next.disabled;
+    if (batchSize > 0 && recap.account) {
+      const text = `Open ${batchSize} at once`;
+      if (this.buttonText.textContent !== text) this.buttonText.textContent = text;
+      this.button.disabled = this.pending || !!recap.checkingCount || next.disabled;
       this.button.ariaBusy = String(this.pending);
       if (next.nextElementSibling !== this.button) next.after(this.button);
     } else this.button.remove();
@@ -108,24 +127,43 @@ export class RemainingPacks {
     } else this.status.remove();
   }
 
+  private async checkCount(recap: Recap, fresh = false) {
+    recap.checkingCount = true;
+    try {
+      const ids = await this.client.readyPackIds(undefined, fresh);
+      if (fresh || recap.count === undefined)
+        recap.count = ids.filter(id => !recap.excluded.has(id)).length;
+      recap.countFailed = false;
+    } catch {
+      if (fresh || recap.count === undefined) {
+        recap.count = undefined;
+        recap.countFailed = true;
+      }
+    } finally {
+      recap.checkingCount = false;
+      if (this.recap === recap) this.refresh();
+    }
+  }
+
   inventory(ids: string[]) {
     const recap = this.recap;
     if (!recap || recap.href !== location.href || this.pending) return;
     recap.count = ids.filter(id => !recap.excluded.has(id)).length;
+    recap.countFailed = false;
     this.refresh();
   }
 
   activate() {
     const recap = this.recap;
-    if (!recap?.account || this.pending || this.button.disabled || !this.button.isConnected ||
+    if (!recap?.account || !recap.count || this.pending || this.button.disabled || !this.button.isConnected ||
         !this.nextButton() || recap.href !== location.href) return;
     this.pending = true;
     recap.message = undefined;
     this.refresh();
-    void this.open(recap, recap.account);
+    void this.open(recap, recap.account, Math.min(recap.count, 10));
   }
 
-  private async open(recap: Recap, expectedAccount: string) {
+  private async open(recap: Recap, expectedAccount: string, requestedCount: number) {
     let submitted = false;
     let navigating = false;
     try {
@@ -141,11 +179,11 @@ export class RemainingPacks {
         recap.account = undefined;
         return;
       }
-      if (eligible.length < 10) return;
+      if (!eligible.length) return;
       submitted = true;
       const held = (new URL(recap.href).searchParams.get("held") ?? "").toLowerCase()
         .split(",").filter(id => ids.includes(id));
-      const href = await this.client.openPackBatch(eligible.slice(0, 10), account, held);
+      const href = await this.client.openPackBatch(eligible.slice(0, requestedCount), account, held);
       if (this.recap === recap && recap.href === location.href) {
         location.assign(href);
         navigating = true;
@@ -168,7 +206,8 @@ export class RemainingPacks {
           ? "Could not confirm the batch opening. Check your pack history before opening more."
           : "Could not verify the next batch. Try again when ready.";
       } catch {
-        recap.message = "Pack inventory is unavailable. Refresh the page to check your packs.";
+        recap.countFailed = true;
+        recap.message = "Pack inventory is unavailable. Check your packs before opening more.";
       }
     } finally {
       if (!navigating) {

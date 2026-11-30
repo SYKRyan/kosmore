@@ -232,7 +232,7 @@ export interface KosmoraClient {
   ownAuctionFor?(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: import("./services").ServicesListing): Promise<string>;
   saleStatus?(id: string, finish?: Finish): boolean | undefined;
   saleHighlight?(id: string, finish: Finish): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
-  observeCardIds?(ids: string[]): void;
+  observeCardIds?(ids: string[], prefetch?: boolean): void;
   readonly displayAccount?: Account;
   hasInteractiveReads?(): boolean;
   hasActiveAuctions?(

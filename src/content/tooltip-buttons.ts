@@ -1,5 +1,6 @@
 import {
-  cardOverlayTargets,
+  cardOverlayCandidates,
+  overlayContext,
   cardOverlaysAllowed,
   contextKey,
   FUSION_REVIEW_GRID,
@@ -12,7 +13,7 @@ import {
 } from "../kosmora/dom";
 import type { CardContext, Settings } from "../shared/types";
 import { settingsForPage } from "../shared/page-settings";
-import { affected, observePage, type PageChanges } from "./page-changes";
+import { affected, CardGridScan, observePage, type PageChanges } from "./page-changes";
 import { el } from "./ui";
 import logo from "./kosmora-logo.svg?raw";
 
@@ -46,15 +47,16 @@ export class TooltipButtons {
   private entries = new Map<HTMLElement, Entry>();
   private mounts = new Map<HTMLElement, Mount>();
   private settings?: Settings;
+  private scanner = new CardGridScan(changes => this.scan(changes));
   constructor(private open: (context: CardContext) => void) {}
   start() {
-    observePage((changes) => this.scan(changes));
-    window.addEventListener("resize", () => this.scan());
-    window.addEventListener("popstate", () => this.scan());
+    observePage((changes) => this.scanner.run(changes));
+    window.addEventListener("resize", () => this.scanner.run());
+    window.addEventListener("popstate", () => this.scanner.run());
   }
   setSettings(settings: Settings) {
     this.settings = settings;
-    this.scan();
+    this.scanner.run();
   }
   contains(target: Element) {
     return !!target.closest("[data-kosmore-tooltip-buttons]");
@@ -103,8 +105,8 @@ export class TooltipButtons {
       return location.pathname === "/market/sell/batch" ? resolveCard(root) : null;
     return cardOverlaysAllowed(root) ? resolveCard(root) : null;
   }
-  private targets(scope: Document | Element) {
-    const targets = cardOverlayTargets(document, scope);
+  private *targets(scope: Document | Element): Generator<HTMLElement> {
+    yield* cardOverlayCandidates(document, scope);
     if (location.pathname === "/market") {
       const enclosing =
         scope instanceof Element
@@ -114,8 +116,7 @@ export class TooltipButtons {
         ...(enclosing ? [enclosing] : []),
         ...scope.querySelectorAll<HTMLElement>(MARKET_ACTIVITY_ROW),
       ]) {
-        const context = this.contextOf(row);
-        if (context) targets.set(row, context);
+        yield row;
       }
     }
     if (location.pathname === "/market/sell/batch") {
@@ -128,19 +129,18 @@ export class TooltipButtons {
         ...scope.querySelectorAll<HTMLElement>(".bsell-row"),
       ]) {
         const thumb = row.querySelector<HTMLElement>(".bsell-thumb");
-        const context = thumb && this.contextOf(thumb);
-        if (thumb && context) targets.set(thumb, context);
+        if (thumb) yield thumb;
       }
     }
-    return targets;
   }
-  private scan(changes?: PageChanges) {
+  private *scan(changes?: PageChanges) {
     if (!this.enabled()) {
       for (const entry of this.entries.values()) this.remove(entry);
       this.entries.clear();
       return;
     }
     for (const [root, entry] of this.entries) {
+      yield;
       if (
         changes &&
         !affected(entry.resize ? entry.mount : root, changes)
@@ -163,6 +163,7 @@ export class TooltipButtons {
     }
     const scopes = !changes || changes.full ? [document] : changes.roots;
     for (const scope of scopes) {
+      yield;
       // With only the Fusion preference enabled, scan cards in the review grid.
       const targetScope =
         this.settings!.useOverlayButtonInsteadOfHover ||
@@ -170,8 +171,12 @@ export class TooltipButtons {
           ? scope
           : scope.querySelector(FUSION_REVIEW_GRID);
       if (!targetScope) continue;
-      for (const [root, context] of this.targets(targetScope)) {
-        if (this.entries.has(root)) continue;
+      for (const root of this.targets(targetScope)) {
+        yield;
+        if (!root.isConnected || this.entries.has(root)) continue;
+        const context = root.matches(`.bsell-thumb,${MARKET_ACTIVITY_ROW}`)
+          ? this.contextOf(root) : overlayContext(root);
+        if (!context) continue;
         const host = el("span"),
           button = el("button"),
           img = el("img"),
@@ -246,7 +251,9 @@ export class TooltipButtons {
     }
     const dialog = topDialog();
     for (const entry of this.entries.values()) {
-      entry.button.hidden = !!dialog && !dialog.contains(entry.root);
+      yield;
+      const hidden = !!dialog && !dialog.contains(entry.root);
+      if (entry.button.hidden !== hidden) entry.button.hidden = hidden;
     }
   }
   private mountFor(root: HTMLElement): HTMLElement | null {

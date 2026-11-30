@@ -197,7 +197,6 @@ export function installPageRelay(win: Window = window) {
             relay({
               type: RELAY_FUSION_RESULTS,
               ids: results.slice(i, i + 500),
-              first: i === 0,
             });
         }).catch(() => {});
       }
@@ -285,13 +284,14 @@ export function installPageRelay(win: Window = window) {
                 url.searchParams.get("sendable") === "1");
             if (!ids.length && !needsNativeData) return;
             const deliver = () => {
-              if (preferences?.servicesCards)
+              if (!preferences?.servicesCards) return;
+              for (let start = 0; start < Math.max(1, ids.length); start += 500)
                 relay({
                   type: RELAY_CARDS,
                   path: url.pathname + url.search,
-                  ids,
+                  ids: ids.slice(start, start + 500),
                   startedAt: submittedAt,
-                  ...(needsNativeData && { data }),
+                  ...(needsNativeData && start === 0 && { data }),
                 });
             };
             if (ready) deliver();
@@ -619,7 +619,15 @@ export function observedCardIds(path: string, data: unknown): string[] {
       typeof value === "number" && Number.isSafeInteger(value)
         ? String(value)
         : value;
-    if (validCardId(id) && ids.size < 500) ids.add(id);
+    if (validCardId(id)) ids.add(id);
+  }
+  const items = (data as { items?: unknown } | null)?.items;
+  if ((path === "/api/fusion/cards" || path === "/api/collection") && Array.isArray(items)) {
+    for (const item of items) {
+      add(item?.subjectId);
+      add(item?.card?.subjectId ?? item?.card?.id);
+    }
+    return [...ids];
   }
   add(CARD_PRICES_PATH.exec(path)?.[1]);
   add(CARD_DETAILS_PATH.exec(path)?.[1]);

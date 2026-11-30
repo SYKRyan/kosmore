@@ -73,6 +73,7 @@ it("shares public batches and loads one independent listing snapshot only on pri
   const calls: { ids: string[]; includeMyListings: boolean }[] = [];
   let listingCalls = 0;
   let outage = false;
+  let pausedBatch: Promise<void> | undefined;
   let freshness = 300;
   vi.stubGlobal(
     "fetch",
@@ -91,6 +92,7 @@ it("shares public batches and loads one independent listing snapshot only on pri
       expect(url).toBe("https://services.example.com/test/v1/cards/details");
       const batch = JSON.parse(String(init?.body)) as (typeof calls)[number];
       calls.push(batch);
+      if (pausedBatch) await pausedBatch;
       if (outage)
         return new Response(null, {
           status: 503,
@@ -224,6 +226,24 @@ it("shares public batches and loads one independent listing snapshot only on pri
   });
   await send(["7003"]);
   expect(calls.at(-1)?.ids).toEqual(["7003"]);
+
+  // An interactive miss arriving mid-haul gets a slot in the very next batch.
+  const before = calls.length;
+  let release!: () => void;
+  pausedBatch = new Promise(resolve => { release = resolve; });
+  const haul = Array.from({ length: 205 }, (_, i) => String(20000 + i));
+  const background = send([...haul, "7003"], "fixtureplayer", 1, "servicesPrefetch");
+  try {
+    await vi.waitFor(() => expect(calls.length).toBe(before + 1));
+    const hovered = send(["30000", haul[160]]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    release();
+    await Promise.all([hovered, background]);
+    const sent = calls.slice(before).map(batch => batch.ids);
+    expect(sent.map(batch => batch.length)).toEqual([100, 100, 6]);
+    expect(sent[1]).toEqual(expect.arrayContaining(["30000", haul[160]]));
+    expect(new Set(sent.flat()).size).toBe(206);
+  } finally { release(); }
 });
 
 it("keeps card-heavy consumers off signed-in game card routes when Services is unavailable", async () => {
@@ -373,6 +393,14 @@ it("extracts only validated subject and card IDs from observed responses", () =>
       ],
     }),
   ).toEqual(["42", "77"]);
+});
+
+it.each(["/api/collection", "/api/fusion/cards"])("retains distinct subjects past row 500 of %s", path => {
+  const ids = Array.from({ length: 1200 }, (_, i) => String(i + 1));
+  const items = [...ids.slice(0, 500), ...ids].map(subjectId => ({
+    id: "81000", card: { subjectId }, copies: [{ id: "82000" }],
+  }));
+  expect(observedCardIds(path, { items })).toEqual(ids);
 });
 
 it("checks OAuth state, binds the bearer to the base URL, and clears private data when it changes", async () => {

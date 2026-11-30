@@ -2698,10 +2698,14 @@ test("open ten chains a click and a shortcut into separate native recaps", async
     await tab.keyboard.up("b");
     await expect(tab).toHaveURL(`${base}?batch=${ids.slice(10, 20).join(",")}&held=${ids[9]}`);
     await expect.poll(() => state.reads).toBeGreaterThanOrEqual(5);
-    await expect(button).toHaveCount(0);
-    expect(bodies).toEqual([ids.slice(0, 10), ids.slice(10, 20)]);
+    const partial = tab.getByRole("button", { name: "Open 9 at once", exact: true });
+    await expect(partial).toBeEnabled();
+    await partial.click();
+    await expect(tab).toHaveURL(`${base}?batch=${ids.slice(20).join(",")}&held=${ids[9]}`);
+    await expect(tab.locator("[data-kosmore-open-ten]")).toHaveCount(0);
+    expect(bodies).toEqual([ids.slice(0, 10), ids.slice(10, 20), ids.slice(20)]);
     expect(keys.every(key => /^t3bo-[\da-f-]+$/i.test(key))).toBe(true);
-    expect(new Set(keys).size).toBe(2);
+    expect(new Set(keys).size).toBe(3);
   } finally {
     release();
     await tab.close();
@@ -2727,7 +2731,7 @@ test("open ten honors talent, replay, fresh inventory, and interrupted responses
     await expect(button).toHaveCount(0);
     await tab.goto(`${base}?id=${OPENING}`);
     await expect(button).toBeVisible();
-    state.ready = ids.slice(0, 9);
+    state.ready = [];
     await button.click();
     await expect(button).toHaveCount(0);
     expect(posts).toBe(0);
@@ -2743,7 +2747,7 @@ test("open ten honors talent, replay, fresh inventory, and interrupted responses
   } finally { await tab.close(); }
 });
 
-test("open ten shortcut activates the native ten-pack button only when available", async () => {
+test("open ten shortcut supports partial batches on the packs page", async () => {
   const { tab } = await batchOpeningTab();
   try {
     await tab.route("**/packs", route => route.fulfill({ contentType: "text/html", body:
@@ -2752,6 +2756,7 @@ test("open ten shortcut activates the native ten-pack button only when available
     await expect(tab.locator("#kosmore-pack-hotkeys-style")).toBeAttached();
     const native = tab.getByTestId("t3-spree");
     await tab.keyboard.press("b");
+    await expect(native).toHaveAttribute("data-clicks", "1");
     await native.evaluate(b => { b.textContent = "Open 10 at once"; });
     await tab.locator("input").focus();
     await tab.keyboard.press("b");
@@ -2759,11 +2764,11 @@ test("open ten shortcut activates the native ten-pack button only when available
     await tab.evaluate(() => document.querySelector("dialog")!.showModal());
     await tab.keyboard.press("b");
     await tab.evaluate(() => document.querySelector("dialog")!.close());
-    await expect(native).not.toHaveAttribute("data-clicks");
+    await expect(native).toHaveAttribute("data-clicks", "1");
     await tab.keyboard.down("b");
     await tab.keyboard.down("b");
     await tab.keyboard.up("b");
-    await expect(native).toHaveAttribute("data-clicks", "1");
+    await expect(native).toHaveAttribute("data-clicks", "2");
   } finally { await tab.close(); }
 });
 
@@ -2793,7 +2798,7 @@ test("open ten rechecks the account and routes held-only results to the first he
   } finally { await tab.close(); }
 });
 
-test("open ten keeps the star centered and the count below a compact action row", async () => {
+test("open ten centers the text beside the star and keeps the count below the action row", async () => {
   const { tab, base, button } = await batchOpeningTab(true);
   try {
     await tab.goto(`${base}?id=${OPENING}`);
@@ -2812,11 +2817,49 @@ test("open ten keeps the star centered and the count below a compact action row"
       expect(bulk.x + bulk.width).toBeLessThanOrEqual(width);
       expect(bulk.height).toBeGreaterThanOrEqual(44);
       expect(star.x + star.width).toBeLessThan(label.x);
+      expect(Math.abs(bulk.x + bulk.width / 2 - label.x - label.width / 2)).toBeLessThan(1);
       expect(Math.abs(star.y + star.height / 2 - label.y - label.height / 2)).toBeLessThan(1);
       const countGap = ready.y - (otherActions.y + otherActions.height);
       expect(countGap).toBeGreaterThanOrEqual(0);
       expect(countGap).toBeLessThanOrEqual(4);
     }
+  } finally { await tab.close(); }
+});
+
+test("open ten refreshes the summary count and opens at most the displayed quantity", async () => {
+  const { tab, state, ids, base } = await batchOpeningTab(true);
+  const count = tab.locator("[data-kosmore-remaining-packs]");
+  const refresh = count.getByRole("button", { name: "Refresh available pack count" });
+  const batch = tab.locator("[data-kosmore-open-ten]");
+  const batches: string[][] = [];
+  try {
+    await tab.route("**/api/talents3/powers/batch-open", route => {
+      const { openingIds } = route.request().postDataJSON();
+      batches.push(openingIds);
+      state.ready = state.ready.filter(id => id !== OPENING && !openingIds.includes(id));
+      return route.fulfill({ json: { packs: openingIds.map((id: string) =>
+        ({ openingId: id, ok: true, opening: { id, cards: [{}] } })) } });
+    });
+    state.ready = [OPENING, ids[0]];
+    await tab.goto(`${base}?id=${OPENING}&held=${ids[0]}`);
+    await expect(count).toHaveText("0 packs ready");
+    await expect(batch).toHaveCount(0);
+    state.ready.push(ids[1]);
+    await refresh.click();
+    await expect(count).toHaveText("1 pack ready");
+    await expect(batch).toHaveText("Open 1 at once");
+    expect(state.reads).toBe(2);
+    expect(batches).toEqual([]);
+    state.ready.push(...ids.slice(2, 6));
+    await batch.click();
+    await expect(tab).toHaveURL(`${base}?batch=${ids[1]}&held=${ids[0]}`);
+    expect(batches).toEqual([[ids[1]]]);
+    await expect(batch).toHaveText("Open 4 at once");
+    state.ready = ids.slice(2, 4);
+    await expect(batch).toBeEnabled();
+    await batch.click();
+    await expect(tab).toHaveURL(`${base}?batch=${ids.slice(2, 4).join(",")}`);
+    expect(batches[1]).toEqual(ids.slice(2, 4));
   } finally { await tab.close(); }
 });
 
@@ -3124,6 +3167,15 @@ test("Tooltip takes focus clears the active control on hover, including pinned u
   await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
 });
 
+async function mockScrollableFusionHistory() {
+  const details = serviceDetails("42");
+  const day = details.history.plain[0];
+  details.history.plain = Array.from({ length: 6 }, (_, i) => ({
+    ...day, day: `2026-11-${20 - i}`,
+  }));
+  return mockServiceCard(worker, parseServicesCard(details, "42"));
+}
+
 test("tooltip content scrolls over fusion results when the page locks the wheel", async () => {
   await pulsarSettings({ popupWidth: 320, popupHeight: 480, tooltipUiScale: 80 });
   await page.route("https://kosmora.io/fusion?result=fixture", (route) =>
@@ -3148,12 +3200,7 @@ test("tooltip content scrolls over fusion results when the page locks the wheel"
     );
   });
   const popup = page.locator("#kosmore-root");
-  const details = serviceDetails("42");
-  const day = details.history.plain[0];
-  details.history.plain = Array.from({ length: 6 }, (_, i) => ({
-    ...day, day: `2026-11-${20 - i}`,
-  }));
-  const service = await mockServiceCard(worker, parseServicesCard(details, "42"));
+  const service = await mockScrollableFusionHistory();
   try {
     await page.getByTestId("fusion-summary").locator(".kc-article").hover();
     await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
@@ -3182,6 +3229,7 @@ test("mobile tooltip scrolls over Fusion results when the page cancels touch scr
     outsideClickClosesTooltipOnly: true,
   });
   const phone = await context.newPage();
+  const service = await mockScrollableFusionHistory();
   try {
     await phone.setViewportSize({ width: 390, height: 600 });
     const touch = await context.newCDPSession(phone);
@@ -3256,6 +3304,7 @@ test("mobile tooltip scrolls over Fusion results when the page cancels touch scr
     await expect(popup).toHaveCount(0);
     await expect(result).toBeVisible();
   } finally {
+    await service.evaluate(remove => remove());
     await phone.close();
   }
 });

@@ -45,7 +45,7 @@ interface Job {
   promise: Promise<void>;
   resolve(): void;
   privateDemand: boolean;
-  batchCandidates?: string[];
+  background: boolean;
 }
 
 export function installServicesBackground() {
@@ -764,6 +764,8 @@ export function installServicesBackground() {
     const retry =
       now +
       retryDelay(response.headers.get("Retry-After"), data.retryAfterSeconds);
+    const existing = await store.getCards(ids.map(id => key(url, id)));
+    const previous = new Map(ids.map((id, index) => [id, existing[index]]));
     for (const raw of data.cards) {
       try {
         const row = object(raw);
@@ -807,7 +809,7 @@ export function installServicesBackground() {
           throw new Error("Invalid Services cache timestamps.");
         if (row.status === "stale") retryCards.set(id, retry);
         const cardKey = key(url, id);
-        const old = await store.get("cards", cardKey);
+        const old = previous.get(id);
         if (
           old &&
           (old.fetchedAt > fetchedAt ||
@@ -845,23 +847,21 @@ export function installServicesBackground() {
     flushing = true;
     try {
       while (jobs.size) {
-        const includeMyListings = [...jobs.values()][0].privateDemand;
-        const selected = [...jobs]
-          .filter(([, job]) => job.privateDemand === includeMyListings)
-          .slice(0, BATCH_SIZE);
+        // Start each batch with current demand, then fill spare slots with grid cards.
+        const queued = [...jobs];
+        const demand = queued.filter(([, job]) => !job.background);
+        const includeMyListings = demand[0]?.[1].privateDemand ?? false;
+        const selected = demand.filter(([, job]) => job.privateDemand === includeMyListings).slice(0, BATCH_SIZE);
+        for (const entry of queued) {
+          if (selected.length === BATCH_SIZE) break;
+          if (entry[1].background) selected.push(entry);
+        }
         const current = session,
           signal = generation.signal,
           url = base;
         try {
-          // Prefer cold cards from the same haul, including cards behind "See all".
-          const group = selected.find(([, job]) => job.batchCandidates)?.[1]
-            .batchCandidates;
-          const related = group && selected.length < BATCH_SIZE
-            ? await staleCards(group, url)
-            : [];
-          signal.throwIfAborted();
           if (deferred) passive.add(deferred);
-          for (const id of related.length ? new Set([...related, ...passive]) : passive) {
+          for (const id of passive) {
             if (selected.length === BATCH_SIZE) break;
             passive.delete(id);
             if (jobs.has(id) || (retryCards.get(id) ?? 0) > Date.now()) continue;
@@ -900,7 +900,7 @@ export function installServicesBackground() {
     }
   }
 
-  function enqueue(id: string, privateDemand: boolean, batchCandidates?: string[]) {
+  function enqueue(id: string, privateDemand: boolean, background = false) {
     if (
       !session ||
       session.blocked ||
@@ -910,21 +910,21 @@ export function installServicesBackground() {
     )
       return;
     passive.delete(id);
-    return addJob(id, privateDemand, batchCandidates);
+    return addJob(id, privateDemand, background);
   }
 
-  function addJob(id: string, privateDemand: boolean, batchCandidates?: string[]) {
+  function addJob(id: string, privateDemand: boolean, background = false) {
     const existing = jobs.get(id);
     if (existing) {
       existing.privateDemand ||= privateDemand;
-      existing.batchCandidates ??= batchCandidates;
+      existing.background &&= background;
       return existing.promise;
     }
     let resolve!: () => void;
     const promise = new Promise<void>((done) => {
       resolve = done;
     });
-    jobs.set(id, { promise, resolve, privateDemand, batchCandidates });
+    jobs.set(id, { promise, resolve, privateDemand, background });
     if (!flushing && timer === undefined)
       timer = setTimeout(() => {
         timer = undefined;
@@ -949,7 +949,7 @@ export function installServicesBackground() {
     observed: boolean,
     cacheOnly = false,
     privateDemand = false,
-    batchCandidates?: string[],
+    prefetch = false,
   ) {
     if (session && session.expiresAt <= Date.now())
       await serialize(async () => {
@@ -957,10 +957,14 @@ export function installServicesBackground() {
       });
     if (!base) return {};
     const signal = generation.signal;
-    if (observed) {
-      if (!session || session.blocked) return {};
+    if (observed || prefetch) {
+      if (!session || session.blocked || (prefetch && retryAt > Date.now())) return {};
       const missing = await staleCards([...new Set(ids)], base);
       signal.throwIfAborted();
+      if (prefetch) {
+        await Promise.all(missing.map(id => enqueue(id, false, true)));
+        return {};
+      }
       for (const id of missing) {
         if (jobs.has(id)) continue;
         passive.add(id);
@@ -994,7 +998,6 @@ export function installServicesBackground() {
           const pending = enqueue(
             id,
             wantsMine && listingRetryAt <= Date.now(),
-            batchCandidates,
           );
           if (wantsMine || !view.card) {
             await pending;
@@ -1053,7 +1056,7 @@ export function installServicesBackground() {
       !(linkPage && message.op === "servicesFinishLink") &&
       !(
         game &&
-        ["servicesRead", "servicesObserve", "servicesPeek"].includes(message.op)
+        ["servicesRead", "servicesObserve", "servicesPrefetch", "servicesPeek"].includes(message.op)
       )
     )
       return false;
@@ -1168,12 +1171,7 @@ export function installServicesBackground() {
               message.op === "servicesPeek",
               message.op === "servicesRead" &&
                 message.includeMyListings === true,
-              message.op === "servicesRead" &&
-                Array.isArray(message.batchCandidates) &&
-                message.batchCandidates.length <= 500 &&
-                message.batchCandidates.every(validCardId)
-                ? message.batchCandidates
-                : undefined,
+              message.op === "servicesPrefetch",
             );
         }
       })

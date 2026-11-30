@@ -8,6 +8,9 @@ const FUSION_ANIMATION = ".mf-scene,.mf-ghost,.mf.is-running .mf-peek,.fu-fly";
 export function isFusionPage(pathname = location.pathname) {
   return pathname === "/fusion" || pathname === "/fusion/";
 }
+export function isCardGridPage(pathname = location.pathname) {
+  return isFusionPage(pathname) || pathname === "/collection" || pathname === "/collection/";
+}
 export function inFusionReview(anchor?: Element | null) {
   return isFusionPage() && !!anchor?.closest(FUSION_REVIEW_GRID);
 }
@@ -36,11 +39,11 @@ export function cardOverlaysAllowed(root: Element): boolean {
     ".md-turn, .md-bids, .md-sale, .mk-act, .md-lot, .md-ledger, .bsell-row",
   );
 }
-export function cardOverlayTargets(
+export function* cardOverlayCandidates(
   doc: Document = document,
   scope: Document | Element = doc,
-): Map<HTMLElement, CardContext> {
-  const targets = new Map<HTMLElement, CardContext>();
+): Generator<HTMLElement> {
+  const seen = new Set<HTMLElement>();
   const selector = '.kc-article,a.kc-link,a[href*="/card/"]';
   const enclosing =
     scope instanceof Element ? scope.closest<HTMLElement>(selector) : null;
@@ -48,17 +51,24 @@ export function cardOverlayTargets(
     ...(enclosing ? [enclosing] : []),
     ...scope.querySelectorAll<HTMLElement>(selector),
   ]) {
+    if (!scope.isConnected) return;
     const container = root.matches(".kc-article")
       ? root
       : (root.querySelector<HTMLElement>(".kc-article") ?? root);
-    if (
-      !cardOverlaysAllowed(container) ||
-      targets.has(container) ||
-      !container.querySelector('.kc-img,[data-testid="card-corner"]')
-    )
-      continue;
-    const context = resolveCard(container, doc);
-    if (context) targets.set(container, context);
+    if (seen.has(container)) continue;
+    seen.add(container);
+    yield container;
+  }
+}
+export function overlayContext(root: HTMLElement, doc = document) {
+  return root.isConnected && cardOverlaysAllowed(root) &&
+    root.querySelector('.kc-img,[data-testid="card-corner"]') ? resolveCard(root, doc) : null;
+}
+export function cardOverlayTargets(doc = document, scope: Document | Element = doc) {
+  const targets = new Map<HTMLElement, CardContext>();
+  for (const root of cardOverlayCandidates(doc, scope)) {
+    const context = overlayContext(root, doc);
+    if (context) targets.set(root, context);
   }
   return targets;
 }

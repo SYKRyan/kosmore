@@ -173,6 +173,8 @@ test("uses the unified Services response on a cold cache, then reuses it across 
           }
           if (route === "/v1/cards/details") {
             state.batches.push(body);
+            if (body.ids.includes("20000"))
+              await new Promise<void>((resolve) => Object.assign(state, { releaseHaul: resolve }));
             if (body.ids.includes("502"))
               await new Promise<void>((resolve) => Object.assign(state, { releaseRecap: resolve }));
             if (state.blocked) return new Response(null, { status: 403 });
@@ -410,14 +412,16 @@ test("uses the unified Services response on a cold cache, then reuses it across 
     ).toEqual(["/api/collection?native=1"]);
     await test.step("mass fusion ignores flying cards and fills batches from the completed haul", async () => {
       const fusion = await context.newPage();
-      const ids = Array.from({ length: 205 }, (_, i) => String(101 + i));
+      const ids = Array.from({ length: 1000 }, (_, i) => String(20000 + i));
       await fusion.route("**/fusion?mode=many", route => route.fulfill({
         contentType: "text/html",
-        body: `<main><div class="mf is-running"><ul class="mf-peek"><li>${face("401")}</li></ul></div>
+        body: `<style>.fh-grid{display:grid;grid-template-columns:repeat(5,1fr)}.fh-grid article{height:150px}.fh-grid img{width:50px;height:60px}</style>
+          <main><div class="mf is-running"><ul class="mf-peek"><li>${face("401")}</li></ul></div>
           <div class="mf-scene"><div class="mf-flight">${face("402")}</div></div></main>`,
       }));
       await fusion.route("**/api/fusion/mass", route => route.fulfill({
-        json: { cards: [...ids, ids[0], "42"].map(subjectId => ({ subjectId })), consumed: [{ subjectId: "403" }] },
+        json: { cards: [...ids, ids[0], "42"].map(subjectId => ({ subjectId })),
+          consumed: Array.from({ length: 2000 }, (_, i) => ({ subjectId: String(30000 + i) })) },
       }));
       const requests = (): Promise<string[][]> => worker.evaluate(() =>
         (globalThis as any).servicesFixture.batches.slice(1).map((batch: { ids: string[] }) => batch.ids));
@@ -425,22 +429,34 @@ test("uses the unified Services response on a cold cache, then reuses it across 
         await fusion.goto("https://kosmora.io/fusion?mode=many");
         await fusion.locator(".mf-flight .kc-article").hover();
         await fusion.evaluate(() => fetch("/api/fusion/mass", { method: "POST" }).then(r => r.json()));
-        await fusion.waitForTimeout(500);
-        expect(await requests()).toEqual([]);
-        const preview = ids.slice(0, 12).map(id => face(id)).join("");
-        await fusion.locator("main").evaluate((el, html) => {
-          el.innerHTML = `<section data-testid="fusion-haul"><div class="fh-grid">${html}</div></section>`;
-        }, preview);
+        await expect.poll(() => worker.evaluate(() => !!(globalThis as any).servicesFixture.releaseHaul)).toBe(true);
+        await fusion.locator("main").evaluate((el, faces) => {
+          el.innerHTML = '<section data-testid="fusion-haul"><button>See all</button><div class="fh-grid"></div></section>';
+          const grid = el.querySelector(".fh-grid")!;
+          const preview = faces.slice(0, 12).join("");
+          grid.innerHTML = preview;
+          el.querySelector("button")!.onclick = () => {
+            grid.innerHTML = grid.childElementCount === 12 ? faces.join("") : preview;
+          };
+        }, ids.map(id => face(id).replace("<img ", '<img loading="lazy" ')));
         const haul = fusion.getByTestId("fusion-haul");
+        const toggle = haul.getByRole("button", { name: "See all" });
+        await toggle.click();
+        await expect(haul.locator("article")).toHaveCount(1000);
+        await toggle.click();
+        await expect(haul.locator("article")).toHaveCount(12);
+        expect(await requests()).toHaveLength(1);
+        await worker.evaluate(() => (globalThis as any).servicesFixture.releaseHaul());
         await expect(haul.locator(".signal-badge.auction").first()).toBeVisible();
-        expect((await requests()).map(batch => batch.length)).toEqual([100]);
-        for (const i of [100, 200]) {
-          await haul.locator(".fh-grid").evaluate((el, html) => { el.innerHTML = html; }, face(ids[i]));
-          await expect(haul.locator(".signal-badge.auction")).toBeVisible();
-        }
+        await expect.poll(async () => (await requests()).length).toBe(10);
         const sent = await requests();
-        expect(sent.map(batch => batch.length)).toEqual([100, 100, 5]);
+        expect(sent.map(batch => batch.length)).toEqual(Array(10).fill(100));
         expect(sent.flat().sort()).toEqual([...ids].sort());
+        await toggle.click();
+        const last = haul.locator("article").last();
+        await last.scrollIntoViewIfNeeded();
+        await expect(last.locator(".signal-badge.auction")).toBeVisible();
+        expect(await requests()).toHaveLength(10);
       } finally {
         await fusion.close();
       }
@@ -666,7 +682,7 @@ test("uses the unified Services response on a cold cache, then reuses it across 
     const gridBatches: string[][] = await worker.evaluate(() =>
       (globalThis as any).servicesFixture.batches
         .map((batch: { ids: string[] }) => batch.ids)
-        .filter((ids: string[]) => ids.some((id) => Number(id) >= 1001)),
+        .filter((ids: string[]) => ids.some((id) => Number(id) >= 1001 && Number(id) <= 1200)),
     );
     expect(gridBatches.map((ids) => ids.length)).toEqual([100, 100]);
     expect(new Set(gridBatches.flat()).size).toBe(200);

@@ -26,14 +26,15 @@
 }
 
 .ko-summary button[data-kosmore-open-ten] {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 0.9em minmax(0, auto) 0.9em;
   align-items: center;
   justify-content: center;
   gap: 0.35em;
+  text-align: center;
 }
 
 [data-kosmore-open-ten] > .kosmore-star {
-  flex: none;
   inline-size: 0.9em;
   block-size: 0.9em;
   background: currentColor;
@@ -57,4 +58,23 @@
   margin: 0;
   text-align: center;
   line-height: 1.25;
+}
+
+[data-kosmore-remaining-packs] > button {
+  padding: 0 0.25em;
+  margin-inline-start: 0.15em;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-kosmore-remaining-packs] > button::before {
+  content: "↻";
+}
+
+[data-kosmore-remaining-packs] > button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

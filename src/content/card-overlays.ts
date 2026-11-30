@@ -1,8 +1,10 @@
 import {
-  cardOverlayTargets,
+  cardOverlayCandidates,
+  overlayContext,
   cardOverlaysAllowed,
   contextKey,
   isFusionPage,
+  isCardGridPage,
   OVERLAY_ATTR,
   resolveCard,
 } from "../kosmora/dom";
@@ -21,7 +23,7 @@ import { SIGNAL_BADGE_CSS, signalBadges } from "./signal-badges";
 import { auctionIcon } from "./icons";
 import { isolateMarketControl } from "./market-links";
 import { el } from "./ui";
-import { observePage, affected, type PageChanges } from "./page-changes";
+import { observePage, affected, CardGridScan, type PageChanges } from "./page-changes";
 import { packSummaryStatus } from "./pack-summary-status";
 interface OverlayPosition {
   element: HTMLElement;
@@ -137,6 +139,7 @@ export class CardOverlays {
   private auctionNavigation?: AbortController;
   private offscreenTimer?: ReturnType<typeof setTimeout>;
   private scheduled = false;
+  private scanner = new CardGridScan(changes => this.scan(changes));
   private refreshTimer?: ReturnType<typeof setInterval>;
   private generation = 0;
   private notBefore = 0;
@@ -175,7 +178,7 @@ export class CardOverlays {
         this.refreshTimer ||
         location.pathname === "/packs/open"
       )
-        this.scan(changes);
+        this.scanner.run(changes);
     });
     window.addEventListener("resize", () => {
       if (this.enabled() || this.summaryStatus) this.schedule();
@@ -359,10 +362,10 @@ export class CardOverlays {
     this.scheduled = true;
     requestAnimationFrame(() => {
       this.scheduled = false;
-      this.scan();
+      this.scanner.run();
     });
   }
-  private scan(changes?: PageChanges) {
+  private *scan(changes?: PageChanges) {
     this.mountSummaryStatus();
     this.syncRefreshTimer();
     if (!this.enabled()) {
@@ -374,15 +377,25 @@ export class CardOverlays {
     }
     const summaryOnly = priceWarningForPage(this.settings) === PACK_WARNING && !this.cardIndicatorsEnabled();
     const targets = new Map<HTMLElement, CardContext>();
+    const discovered = new Set<string>();
     for (const scope of !changes || changes.full ? [document] : changes.roots)
-      for (const [root, context] of cardOverlayTargets(document, scope))
-        if (!summaryOnly || (context.surface === "summary" && this.summaryStatus?.grid.contains(root)))
+      for (const root of cardOverlayCandidates(document, scope)) {
+        yield;
+        const context = overlayContext(root);
+        if (context && (!summaryOnly || (context.surface === "summary" && this.summaryStatus?.grid.contains(root)))) {
           targets.set(root, context);
+          if (this.entries.get(root)?.context.subjectId !== context.subjectId)
+            discovered.add(context.subjectId);
+        }
+      }
+    if (discovered.size)
+      this.client.observeCardIds?.([...discovered], isCardGridPage());
     for (const [root, entry] of this.entries) {
+      yield;
       if (changes && !affected(root, changes)) continue;
       const next =
         root.isConnected && cardOverlaysAllowed(root)
-          ? resolveCard(root)
+          ? targets.get(root) ?? resolveCard(root)
           : null;
       if (
         !next ||
@@ -403,10 +416,9 @@ export class CardOverlays {
         this.render(entry, entry.signals);
       }
     }
-    const discovered = new Set<string>();
     for (const [root, context] of targets) {
-      if (this.entries.has(root)) continue;
-      discovered.add(context.subjectId);
+      yield;
+      if (!root.isConnected || this.entries.has(root)) continue;
       const entry: Entry = {
         root,
         context,
@@ -420,7 +432,6 @@ export class CardOverlays {
       this.intersection.observe(root);
       if (this.isSummaryEntry(entry)) this.queue.add(entry);
     }
-    if (discovered.size) this.client.observeCardIds?.([...discovered]);
     this.pump();
     this.updateSummaryStatus();
   }

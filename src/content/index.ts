@@ -4,6 +4,7 @@ import { GameClient } from "../kosmora/client";
 import {
   contextKey,
   fusionReviewVisible,
+  isCardGridPage,
   HOST_ID,
   inFusionReview,
   isFusionPage,
@@ -115,10 +116,10 @@ window.addEventListener("message", (event) => {
     return;
   void preferencesReady.then(() => {
     if (event.data.type === RELAY_FUSION_RESULTS) {
-      const { ids, first } = event.data;
-      if (isFusionPage() && needsServicesCards() && typeof first === "boolean" &&
+      const { ids } = event.data;
+      if (isFusionPage() && gridNeedsCards() &&
           Array.isArray(ids) && ids.length <= 500 && ids.every(validCardId))
-        client.observeFusionResults(ids, first);
+        client.observeCardIds(ids, true);
       return;
     }
     if (event.data.type === RELAY_CARDS) {
@@ -137,7 +138,8 @@ window.addEventListener("message", (event) => {
       }
       if (url.origin !== location.origin || !CARD_FEED_PATH.test(url.pathname))
         return;
-      client.observeCardIds(event.data.ids.filter(validCardId));
+      const gridFeed = url.pathname === "/api/collection" || url.pathname === "/api/fusion/cards";
+      client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
       const detail = CARD_DETAILS_PATH.exec(url.pathname);
       if (detail) {
         const at = event.data.startedAt;
@@ -170,7 +172,7 @@ window.addEventListener("message", (event) => {
           .catch(() => {});
       if (url.pathname === "/api/me/auctions" && trackListings)
         void client.observeOwnListings(event.data.data, saveHistory).catch(() => {});
-      if (url.pathname === "/api/collection")
+      if (url.pathname === "/api/collection" && event.data.data)
         client.observeCollection(url.href, event.data.data);
       return;
     }
@@ -224,6 +226,9 @@ function tracksListingPrices() {
     (settings.salesOverlaysEnabled &&
       (settings.showSalesMyLastListing || settings.salesDiscountEnabled))
   );
+}
+function gridNeedsCards() {
+  return isCardGridPage() && (pageSettings().enabled || overlays.enabled());
 }
 function needsServicesCards() {
   const page = pageSettings();

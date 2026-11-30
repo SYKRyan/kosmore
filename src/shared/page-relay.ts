@@ -71,7 +71,6 @@ export const RELAY_FUSION_RESULTS = "kosmore.fusionResults";
 export interface FusionResultsMessage {
   type: typeof RELAY_FUSION_RESULTS;
   ids: string[];
-  first: boolean;
 }
 export const AUCTION_DETAILS_PATH = /^\/api\/auctions\/([a-f0-9-]{36})$/i;
 export const CARD_DETAILS_PATH = /^\/api\/collection\/([1-9]\d{0,17})$/;
