@@ -30,7 +30,7 @@ const SKIP_WARNING = ".ko-skip-note, [data-testid='skip-note']";
 const OPENING_PATH = "/packs/open";
 export function nextPackButton(summary: Element) {
   return [...summary.querySelectorAll<HTMLButtonElement>(".op-actions-stack > button.btn-gold.btn-lg")]
-    .find(button => /\bnext pack\b/i.test(button.getAttribute("aria-label") || button.textContent || ""));
+    .find(button => /\bnext\s+(?:pack|\d+\s+packs?)\b/i.test(button.getAttribute("aria-label") || button.textContent || ""));
 }
 const BACK_TO_PACKS = '.op-actions-stack > a.btn-gold.btn-lg[href="/packs"]';
 const AUTO_SKIP_PREFIX = "kosmore.autoSkipOpening.";
