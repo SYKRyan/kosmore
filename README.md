@@ -4,42 +4,46 @@ A browser extension that adds card insights, shortcuts, and private reminders to
 
 ## Install & update
 
-The release ZIP is ready to load in a Chromium-based browser. KosMore requires Chromium 120 or later.
+This guide covers KosMore 2.x and its Connected Account setup. KosMore requires Chromium 120 or later. On the release you want, open **Assets** and download `KosMore-<version>.zip`. If you received a test ZIP directly, use that file. Each packaged release includes a README for its version. [KosMore releases](https://github.com/SYKRyan/kosmore/releases)
+
+**Already installed?** Check your current KosMore version on the browser’s Extensions page before changing any files. For **2.0.0 or earlier**, start with [Move an older installation](#move-an-older-installation). For **2.0.1 or later**, follow [Update in place](#update-in-place).
 
 ### First installation
 
-1. Download `KosMore-2.0.62.zip`. Extract it into a folder you will keep, such as `Documents\KosMore`. Open that folder and find `manifest.json`. This is the folder you will select in step 3.
-2. Open the Extensions page in the browser you use for Kosmora. In Chrome, enter `chrome://extensions` in the address bar. In Edge, enter `edge://extensions`. In Vivaldi, enter `vivaldi://extensions`.
-3. Turn on **Developer mode**. Select **Load unpacked**, choose the folder containing `manifest.json`, and confirm. The Extensions page should now list **KosMore 2.0.62**. Keep that folder in place.
-4. Open Kosmora in the same browser profile and sign in to the player you want to link. Refresh any Kosmora tabs that were already open.
-5. Open the browser’s **Extensions** menu and select **KosMore** to open Settings. Select the red **Connect Account** button at the top.
-6. Select **Connect**, allow access to the Services host if prompted, and approve KosMore in the Kosmora sign-in window. If you received a tester invite code, expand **Tester invite code** and enter it before connecting.
-7. Return to KosMore Settings. A green **Connected to** badge showing your player handle confirms setup.
+1. Extract the ZIP into a folder you can keep, such as `Documents\KosMore`. Find the folder with `manifest.json` directly inside it.
+2. Open the Extensions page in the browser profile you use for Kosmora. Enter `chrome://extensions` in Chrome, `edge://extensions` in Edge, or `vivaldi://extensions` in Vivaldi.
+3. Enable **Developer mode**, select **Load unpacked**, and choose the folder containing `manifest.json`. Check that the version on the KosMore entry matches the ZIP. The browser loads the extension from this folder, so keep it in place.
+4. Sign in to Kosmora in the same browser profile. Refresh any open Kosmora tabs. Open the browser’s **Extensions** menu and select **KosMore** to open Settings.
+5. Select **Connect Account**, then **Connect**. Allow access if prompted and approve KosMore in the Kosmora sign-in window. The default connection uses the preconfigured address. Open an optional field only if you received a tester invite code or use a custom Services host.
+6. Return to Settings. **Linked to** followed by your player handle confirms the connection. If the sign-in window won’t open, choose **Copy Link** and paste the sign-in link into a new tab in the same browser profile.
 
-If the sign-in window does not open, select **Copy Link** in **Connected Account**. Paste the link into a new tab in the same browser profile, approve KosMore, then return to Settings. If needed, copy the **Sign-in link** field manually.
+**Vivaldi for Android:** Extract the ZIP with your Files app and enable **Desktop Site** in Vivaldi. Open **Extensions → Manage Extensions**, enable **Developer Mode**, tap **Load unpacked**, then **Select Folder** on the folder containing `manifest.json`. Continue with account setup in step 4. [Vivaldi’s Android guide](https://help.vivaldi.com/android/android-tools/extensions-on-android/)
 
-On **Vivaldi for Android**, extract the ZIP with your Files app. In Vivaldi, enable **Desktop Site**, then open **Extensions → Manage Extensions**. Continue at step 3 and tap **Select Folder** when prompted. [Vivaldi’s Android guide](https://help.vivaldi.com/android/android-tools/extensions-on-android/)
+### Update in place
 
-### Update an existing installation
+Use these steps for an unpacked installation of **2.0.1 or later**. You can skip intermediate versions.
 
-You can update directly from 2.0.60. These steps also apply to other unpacked releases from 2.0.1 onward.
+1. Open the browser profile with your existing KosMore installation. For a backup, choose **KosMore Settings → Backup & Restore → Export backup**.
+2. Extract the new ZIP to a temporary folder. Copy the **contents** of the folder containing the new `manifest.json` into your existing KosMore folder. Choose **Replace** when prompted. Both manifests should occupy the same path.
+3. On the browser’s Extensions page, select **Reload** (the circular arrow) on the existing KosMore entry. Its version should now match the ZIP. If it still shows the old version, check whether you copied the new files into a subfolder.
+4. Refresh your Kosmora tabs and reopen Settings. Your saved settings, pinned albums, and notes carry over. If **Connect Account** appears, select it and choose **Connect**.
 
-1. Open the browser profile where KosMore is already installed. For an optional backup, open **KosMore Settings → Backup & Restore → Export backup** and save the file.
-2. Download `KosMore-2.0.62.zip` and extract it. Open the extracted folder that contains `manifest.json`.
-3. Copy the **contents** of that folder into the folder your browser already uses for KosMore. Choose **Replace** or **Overwrite** when prompted. The new `manifest.json` should replace the old one at the same location.
-4. On the browser’s Extensions page, find the existing **KosMore** entry and select **Reload** (the circular arrow). Check that the version now reads **2.0.62**.
-5. Refresh your open Kosmora tabs and reopen KosMore Settings. If the green badge shows your handle, you’re done. If you see **Connect Account**, follow steps 5–7 under **First installation**. Your saved settings and notes carry over with an in-place update.
+### Move an older installation
 
-**Using a build from 2.0.0 or earlier with a different extension ID?** In the old installation, export a backup first. Disable that installation and follow **First installation** using a separate folder. In the new installation, open **Backup & Restore**, select the saved file, review the preview, and choose **Import backup**. Verify your notes and pinned albums before removing the old installation.
+KosMore adopted a stable extension ID in **2.0.1**. When moving from **2.0.0 or earlier**, transfer your saved data before replacing the old installation.
+
+1. In the old KosMore Settings, choose **Backup & Restore → Export backup** and save the JSON file.
+2. Disable the old extension on the Extensions page. Extract the new ZIP into a **separate** permanent folder and follow **First installation** above, including the account-linking step.
+3. In the new Settings, open **Backup & Restore**, choose your saved file, review the preview, and select **Import backup**.
+4. Check that your notes, pinned albums, and shortcuts are present for the correct player before removing the disabled installation.
 
 ### Install or update from source
 
-Use Node.js 22.12 or newer and the pnpm version declared in `package.json`.
+Use Node.js 22.12 or later and the pnpm version in `package.json`. For 2.0.0 and earlier, export your backup first and build in a separate checkout so the old installation stays available.
 
-1. Obtain the source, or pull the latest changes in your existing checkout.
-2. Run `pnpm install`, then `pnpm build` from the repository folder.
-3. For a new installation, use **Load unpacked** to select the generated `dist` folder. For an update, reload the existing extension after rebuilding. If it loads from a separate folder, copy the rebuilt files there first.
-4. Refresh your Kosmora tabs and reopen settings. Pulling source alone does not rebuild the extension.
+1. Check out the source for the version you want. From the repository root, run `pnpm install --frozen-lockfile`, then `pnpm build`.
+2. For a first installation or an older-ID migration, select the generated `dist` folder in **Load unpacked**. For an update from 2.0.1 or later, select **Reload** after rebuilding. If the browser loads KosMore from another folder, copy the contents of `dist` there before reloading.
+3. Refresh Kosmora tabs and reopen Settings. The version displayed in Settings comes from `dist/manifest.json` when loading from this checkout.
 
 ## Features at a glance
 
@@ -62,7 +66,7 @@ Connect your Kosmora account in **Settings → Connected Account** to load share
 
 ## Feature groups
 
-The sections below follow the order shown in settings. Each feature group's top-right switch **saves and applies immediately**. Other options use that group's **Save** and **Cancel** buttons. Turning a group off disables its options and Save/Cancel buttons while preserving its saved preferences. Unsaved option edits remain available when you turn it back on in the same settings page.
+Each feature group's top-right switch **saves and applies immediately**. For options with a **Save** and **Cancel** bar, choose **Save** to apply your edits. Turning a group off preserves its saved preferences.
 
 Card overlays, Sales Overlay, profile reminders, trade reminders, and navigation hotkeys can work with card hover tooltips turned off. Features displayed inside the card tooltip need that tooltip enabled.
 
@@ -93,7 +97,7 @@ Features on Kosmora pages use the account signed in on that page. Pinned shortcu
 
 Hover a supported card, or press its overlay button when enabled, to open KosMore's card popup. It includes rarity, finish, family links, market indicators, album shortcuts, stat boxes, and four icon tabs. The last selected tab is remembered for the next tooltip in that browser tab.
 
-- The **Market** tab shows a price chart and summaries for Standard, Shiny, and Full art. Daily sale prices show the sale count, minimum, median, and maximum for each selected finish, grouped by UTC day from newest to oldest. **Last Sale** and **Listed For** appear in the header when data exists. A gold **#1** inside a Last Sale control identifies a sale of the number one copy. Select a chart point or a daily row to highlight its counterpart. Point details show the average when it can be calculated from cached prices. Listed For opens the card’s Market search.
+- The **Market** tab shows a price chart and summaries for Standard, Shiny, and Full art. Daily sale prices show the sale count, minimum, median, and maximum for each selected finish, grouped by UTC day from newest to oldest. The header shows **Last Sale** or **Median**, according to your Card Overlays price choice, and **Listed For** when data exists. A gold **#1** inside a Last Sale control identifies a sale of the number one copy. Select a chart point or a daily row to highlight its counterpart. Point details show the average when it can be calculated from cached prices. Listed For opens the card’s Market search.
 - **My listing history:** My listing history combines saved starting prices with open single-card listings. Lots and face-down listings are omitted by Services. Refresh shows the available cached data.
 - **Trade (friends):** current friends whose saved family preferences match the card. Expand a friend to see all saved families, highlighted matches, private notes, and **Social**/**Profile** links. One friend expands at a time; a single match opens automatically. This uses the same content and behavior as the companion friend tooltip.
 - **Notes:** private notes for the card, shared across its copies and finishes within your account. Save or cancel edits here; these notes are stored in the extension.
@@ -162,11 +166,15 @@ Compact Market Activity and journal thumbnails omit price/signal overlays. They 
 
 **Show Price Warning** outlines a card in red when the selected Last Sale or Median price for its finish exceeds that location’s threshold. Collection, Albums, Pack Openings, and Fusion each have their own switch and threshold, initially 200 Kosmo. On a new install, only Fusion warnings are enabled. Pack warnings apply to summary cards.
 
+On Collection, KosMore loads details for visible badges and warnings after the cards appear. Scrolling can warm one more screen of cards that Kosmora has already loaded. With only hover tooltips enabled, details load when you hover or focus a card.
+
 ### Pack Openings
 
 The **Pack Openings** switch starts on. Turn it off to pause pack price warnings, the remaining-pack count, pack shortcuts, automatic card focus, auto-skip, and found-pack dismissal in open game tabs. Turn it back on to use your saved settings and bindings again.
 
 Find the shortcuts under **Hotkeys → Pack Opening** and the automation and display options under **Pack Openings**. Pack hotkeys start off and bindings start empty. You can also record arrows, Home, and End. Use **Save** at the bottom of Hotkeys to apply changes across all three tabs.
+
+Kosmora handles Pack Spree natively. Older backups that include the former KosMore Pack Spree button or shortcut still import normally.
 
 **Show remaining pack count** starts on and shows the number of ready packs below the summary buttons. Click the refresh icon beside the count to check again.
 
@@ -183,6 +191,7 @@ Find the shortcuts under **Hotkeys → Pack Opening** and the automation and dis
 Show price helpers beneath the starting-price field on both the single sell screen and **Sell Several Cards**.
 
 - **Show Last Sale price:** display the latest completed-sale price for this finish in Kosmora's 30-day history.
+- **Show Median price:** display the median completed-sale price for this finish over the last 30 days. This option starts off.
 - **Show Lowest Listed price:** display the lowest observed auction price for this finish, using the highest bid or the starting price when there are no bids.
 - **Show My Last Listing price:** display your newest confirmed original starting price for the card, across finishes, labeled **My Last Listing:**. This uses your listing history rather than a winning bid or final sale price.
 - **Set price when clicked:** each price has its own subsetting to fill that card's starting-price field when clicked.
@@ -195,9 +204,11 @@ Discount, Quick Prices, and Custom Rarity Minimums are off by default. Price but
 
 My Last Listing uses submission time to select the latest confirmed starting price across finishes. Its local Sell badge also works offline after account verification. Use **Verify account** if the Sell page has yet to identify the signed-in player. Confirmed prices sync on connection, at browser startup, and about every five minutes while a Kosmora tab is open.
 
-### Family Impact Overlay
+### Fusion
 
-Family Impact and its settings are disabled in the current build. The earlier Fusion **Next Batch** helper has also been removed. Check family tiers in Kosmora when choosing copies to fuse, trade, stake, or sell.
+Under **Fusion → Show Them All and Keep Some**, choose how tooltips open and close during the **Many at once** card review. **Use Overlay Button Instead of Hover** and **Outside Click Closes Tooltip Only** both start on for this review. To change the red outline on valuable fusion cards, use **Card Overlays → Show Price Warning → Show in Fusion**.
+
+Family Impact is disabled in this build. Check family tiers in Kosmora when choosing copies to fuse, trade, stake, or sell.
 
 ### Social
 
