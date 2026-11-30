@@ -2655,6 +2655,15 @@ test("native Pack Spree works alongside the count after upgrading old pack short
     await expect(spree).not.toHaveAttribute("data-used", "1");
     await spree.click();
     await expect(spree).toHaveAttribute("data-used", "1");
+    // With Pack Spree, the native continuation button opens the next batch.
+    const next = tab.getByRole("button", { name: "Open the next pack", exact: true });
+    await next.evaluate(button => {
+      button.textContent = "Open the next 10 packs";
+      button.removeAttribute("data-used");
+    });
+    await tab.keyboard.press("n");
+    await expect(tab.getByRole("button", { name: "Open the next 10 packs" })).toHaveAttribute("data-used", "1");
+    await expect(count).toHaveText("1 pack ready");
     expect(talentCalls).toEqual([]);
     expect(reads).toBe(2);
   } finally { await tab.close(); }
