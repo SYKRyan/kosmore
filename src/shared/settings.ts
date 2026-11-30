@@ -61,6 +61,11 @@ export const defaults = (): Settings => ({
   autoDismissFoundPack: false,
   showRemainingPackCount: true,
   packShowPriceWarning: false,
+  showPriceWarning: true,
+  collectionShowPriceWarning: false,
+  collectionWarningThreshold: 200,
+  albumsShowPriceWarning: false,
+  albumsWarningThreshold: 200,
   packWarningThreshold: 200,
   cardOverlaysEnabled: true,
   disableCardOverlaysInPulsar: false,
@@ -200,6 +205,9 @@ export function parseSettings(value: unknown): Settings {
     "autoDismissFoundPack",
     "showRemainingPackCount",
     "packShowPriceWarning",
+    "showPriceWarning",
+    "collectionShowPriceWarning",
+    "albumsShowPriceWarning",
     "cardOverlaysEnabled",
     "showAuctionBidCounts",
     "highlightLowestListings",
@@ -228,7 +236,7 @@ export function parseSettings(value: unknown): Settings {
     "salesMyLastListingAdjustment",
   ] as const)
     if (validSaleAdjustment(v[key])) d[key] = v[key];
-  for (const key of ["fusionWarningThreshold", "packWarningThreshold"] as const)
+  for (const key of ["fusionWarningThreshold", "packWarningThreshold", "collectionWarningThreshold", "albumsWarningThreshold"] as const)
     if (validWarningThreshold(v[key])) d[key] = v[key];
   if (validSalePrice(v.salesDiscountAmount, 1))
     d.salesDiscountAmount = v.salesDiscountAmount;

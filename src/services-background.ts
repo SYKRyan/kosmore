@@ -46,6 +46,18 @@ interface Job {
   resolve(): void;
   privateDemand: boolean;
   background: boolean;
+  collection: boolean;
+  interests?: Set<AbortSignal>;
+}
+
+interface QueueOptions {
+  background?: boolean;
+  collection?: boolean;
+  interest?: AbortSignal;
+}
+
+function wanted(job: Job) {
+  return !job.interests || [...job.interests].some(signal => !signal.aborted);
 }
 
 export function installServicesBackground() {
@@ -57,6 +69,7 @@ export function installServicesBackground() {
   let generation = new AbortController();
   let lastPrune = 0;
   const jobs = new Map<string, Job>();
+  const aheadByDocument = new Map<string, AbortController>();
   let flushing = false;
   let linking: AbortController | undefined;
   let pendingLink: PendingLink | undefined;
@@ -218,6 +231,8 @@ export function installServicesBackground() {
     generation = new AbortController();
     for (const job of jobs.values()) job.resolve();
     jobs.clear();
+    for (const controller of aheadByDocument.values()) controller.abort();
+    aheadByDocument.clear();
     passive.clear();
     listingLoad = undefined;
     listingRetryAt = 0;
@@ -847,14 +862,21 @@ export function installServicesBackground() {
     flushing = true;
     try {
       while (jobs.size) {
-        // Start each batch with current demand, then fill spare slots with grid cards.
+        for (const [id, job] of jobs) {
+          if (!wanted(job)) {
+            jobs.delete(id);
+            job.resolve();
+          }
+        }
+        if (!jobs.size) break;
         const queued = [...jobs];
         const demand = queued.filter(([, job]) => !job.background);
         const includeMyListings = demand[0]?.[1].privateDemand ?? false;
         const selected = demand.filter(([, job]) => job.privateDemand === includeMyListings).slice(0, BATCH_SIZE);
+        const restricted = selected.length ? selected.some(([, job]) => job.collection) : queued[0][1].collection;
         for (const entry of queued) {
           if (selected.length === BATCH_SIZE) break;
-          if (entry[1].background) selected.push(entry);
+          if (entry[1].background && entry[1].collection === restricted) selected.push(entry);
         }
         const current = session,
           signal = generation.signal,
@@ -862,7 +884,7 @@ export function installServicesBackground() {
         try {
           if (deferred) passive.add(deferred);
           for (const id of passive) {
-            if (selected.length === BATCH_SIZE) break;
+            if (restricted || selected.length === BATCH_SIZE) break;
             passive.delete(id);
             if (jobs.has(id) || (retryCards.get(id) ?? 0) > Date.now()) continue;
             addJob(id, includeMyListings);
@@ -883,8 +905,9 @@ export function installServicesBackground() {
               url,
             );
             signal.throwIfAborted();
-            if (missing.length)
-              await refresh(missing, url, current, signal, includeMyListings);
+            const active = missing.filter(id => wanted(jobs.get(id)!));
+            if (active.length)
+              await refresh(active, url, current, signal, includeMyListings);
           }
         } catch {
           if (!signal.aborted) retryAt = Date.now() + 15_000;
@@ -900,7 +923,7 @@ export function installServicesBackground() {
     }
   }
 
-  function enqueue(id: string, privateDemand: boolean, background = false) {
+  function enqueue(id: string, privateDemand: boolean, options: QueueOptions = {}) {
     if (
       !session ||
       session.blocked ||
@@ -910,21 +933,24 @@ export function installServicesBackground() {
     )
       return;
     passive.delete(id);
-    return addJob(id, privateDemand, background);
+    return addJob(id, privateDemand, options);
   }
 
-  function addJob(id: string, privateDemand: boolean, background = false) {
+  function addJob(id: string, privateDemand: boolean, { background = false, collection = false, interest }: QueueOptions = {}) {
     const existing = jobs.get(id);
     if (existing) {
       existing.privateDemand ||= privateDemand;
       existing.background &&= background;
+      existing.collection ||= collection;
+      if (interest) existing.interests?.add(interest);
+      else existing.interests = undefined;
       return existing.promise;
     }
     let resolve!: () => void;
     const promise = new Promise<void>((done) => {
       resolve = done;
     });
-    jobs.set(id, { promise, resolve, privateDemand, background });
+    jobs.set(id, { promise, resolve, privateDemand, background, collection, interests: interest && new Set([interest]) });
     if (!flushing && timer === undefined)
       timer = setTimeout(() => {
         timer = undefined;
@@ -950,6 +976,7 @@ export function installServicesBackground() {
     cacheOnly = false,
     privateDemand = false,
     prefetch = false,
+    collection = false,
   ) {
     if (session && session.expiresAt <= Date.now())
       await serialize(async () => {
@@ -962,7 +989,7 @@ export function installServicesBackground() {
       const missing = await staleCards([...new Set(ids)], base);
       signal.throwIfAborted();
       if (prefetch) {
-        await Promise.all(missing.map(id => enqueue(id, false, true)));
+        await Promise.all(missing.map(id => enqueue(id, false, { background: true })));
         return {};
       }
       for (const id of missing) {
@@ -998,6 +1025,7 @@ export function installServicesBackground() {
           const pending = enqueue(
             id,
             wantsMine && listingRetryAt <= Date.now(),
+            { collection },
           );
           if (wantsMine || !view.card) {
             await pending;
@@ -1056,7 +1084,7 @@ export function installServicesBackground() {
       !(linkPage && message.op === "servicesFinishLink") &&
       !(
         game &&
-        ["servicesRead", "servicesObserve", "servicesPrefetch", "servicesPeek"].includes(message.op)
+        ["servicesRead", "servicesObserve", "servicesPrefetch", "servicesPeek", "servicesCollectionVisible", "servicesCollectionAhead"].includes(message.op)
       )
     )
       return false;
@@ -1154,6 +1182,36 @@ export function installServicesBackground() {
               }
               return status();
             });
+          case "servicesCollectionAhead": {
+            if (!Array.isArray(message.ids) || message.ids.length > BATCH_SIZE || !message.ids.every(validCardId))
+              throw new Error("Invalid collection card request.");
+            const ids = new Set<string>(message.ids);
+            const document = sender.documentId ?? String(sender.tab?.id);
+            aheadByDocument.get(document)?.abort();
+            aheadByDocument.delete(document);
+            if (!ids.size) return [];
+            const controller = new AbortController();
+            aheadByDocument.set(document, controller);
+            try {
+              await Promise.all([...ids].map(id => enqueue(id, false, {
+                collection: true, background: true, interest: controller.signal,
+              })));
+            } finally {
+              if (aheadByDocument.get(document) === controller)
+                aheadByDocument.delete(document);
+            }
+            return [];
+          }
+          case "servicesCollectionVisible": {
+            if (!Array.isArray(message.ids) || message.ids.length > BATCH_SIZE || !message.ids.every(validCardId))
+              throw new Error("Invalid collection card request.");
+            const ids = [...new Set<string>(message.ids)];
+            const signal = generation.signal;
+            const misses = new Set(await staleCards(ids, base));
+            signal.throwIfAborted();
+            for (const id of misses) enqueue(id, false, { collection: true });
+            return ids.filter(id => !misses.has(id));
+          }
           default:
             if (
               !Array.isArray(message.ids) ||
@@ -1172,6 +1230,7 @@ export function installServicesBackground() {
               message.op === "servicesRead" &&
                 message.includeMyListings === true,
               message.op === "servicesPrefetch",
+              message.collection === true,
             );
         }
       })

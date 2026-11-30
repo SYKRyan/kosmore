@@ -3,7 +3,7 @@ import { el } from "./ui";
 
 export const PACK_SUMMARY_STATUS_ATTR = "data-kosmore-pack-summary-status";
 
-export function packStar() {
+function packStar() {
   const star = el("span", "kosmore-star");
   star.setAttribute("aria-hidden", "true");
   star.style.clipPath = "polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%)";

@@ -238,6 +238,23 @@ it("imports pre-tooltip-hotkey backups without changing existing shortcut groups
   );
 });
 
+it.each(["merge", "replace"] as const)("imports legacy Pack Spree settings in %s mode and omits them from exports", async mode => {
+  const source = backup();
+  for (const enabled of [true, false]) {
+    const settings = { ...source.settings, showPackSpreeButton: enabled,
+      packOpeningHotkeys: { ...source.settings.packOpeningHotkeys,
+        openTen: { code: "KeyB", ctrl: false, alt: false, shift: false, meta: false } } };
+    const old = { ...source, extensionVersion: "2.0.66", settings };
+    const current = { ...values(), [SETTINGS_KEY]: settings };
+    const destination = memory(current);
+    const imported = parseBackup(JSON.stringify(old));
+    await applyImport(prepareImport(imported, mode, current), destination.storage);
+    expect(destination.data()[SETTINGS_KEY]).toEqual(source.settings);
+    expect(createBackup(current, "2.0.67").settings).toEqual(source.settings);
+    expect(parseBackup(serializeBackup(imported))).toEqual({ ...source, extensionVersion: old.extensionVersion });
+  }
+});
+
 it("imports older family settings and round-trips independent family impact choices", async () => {
   for (const mode of ["merge", "replace"] as const) {
     const old = JSON.parse(serializeBackup(backup()));
@@ -260,6 +277,13 @@ it("imports older family settings and round-trips independent family impact choi
     delete old.settings.autoSkipOpening;
     delete old.settings.autoDismissFoundPack;
     delete old.settings.showRemainingPackCount;
+    delete old.settings.showPriceWarning;
+    delete old.settings.collectionShowPriceWarning;
+    delete old.settings.collectionWarningThreshold;
+    delete old.settings.albumsShowPriceWarning;
+    delete old.settings.albumsWarningThreshold;
+    old.settings.packWarningThreshold = 12.75;
+    old.settings.fusionShowPriceWarning = false;
     delete old.settings.pinnedAlbumHotkeys;
     delete old.settings.familyBlacklist;
     delete old.settings.disableHoverTooltipInVortex;
@@ -286,6 +310,13 @@ it("imports older family settings and round-trips independent family impact choi
       autoSkipOpening: false,
       autoDismissFoundPack: false,
       showRemainingPackCount: true,
+      showPriceWarning: true,
+      collectionShowPriceWarning: false,
+      collectionWarningThreshold: 200,
+      albumsShowPriceWarning: false,
+      albumsWarningThreshold: 200,
+      packWarningThreshold: 12.75,
+      fusionShowPriceWarning: false,
       pinnedAlbumHotkeys: {},
       familyBlacklist: [],
       disableHoverTooltipInVortex: false,

@@ -350,6 +350,9 @@ h2 {
   padding: 0;
   border: 0;
 }
+.price-warning-locations {
+  margin-inline: 0;
+}
 .panel[id]
   > :is(
     .settings-group-content,

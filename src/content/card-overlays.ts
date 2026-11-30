@@ -5,6 +5,7 @@ import {
   contextKey,
   isFusionPage,
   isCardGridPage,
+  isCollectionPage,
   OVERLAY_ATTR,
   resolveCard,
 } from "../kosmora/dom";
@@ -25,6 +26,7 @@ import { isolateMarketControl } from "./market-links";
 import { el } from "./ui";
 import { observePage, affected, CardGridScan, type PageChanges } from "./page-changes";
 import { packSummaryStatus } from "./pack-summary-status";
+import { CollectionLookAhead } from "./collection-look-ahead";
 interface OverlayPosition {
   element: HTMLElement;
   value: string;
@@ -35,6 +37,8 @@ interface Entry {
   context: CardContext;
   key: string;
   visible: boolean;
+  cachePriority?: "checking" | "fresh";
+  previewOnly: boolean;
   done: boolean;
   hasRenderedResult?: boolean;
   request?: AbortController;
@@ -46,10 +50,15 @@ interface Entry {
 }
 const FUSION_WARNING = "data-kosmore-fusion-price-warning";
 const PACK_WARNING = "data-kosmore-pack-price-warning";
+const COLLECTION_WARNING = "data-kosmore-collection-price-warning";
+const ALBUMS_WARNING = "data-kosmore-albums-price-warning";
 
 export function priceWarningForPage(settings?: Settings, pathname = location.pathname) {
-  if (isFusionPage(pathname) && settings?.fusionSettingsEnabled && settings.fusionShowPriceWarning) return FUSION_WARNING;
-  if (pathname === "/packs/open" && settings?.packOpeningsEnabled && settings.packShowPriceWarning) return PACK_WARNING;
+  if (!settings?.showPriceWarning || !settings.cardOverlaysEnabled) return;
+  if (isFusionPage(pathname) && settings.fusionSettingsEnabled && settings.fusionShowPriceWarning) return FUSION_WARNING;
+  if (pathname === "/packs/open" && settings.packOpeningsEnabled && settings.packShowPriceWarning) return PACK_WARNING;
+  if (/^\/collection\/?$/.test(pathname) && settings.collectionShowPriceWarning) return COLLECTION_WARNING;
+  if (/^\/albums(?:\/[^/]+)?\/?$/.test(pathname) && settings.albumsShowPriceWarning) return ALBUMS_WARNING;
 }
 const OFFSCREEN_PAUSE_MS = 50;
 const HOST_STYLE = `
@@ -131,11 +140,18 @@ function restorePosition(previous?: OverlayPosition) {
 export class CardOverlays {
   private provider: CardSignalProvider;
   private settings?: Settings;
-  private warningThresholds = { [FUSION_WARNING]: 0n, [PACK_WARNING]: 0n };
+  private warningThresholds = { [FUSION_WARNING]: 0n, [PACK_WARNING]: 0n, [COLLECTION_WARNING]: 0n, [ALBUMS_WARNING]: 0n };
   private entries = new Map<HTMLElement, Entry>();
   private queue = new Set<Entry>();
   private intersection: IntersectionObserver;
+  private lookAhead = new CollectionLookAhead(
+    () => this.collectionNeedsDetails(),
+    () => this.entries.keys(),
+    root => this.entries.get(root)?.context.subjectId,
+    ids => { void this.client.collectionCards?.(ids, true); },
+  );
   private running = 0;
+  private friendCardsNeeded = false;
   private auctionNavigation?: AbortController;
   private offscreenTimer?: ReturnType<typeof setTimeout>;
   private scheduled = false;
@@ -146,25 +162,57 @@ export class CardOverlays {
   private timer?: ReturnType<typeof setTimeout>;
   private summaryStatus?: ReturnType<typeof packSummaryStatus>;
   constructor(private client: KosmoraClient) {
-    this.provider = new CardSignalProvider(client);
+    this.provider = new CardSignalProvider(client, () => {
+      if (this.friendCardsNeeded) return;
+      const alreadyBatching = this.collectionNeedsDetails();
+      this.friendCardsNeeded = true;
+      if (!alreadyBatching && this.collectionNeedsDetails() && !document.hidden)
+        this.prepareVisible([...this.entries.values()].filter(entry => entry.visible && !entry.done));
+    });
     this.intersection = new IntersectionObserver((records) => {
+      const collection = isCollectionPage();
+      const visible: Entry[] = [];
       for (const record of records) {
         const entry = this.entries.get(record.target as HTMLElement);
         if (!entry) continue;
-        entry.visible = record.isIntersecting;
+        entry.visible = record.isIntersecting && (!collection || record.intersectionRect.width * record.intersectionRect.height > 0);
+        if (collection && entry.visible && !entry.done && entry.root.isConnected) {
+          visible.push(entry);
+          if (this.settings?.showOnSaleOverlay) this.renderSaleStatus(entry);
+        }
         this.updatePulse(entry);
         if (this.shouldLoad(entry) && !entry.done) this.queue.add(entry);
         // A dispatched Services read continues in the worker. Let it settle
         // into this entry's cache if the user scrolls past it.
         else this.queue.delete(entry);
       }
+      if (!document.hidden && this.collectionNeedsDetails()) this.prepareVisible(visible);
       this.pump();
       this.updateSummaryStatus();
-    });
+    }, { threshold: [0, 0.0001] });
+  }
+  private prepareVisible(visible: Entry[]) {
+    if (!this.client.collectionCards) return;
+    const ids = [...new Set(visible.map(entry => entry.context.subjectId))];
+    for (const entry of visible) entry.cachePriority = "checking";
+    // The local cache read returns before the network batch. Give fresh badges
+    // a rendering slot even when other visible cards are cold.
+    for (let start = 0; start < ids.length; start += 100) {
+      const batch = new Set(ids.slice(start, start + 100));
+      void this.client.collectionCards([...batch], false).then(freshIds => {
+        const fresh = new Set(freshIds);
+        for (const entry of visible) {
+          if (batch.has(entry.context.subjectId))
+            entry.cachePriority = fresh.has(entry.context.subjectId) ? "fresh" : undefined;
+        }
+        this.pump();
+      });
+    }
   }
   start() {
+    this.lookAhead.start();
     const style = el("style");
-    style.textContent = `[${FUSION_WARNING}], [${PACK_WARNING}] {
+    style.textContent = `[${FUSION_WARNING}], [${PACK_WARNING}], [${COLLECTION_WARNING}], [${ALBUMS_WARNING}] {
       outline: 3px solid #ff454f !important;
       outline-offset: 2px;
       box-shadow: 0 0 8px 3px #ff334bb3, 0 0 18px 4px #f3233f66 !important;
@@ -233,6 +281,8 @@ export class CardOverlays {
     const thresholds = {
       [FUSION_WARNING]: settingMicros(settings.fusionWarningThreshold)!,
       [PACK_WARNING]: settingMicros(settings.packWarningThreshold)!,
+      [COLLECTION_WARNING]: settingMicros(settings.collectionWarningThreshold)!,
+      [ALBUMS_WARNING]: settingMicros(settings.albumsWarningThreshold)!,
     };
     const thresholdChanged = warning && this.warningThresholds[warning] !== thresholds[warning];
     this.warningThresholds = thresholds;
@@ -254,6 +304,8 @@ export class CardOverlays {
       }
   }
   invalidate(clear = true) {
+    this.lookAhead.reset();
+    this.friendCardsNeeded = false;
     this.generation++;
     this.notBefore = 0;
     clearTimeout(this.timer);
@@ -349,6 +401,12 @@ export class CardOverlays {
           this.settings?.showQuestOverlay)
     );
   }
+  private collectionNeedsDetails() {
+    const s = this.settings;
+    return !!s?.cardOverlaysEnabled && isCollectionPage() &&
+      (s.showActiveAuctionsOverlay || s.showSaleHistoryOverlay || s.showQuestOverlay ||
+        s.showOnSaleOverlay || (s.showFriendInterestOverlay && this.friendCardsNeeded) || !!priceWarningForPage(s));
+  }
   enabled() {
     const warning = priceWarningForPage(this.settings);
     return this.cardIndicatorsEnabled() || (warning === PACK_WARNING ? !!this.summaryStatus : !!warning);
@@ -366,6 +424,7 @@ export class CardOverlays {
     });
   }
   private *scan(changes?: PageChanges) {
+    this.lookAhead.checkRoute();
     this.mountSummaryStatus();
     this.syncRefreshTimer();
     if (!this.enabled()) {
@@ -376,15 +435,16 @@ export class CardOverlays {
       return;
     }
     const summaryOnly = priceWarningForPage(this.settings) === PACK_WARNING && !this.cardIndicatorsEnabled();
+    const albumWarnings = priceWarningForPage(this.settings) === ALBUMS_WARNING;
     const targets = new Map<HTMLElement, CardContext>();
     const discovered = new Set<string>();
     for (const scope of !changes || changes.full ? [document] : changes.roots)
       for (const root of cardOverlayCandidates(document, scope)) {
         yield;
-        const context = overlayContext(root);
+        const context = overlayContext(root, document, albumWarnings);
         if (context && (!summaryOnly || (context.surface === "summary" && this.summaryStatus?.grid.contains(root)))) {
           targets.set(root, context);
-          if (this.entries.get(root)?.context.subjectId !== context.subjectId)
+          if (!isCollectionPage() && this.entries.get(root)?.context.subjectId !== context.subjectId)
             discovered.add(context.subjectId);
         }
       }
@@ -395,13 +455,13 @@ export class CardOverlays {
       if (changes && !affected(root, changes)) continue;
       const next =
         root.isConnected && cardOverlaysAllowed(root)
-          ? targets.get(root) ?? resolveCard(root)
+          ? targets.get(root) ?? resolveCard(root, document, albumWarnings)
           : null;
       if (
         !next ||
         (summaryOnly && !this.isSummaryEntry(entry)) ||
         contextKey(next) !== entry.key ||
-        root.closest('[hidden],[inert],[aria-hidden="true"]')
+        entry.previewOnly !== (albumWarnings && !!root.closest('.album-fan[aria-hidden="true"]'))
       ) {
         this.remove(entry);
         this.entries.delete(root);
@@ -424,12 +484,14 @@ export class CardOverlays {
         context,
         key: contextKey(context),
         visible: false,
+        previewOnly: albumWarnings && !!root.closest('.album-fan[aria-hidden="true"]'),
         done: false,
       };
       this.entries.set(root, entry);
-      if (this.settings?.cardOverlaysEnabled && this.settings.showOnSaleOverlay)
+      if (!isCollectionPage() && !entry.previewOnly && this.settings?.cardOverlaysEnabled && this.settings.showOnSaleOverlay)
         this.renderSaleStatus(entry);
       this.intersection.observe(root);
+      if (isCollectionPage()) this.lookAhead.observe(root);
       if (this.isSummaryEntry(entry)) this.queue.add(entry);
     }
     this.pump();
@@ -482,8 +544,11 @@ export class CardOverlays {
   private remove(entry: Entry) {
     entry.root.removeAttribute(FUSION_WARNING);
     entry.root.removeAttribute(PACK_WARNING);
+    entry.root.removeAttribute(COLLECTION_WARNING);
+    entry.root.removeAttribute(ALBUMS_WARNING);
     entry.request?.abort();
     this.intersection.unobserve(entry.root);
+    this.lookAhead.remove(entry.root);
     this.queue.delete(entry);
     entry.host?.remove();
     restorePosition(entry.positioned);
@@ -507,7 +572,7 @@ export class CardOverlays {
     );
   }
   private current(entry: Entry, generation: number) {
-    const context = resolveCard(entry.root);
+    const context = resolveCard(entry.root, document, entry.previewOnly);
     return (
       generation === this.generation &&
       this.enabled() &&
@@ -520,7 +585,6 @@ export class CardOverlays {
   }
   private pump(allowOffscreen = false) {
     if (
-      this.running >= 2 ||
       !this.enabled() ||
       document.hidden ||
       !this.queue.size
@@ -533,9 +597,13 @@ export class CardOverlays {
       }
       return;
     }
-    let entry = [...this.queue].find((candidate) => candidate.visible);
+    const queued = [...this.queue];
+    let entry = queued.find(candidate => candidate.visible && candidate.cachePriority === "fresh");
+    if (this.running >= (entry ? 3 : 2)) return;
+    entry ??= queued.find(candidate => candidate.visible && candidate.cachePriority !== "checking");
     let offscreenGrid: HTMLElement | undefined;
     if (!entry) {
+      if (queued.some(candidate => candidate.visible)) return;
       if (this.running) return;
       if (!allowOffscreen || this.client.hasInteractiveReads?.()) {
         this.offscreenTimer ??= setTimeout(() => {
@@ -548,6 +616,7 @@ export class CardOverlays {
       offscreenGrid = this.summaryStatus?.grid;
     }
     this.queue.delete(entry);
+    entry.cachePriority = undefined;
     if (
       !this.shouldLoad(entry) ||
       entry.request ||
@@ -565,13 +634,13 @@ export class CardOverlays {
           showSaleHistoryOverlay: true,
           showLastSalePriceOverlay: true,
           showOnSaleOverlay:
-            settings.cardOverlaysEnabled && settings.showOnSaleOverlay,
+            !entry.previewOnly && settings.cardOverlaysEnabled && settings.showOnSaleOverlay,
           showActiveAuctionsOverlay:
-            settings.cardOverlaysEnabled && settings.showActiveAuctionsOverlay,
+            !entry.previewOnly && settings.cardOverlaysEnabled && settings.showActiveAuctionsOverlay,
           showFriendInterestOverlay:
-            settings.cardOverlaysEnabled && settings.showFriendInterestOverlay,
+            !entry.previewOnly && settings.cardOverlaysEnabled && settings.showFriendInterestOverlay,
           showQuestOverlay:
-            settings.cardOverlaysEnabled && settings.showQuestOverlay,
+            !entry.previewOnly && settings.cardOverlaysEnabled && settings.showQuestOverlay,
         }
       : settings;
     this.running++;
@@ -718,6 +787,10 @@ export class CardOverlays {
   }
   private render(entry: Entry, signals: CardSignals, force = false) {
     this.renderWarning(entry, signals);
+    if (entry.previewOnly) {
+      entry.signals = signals;
+      return;
+    }
     if (this.settings?.cardOverlaysEnabled && this.settings.showOnSaleOverlay) {
       const finish = finishOf(entry.context.variant);
       const onSale = this.client.saleStatus

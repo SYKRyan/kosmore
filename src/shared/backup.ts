@@ -98,7 +98,8 @@ function backupSettings(value: unknown): Settings {
       "Unsupported settings version. Update KosMore before importing this backup.",
     );
   const standard = defaults();
-  for (const [key, section] of [["fusionWarningThreshold", "Fusion"], ["packWarningThreshold", "Pack"]] as const)
+  for (const [key, section] of [["fusionWarningThreshold", "Fusion"], ["packWarningThreshold", "Pack"],
+    ["collectionWarningThreshold", "Collection"], ["albumsWarningThreshold", "Albums"]] as const)
     if (Object.hasOwn(raw, key) && !validWarningThreshold(raw[key]))
       throw new Error(`${section} warning threshold must be a nonnegative price with up to six decimal places.`);
   if (Object.hasOwn(raw, "familyBlacklist")) {
@@ -112,6 +113,7 @@ function backupSettings(value: unknown): Settings {
     if (
       key === "collectSaleRateData" ||
       key === "friendTooltipUiScale" ||
+      key === "showPackSpreeButton" ||
       /^fusion(?:Enabled|NextBatchEnabled|RespectFamilyImpact|RespectBlacklist|RespectPriceThreshold|ExcludeFullArts|ExcludeShiny|ExcludeNumberOnes|PriceThreshold)$/.test(
         key,
       )
@@ -239,6 +241,7 @@ function backupSettings(value: unknown): Settings {
     if (!Object.hasOwn(raw, field)) continue;
     const keys = record(raw[field], "Shortcuts");
     for (const [id, value] of Object.entries(keys)) {
+      if (field === "packOpeningHotkeys" && id === "openTen") continue;
       const shortcut = record(value, "Shortcut");
       if (
         !actions.some((item) => item.id === id) ||

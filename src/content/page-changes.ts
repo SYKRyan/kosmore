@@ -1,8 +1,8 @@
-import { HOST_ID, FRIEND_TOOLTIP_ID, OVERLAY_ATTR, isCardGridPage } from "../kosmora/dom";
+import { HOST_ID, FRIEND_TOOLTIP_ID, OVERLAY_ATTR, isCardGridPage, isCollectionPage } from "../kosmora/dom";
 import { FRIEND_REMINDERS_ID } from "../kosmora/social";
 import { PACK_SUMMARY_STATUS_ATTR } from "./pack-summary-status";
 
-const OWN_UI = `#${HOST_ID},#${FRIEND_TOOLTIP_ID},#${FRIEND_REMINDERS_ID},[${OVERLAY_ATTR}],[${PACK_SUMMARY_STATUS_ATTR}],[data-kosmore-remaining-packs],[data-kosmore-open-ten],[data-kosmore-batch-status],[data-kosmore-tooltip-buttons],[data-kosmore-sales-overlay],[data-kosmore-sales-warning],[data-kosmore-profile],[data-kosmore-fusion-family],[data-kosmore-trade]`;
+const OWN_UI = `#${HOST_ID},#${FRIEND_TOOLTIP_ID},#${FRIEND_REMINDERS_ID},[${OVERLAY_ATTR}],[${PACK_SUMMARY_STATUS_ATTR}],[data-kosmore-remaining-packs],[data-kosmore-tooltip-buttons],[data-kosmore-sales-overlay],[data-kosmore-sales-warning],[data-kosmore-profile],[data-kosmore-fusion-family],[data-kosmore-trade]`;
 export interface PageChanges {
   roots: Element[];
   full: boolean;
@@ -154,7 +154,9 @@ export class CardGridScan {
       return;
     }
     this.work = this.scan(changes);
-    this.step();
+    // Collection discovery can wait a frame so a newly inserted native grid paints first.
+    if (isCollectionPage()) this.frame = requestAnimationFrame(this.step);
+    else this.step();
   }
 
   private step = () => {

@@ -5,6 +5,7 @@ import {
   contextKey,
   fusionReviewVisible,
   isCardGridPage,
+  isCollectionPage,
   HOST_ID,
   inFusionReview,
   isFusionPage,
@@ -139,7 +140,7 @@ window.addEventListener("message", (event) => {
       if (url.origin !== location.origin || !CARD_FEED_PATH.test(url.pathname))
         return;
       const gridFeed = url.pathname === "/api/collection" || url.pathname === "/api/fusion/cards";
-      client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
+      if (!isCollectionPage()) client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
       const detail = CARD_DETAILS_PATH.exec(url.pathname);
       if (detail) {
         const at = event.data.startedAt;
@@ -184,7 +185,7 @@ window.addEventListener("message", (event) => {
           void client.account(undefined, false).catch(() => {});
         void chrome.storage.local.set({ "kosmore.gameAccountHint": observed });
       }
-      if (event.data.kind === "inventory" && settings.packOpeningsEnabled) {
+      if (event.data.kind === "inventory" && showRemainingPackCount()) {
         try {
           const ids = client.observeInventory(event.data.data, event.data.href);
           if (ids) remainingPacks.inventory(ids);
@@ -285,7 +286,7 @@ function syncRelayPreferences() {
       preferences: {
         servicesCards: needsServicesCards(),
         packOpenings: pageSettings().enabled,
-        inventory: settings.packOpeningsEnabled,
+        inventory: showRemainingPackCount(),
         fusion: family && settings.showFusionFamilyOverlay,
         vortex: family && settings.showVortexFamilyOverlay,
         familyMilestones:
@@ -302,11 +303,10 @@ function syncRelayPreferences() {
     location.origin,
   );
 }
-const remainingPacks = new RemainingPacks(
-  client,
-  () => settings.packOpeningsEnabled,
-  () => settings.showRemainingPackCount,
-);
+function showRemainingPackCount() {
+  return settings.packOpeningsEnabled && settings.showRemainingPackCount;
+}
+const remainingPacks = new RemainingPacks(client, showRemainingPackCount);
 let pinnedState: PopupState = { pinned: false, position: null };
 let fusionReview: { pin: PopupState; previousCard: CardContext | null; url: string } | undefined;
 let preferencesLoaded = false;
@@ -330,7 +330,6 @@ const packOpeningHotkeys = new PackOpeningHotkeys(
       popup.host.matches(":popover-open") &&
       pageSettings().enabled
     ),
-  () => remainingPacks.activate(),
 );
 let marketFinishes: Finish[] = [...FINISHES];
 let pendingFilterWrites = 0;

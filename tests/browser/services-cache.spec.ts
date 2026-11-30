@@ -684,8 +684,11 @@ test("uses the unified Services response on a cold cache, then reuses it across 
         .map((batch: { ids: string[] }) => batch.ids)
         .filter((ids: string[]) => ids.some((id) => Number(id) >= 1001 && Number(id) <= 1200)),
     );
-    expect(gridBatches.map((ids) => ids.length)).toEqual([100, 100]);
-    expect(new Set(gridBatches.flat()).size).toBe(200);
+    const browsed = gridBatches.flat();
+    expect(gridBatches.every(ids => ids.length <= 100)).toBe(true);
+    expect(new Set(browsed).size).toBe(browsed.length);
+    expect(browsed.length).toBeLessThan(200);
+    for (const id of ["1001", "1051", "1101", "1151", "1200"]) expect(browsed).toContain(id);
     const totals = () =>
       worker.evaluate(() => {
         const fixture = (globalThis as any).servicesFixture;
@@ -891,6 +894,13 @@ test("uses the unified Services response on a cold cache, then reuses it across 
       await grid.bringToFront();
       await grid.mouse.move(0, 0);
       await publishListings(0, "7500000");
+      // The earlier jumps skipped parts of the grid. Visit those rows before
+      // measuring the two warm-cache passes through all 200 cards.
+      for (let i = 0; i < 200; i += 8) {
+        await tiles.nth(i).scrollIntoViewIfNeeded();
+        await expect(tiles.nth(i).locator(".signal-badge.auction")).toBeVisible();
+      }
+      const fullyWarm = await totals();
       const sample = () => grid.evaluate(async () => {
         const times: number[] = [];
         let previous = await new Promise<number>(requestAnimationFrame);
@@ -910,7 +920,7 @@ test("uses the unified Services response on a cold cache, then reuses it across 
         else await expect(label).not.toHaveAttribute("data-state");
         console.log("200-card scroll, highlights " + (enabled ? "on" : "off"), await sample());
       }
-      expect(await totals()).toEqual(warm);
+      expect(await totals()).toEqual(fullyWarm);
     });
   } finally {
     await context.close();

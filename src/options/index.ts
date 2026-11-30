@@ -356,6 +356,7 @@ hotkeysPanel.append(
 );
 const packBehavior = el("section", "panel");
 packBehavior.append(el("h2", "", "Pack Openings"));
+packBehavior.append(el("p", "sub", "Enable Pack Opening under Hotkeys to use the following options."));
 const packOpeningsEnabled = sectionToggle(packBehavior, "packOpeningsEnabled", "Enable pack openings");
 function syncTooltipSizing() {
   for (const { field, input } of popupInputs)
@@ -601,8 +602,8 @@ function checkboxSetting(
 }
 function priceWarningControls(
   host: HTMLElement,
-  section: "pack" | "fusion",
-  hint: string,
+  section: "pack" | "fusion" | "collection" | "albums",
+  name: string,
 ) {
   const enabledKey = `${section}ShowPriceWarning` as const;
   const thresholdKey = `${section}WarningThreshold` as const;
@@ -612,17 +613,18 @@ function priceWarningControls(
   threshold.step = "0.000001";
   threshold.id = `${section}-warning-threshold`;
   threshold.addEventListener("input", () => { draft[thresholdKey] = threshold.valueAsNumber; });
-  const warning = checkboxSetting(`${section}-price-warning`, "Show Price Warning", hint, checked => {
+  const warning = checkboxSetting(`${section}-price-warning`, `Show in ${name}`, "", checked => {
     draft[enabledKey] = checked;
     threshold.disabled = !checked;
     if (!checked && !validWarningThreshold(draft[thresholdKey])) {
       draft[thresholdKey] = saved[thresholdKey];
       threshold.value = String(draft[thresholdKey]);
     }
-  }, host);
-  const row = el("div", "row settings-subsetting");
+  }, host, "switch", false);
+  warning.closest(".row")!.classList.add("settings-subsetting");
+  const row = el("div", "row settings-subsetting settings-subsetting-text");
   const info = el("div");
-  const label = el("label", "label", "Threshold");
+  const label = el("label", "label", `${name} threshold`);
   label.htmlFor = threshold.id;
   const units = el("p", "sub", "Price in Kosmo.");
   units.id = threshold.id + "-hint";
@@ -646,7 +648,6 @@ const showRemainingPackCount = checkboxSetting(
   },
   packBehavior,
 );
-packBehavior.append(el("p", "hint", "Enable Pack Opening under Hotkeys to use the following options."));
 const anyKeyDismissesFoundPack = checkboxSetting(
   "anyKeyDismissesFoundPack",
   "Any key dismisses found pack",
@@ -772,7 +773,7 @@ const priceModes = segmentedControl(
 );
 priceModeRow.append(
   priceModes.group,
-  el("span", "hint", "Price for this finish in the last 30 days. Also used by the hover tooltip and price warnings in Fusion and Pack Openings."),
+  el("span", "hint", "Price for this finish in the last 30 days. Also used by the hover tooltip and price warnings."),
 );
 overlays.append(priceModeRow);
 function syncPriceMode() {
@@ -805,10 +806,27 @@ const fusionEnabled = sectionToggle(
   "fusionSettingsEnabled",
   "Enable Fusion",
 );
-const packWarning = priceWarningControls(packBehavior, "pack",
-  "Highlight cards in the pack summary in red when the selected Card Overlays price for their finish exceeds the threshold.");
-const fusionWarning = priceWarningControls(fusion, "fusion",
-  "Highlight fusion cards in red when their finish’s selected Card Overlays price exceeds the threshold. Applies during review and on fusion results.");
+const warningLocations = el("fieldset", "settings-group-content price-warning-locations");
+warningLocations.setAttribute("aria-label", "Price warning locations");
+const showPriceWarning = checkboxSetting("show-price-warning", "Show Price Warning",
+  "Outline a card in red when its finish’s Last Sale or Median price exceeds the threshold for that location.", checked => {
+    draft.showPriceWarning = checked;
+    warningLocations.disabled = !checked;
+    if (!checked) {
+      for (const { thresholdKey, threshold } of warningControls)
+        if (!validWarningThreshold(draft[thresholdKey])) {
+          draft[thresholdKey] = saved[thresholdKey];
+          threshold.value = String(draft[thresholdKey]);
+        }
+    }
+  });
+overlays.append(warningLocations);
+const warningControls = [
+  priceWarningControls(warningLocations, "collection", "Collection"),
+  priceWarningControls(warningLocations, "albums", "Albums"),
+  priceWarningControls(warningLocations, "pack", "Pack Openings"),
+  priceWarningControls(warningLocations, "fusion", "Fusion"),
+];
 const reviewSettings = el("fieldset", "settings-subgroup");
 reviewSettings.append(
   el("legend", "", "Show Them All and Keep Some"),
@@ -1079,8 +1097,7 @@ groupActions({
 groupControls({
   host: packBehavior,
   name: "pack openings",
-  keys: ["anyKeyDismissesFoundPack", "autoSkipOpening", "autoDismissFoundPack", packWarning.enabledKey, packWarning.thresholdKey],
-  validate: packWarning.validate,
+  keys: ["anyKeyDismissesFoundPack", "autoSkipOpening", "autoDismissFoundPack"],
   render: renderSettings,
 });
 groupControls({
@@ -1120,7 +1137,10 @@ groupControls({
     "warnUndercutListings",
     "showFriendInterestOverlay",
     "showQuestOverlay",
+    "showPriceWarning",
+    ...warningControls.flatMap(control => [control.enabledKey, control.thresholdKey]),
   ],
+  validate: () => warningControls.map(control => control.validate()).find(Boolean),
   render: renderSettings,
 });
 groupControls({
@@ -1128,12 +1148,9 @@ groupControls({
   name: "fusion settings",
   keys: [
     "fusionSettingsEnabled",
-    "fusionShowPriceWarning",
-    "fusionWarningThreshold",
     "fusionReviewOverlayButton",
     "fusionReviewOutsideClickOnly",
   ],
-  validate: fusionWarning.validate,
   render: renderSettings,
 });
 groupControls({
@@ -1300,9 +1317,11 @@ function renderSettings() {
   autoSkipOpening.checked = draft.autoSkipOpening;
   autoDismissFoundPack.checked = draft.autoDismissFoundPack;
   showRemainingPackCount.checked = draft.showRemainingPackCount;
+  showPriceWarning.checked = draft.showPriceWarning;
+  warningLocations.disabled = !draft.showPriceWarning;
   overlaysEnabled.checked = draft.cardOverlaysEnabled;
   fusionEnabled.checked = draft.fusionSettingsEnabled;
-  for (const { warning, threshold, enabledKey, thresholdKey } of [packWarning, fusionWarning]) {
+  for (const { warning, threshold, enabledKey, thresholdKey } of warningControls) {
     warning.checked = draft[enabledKey];
     threshold.value = String(draft[thresholdKey]);
     threshold.disabled = !draft[enabledKey];
@@ -1755,9 +1774,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
     ["autoSkipOpening", autoSkipOpening],
     ["autoDismissFoundPack", autoDismissFoundPack],
     ["showRemainingPackCount", showRemainingPackCount],
+    ["showPriceWarning", showPriceWarning],
     ["showAuctionBidCounts", showAuctionBidCounts],
-    [packWarning.enabledKey, packWarning.warning],
-    [fusionWarning.enabledKey, fusionWarning.warning],
+    ...warningControls.map(control => [control.enabledKey, control.warning] as const),
     ["fusionReviewOverlayButton", reviewControls.button],
     ["fusionReviewOutsideClickOnly", reviewControls.outside],
   ] as const) {
@@ -1767,7 +1786,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
     saved[key] = next[key];
   }
-  for (const { threshold, thresholdKey, enabledKey } of [packWarning, fusionWarning]) {
+  warningLocations.disabled = !draft.showPriceWarning;
+  for (const { threshold, thresholdKey, enabledKey } of warningControls) {
     if (draft[thresholdKey] === saved[thresholdKey]) {
       draft[thresholdKey] = next[thresholdKey];
       threshold.value = String(next[thresholdKey]);

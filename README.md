@@ -160,17 +160,15 @@ Click **For Sale** to open your active auction with the most bids for that card 
 
 Compact Market Activity and journal thumbnails omit price/signal overlays. They still support the tooltip overlay button when enabled.
 
+**Show Price Warning** outlines a card in red when the selected Last Sale or Median price for its finish exceeds that location’s threshold. Collection, Albums, Pack Openings, and Fusion each have their own switch and threshold, initially 200 Kosmo. On a new install, only Fusion warnings are enabled. Pack warnings apply to summary cards.
+
 ### Pack Openings
 
 The **Pack Openings** switch starts on. Turn it off to pause pack price warnings, the remaining-pack count, pack shortcuts, automatic card focus, auto-skip, and found-pack dismissal in open game tabs. Turn it back on to use your saved settings and bindings again.
 
-**Show Price Warning** starts off. Enable it to outline a pack-summary card in red when its finish’s last sale or median price exceeds your threshold. The price choice comes from Card Overlays. The pack threshold starts at 200 Kosmo and can be changed independently of Fusion.
-
 Find the shortcuts under **Hotkeys → Pack Opening** and the automation and display options under **Pack Openings**. Pack hotkeys start off and bindings start empty. You can also record arrows, Home, and End. Use **Save** at the bottom of Hotkeys to apply changes across all three tabs.
 
 **Show remaining pack count** starts on and shows the number of ready packs below the summary buttons. Click the refresh icon beside the count to check again.
-
-If you own the batch-opening talent, the pack summary lets you open up to ten more ready packs. The button shows how many will open and excludes packs held for individual opening. Each click opens one batch and shows its recap. Under **Hotkeys → Pack Opening**, you can assign **Open 10 at once** to use the same shortcut on the Packs page and on summaries, including for smaller batches. The shortcut starts unassigned.
 
 - **Next Card** tears the ready pack and steps through the reveal. A pinned tooltip follows each card as you advance. On the summary, use **Next Card**, **Previous Card**, **Focus First Card**, or **Focus Last Card** to inspect the grid with the tooltip. The selected card keeps focus while summary badges finish loading.
 - **See Card** opens the focused card’s detail page. Press **Enter** on a focused summary card to use Kosmora’s close-up viewer.

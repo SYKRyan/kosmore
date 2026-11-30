@@ -46,7 +46,7 @@ export type Request =
   | { requestId: string; op: "servicesFinishLink"; query: string }
   | {
       requestId: string;
-      op: "servicesObserve" | "servicesPrefetch" | "servicesRead" | "servicesPeek";
+      op: "servicesObserve" | "servicesPrefetch" | "servicesRead" | "servicesPeek" | "servicesCollectionVisible" | "servicesCollectionAhead";
       ids: string[];
       account?: string;
     }

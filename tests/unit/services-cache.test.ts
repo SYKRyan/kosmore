@@ -244,6 +244,20 @@ it("shares public batches and loads one independent listing snapshot only on pri
     expect(sent[1]).toEqual(expect.arrayContaining(["30000", haul[160]]));
     expect(new Set(sent.flat()).size).toBe(206);
   } finally { release(); }
+
+  // An obsolete direction in one tab can release its queued lookups, while
+  // interaction and a second tab retain their own interest in shared IDs.
+  await send(["41000"], "fixtureplayer", 1, "servicesObserve");
+  const start = calls.length;
+  await Promise.all([
+    send(["41001", "41002", "41003"], "", 1, "servicesCollectionAhead"),
+    send(["41003"], "", 2, "servicesCollectionAhead"),
+    send(["41002"], "", 1, "servicesCollectionVisible"),
+    send([], "", 1, "servicesCollectionAhead"),
+  ]);
+  expect(calls.slice(start).map(batch => batch.ids)).toEqual([["41002", "41003"]]);
+  await send(["41002", "41003"], "", 1, "servicesCollectionVisible");
+  expect(calls.length).toBe(start + 1);
 });
 
 it("keeps card-heavy consumers off signed-in game card routes when Services is unavailable", async () => {

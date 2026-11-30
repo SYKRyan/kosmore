@@ -2279,14 +2279,7 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     await expect(anyKey).not.toBeChecked();
     await expect(autoSkip).toBeChecked();
     await expect(autoDismiss).toBeChecked();
-    const openTen = pack.getByRole("button", { name: "Set shortcut for Open 10 at once", exact: true });
-    await expect(openTen).toHaveText("Not set");
-    await openTen.click();
-    await openTen.press("b");
-    await save.click();
-    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
-    await options.reload();
-    await expect(openTen).toHaveText("B");
+    await expect(pack.getByRole("button", { name: "Set shortcut for Open 10 at once" })).toHaveCount(0);
     await expect(
       pack.getByRole("button", {
         name: "Set shortcut for Next Pack/Back to Packs",
@@ -2626,240 +2619,44 @@ test("tooltip hotkeys reuse popup actions, respect typing and native dialogs, an
   await expect(page).toHaveURL(`https://kosmora.io${marketPath}`);
 });
 
-async function batchOpeningTab(showRemainingPackCount = false) {
+test("native Pack Spree works alongside the count after upgrading old pack shortcuts", async () => {
   await pulsarSettings({
     packOpeningHotkeysEnabled: true,
-    showRemainingPackCount,
-    packOpeningHotkeys: shortcutBindings({ openTen: "KeyB" }),
+    showRemainingPackCount: true,
+    packOpeningHotkeys: shortcutBindings({ openTen: "KeyB", nextPack: "KeyN" }),
   });
   const tab = await context.newPage();
-  const ids = Array.from({ length: 29 }, (_, i) =>
-    `12345678-1234-4321-8765-${String(i + 1).padStart(12, "0")}`);
-  const state = { ready: [...ids], owned: true, reads: 0, talentReads: 0 };
-  await tab.route("**/api/talents3", route => {
-    state.talentReads++;
-    return route.fulfill({ json: { paths: [{ ranks: [{
-      owned: state.owned ? "fortune.1a" : "fortune.1b", options: [{ id: "fortune.1a" }],
-    }] }] } });
-  });
-  await tab.route("**/api/packs/inventory", route => {
-    state.reads++;
-    return route.fulfill({ json: { packs: state.ready.map(openingId => ({ status: "ready", openingId })) } });
-  });
-  await tab.route("**/packs/open?*", route => route.fulfill({
-    contentType: "text/html", body: '<main class="ko-summary"><div class="op-actions-stack"><button class="btn-gold btn-lg">Open the Next Pack</button><div class="op-actions-pair"><button>Share</button><a href="/home">Home</a></div></div></main>',
-  }));
-  const button = tab.getByRole("button", { name: "Open 10 at once", exact: true });
-  const base = "https://kosmora.io/packs/open";
-  return { tab, ids, state, button, base };
-}
-
-test("open ten chains a click and a shortcut into separate native recaps", async () => {
-  const { tab, ids, state, button, base } = await batchOpeningTab();
-  const heldBefore = "12345678-1234-4321-8765-000000000000";
-  state.ready.unshift(OPENING, heldBefore, ids[0]);
-  const bodies: string[][] = [], keys: string[] = [];
-  let release!: () => void;
-  const paused = new Promise<void>(resolve => { release = resolve; });
+  const another = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  let ready = [OPENING], reads = 0;
+  const talentCalls: string[] = [];
   try {
-    await tab.route("**/api/talents3/powers/batch-open", async route => {
-      const req = route.request(), { openingIds } = req.postDataJSON();
-      expect(req.method()).toBe("POST");
-      bodies.push(openingIds);
-      keys.push(req.headers()["idempotency-key"]);
-      if (bodies.length === 1) await paused;
-      state.ready = state.ready.filter(id => ![OPENING, heldBefore, ...openingIds].includes(id));
-      const held = bodies.length === 1 ? openingIds[9] : undefined;
-      if (held) state.ready.unshift(held);
-      await route.fulfill({ json: { packs: openingIds.map((id: string) => id === held
-        ? { openingId: id, held: true }
-        : { openingId: id, ok: true, opening: { id, cards: [{ slot: 1 }] } }) } });
+    await tab.route("**/api/talents3**", route => {
+      talentCalls.push(route.request().url());
+      return route.fulfill({ json: {} });
     });
-    await tab.goto(`${base}?id=${OPENING}&held=${heldBefore}`);
-    await expect(button).toBeVisible();
-    await expect(tab.locator("[data-kosmore-remaining-packs]")).toHaveCount(0);
-    expect(state.reads).toBe(1);
-    await button.dblclick();
-    await expect(button).toBeDisabled();
-    const star = button.locator(".kosmore-star");
-    await expect(button).toHaveAttribute("aria-busy", "true");
-    await expect(star).toHaveCSS("animation-name", "kosmore-pack-spin");
-    await tab.emulateMedia({ reducedMotion: "reduce" });
-    await expect(star).toHaveCSS("animation-name", "none");
-    await tab.emulateMedia({ reducedMotion: "no-preference" });
-    await tab.keyboard.press("b");
-    await expect.poll(() => bodies.length).toBe(1);
-    release();
-    await expect(tab).toHaveURL(`${base}?batch=${ids.slice(0, 9).join(",")}&held=${ids[9]},${heldBefore}`);
-    await expect(button).toBeEnabled();
-    await expect(star).toHaveCSS("animation-name", "none");
-    await tab.keyboard.down("b");
-    await tab.keyboard.down("b");
-    await tab.keyboard.up("b");
-    await expect(tab).toHaveURL(`${base}?batch=${ids.slice(10, 20).join(",")}&held=${ids[9]}`);
-    await expect.poll(() => state.reads).toBeGreaterThanOrEqual(5);
-    const partial = tab.getByRole("button", { name: "Open 9 at once", exact: true });
-    await expect(partial).toBeEnabled();
-    await partial.click();
-    await expect(tab).toHaveURL(`${base}?batch=${ids.slice(20).join(",")}&held=${ids[9]}`);
-    await expect(tab.locator("[data-kosmore-open-ten]")).toHaveCount(0);
-    expect(bodies).toEqual([ids.slice(0, 10), ids.slice(10, 20), ids.slice(20)]);
-    expect(keys.every(key => /^t3bo-[\da-f-]+$/i.test(key))).toBe(true);
-    expect(new Set(keys).size).toBe(3);
-  } finally {
-    release();
-    await tab.close();
-  }
-});
-
-test("open ten honors talent, replay, fresh inventory, and interrupted responses", async () => {
-  const { tab, ids, state, button, base } = await batchOpeningTab();
-  let posts = 0;
-  try {
-    await tab.route("**/api/talents3/powers/batch-open", async route => {
-      posts++;
-      state.ready = state.ready.slice(10);
-      await route.abort("connectionreset");
+    await tab.route("**/api/packs/inventory", route => {
+      reads++;
+      return route.fulfill({ json: { packs: ready.map(openingId => ({ status: "ready", openingId })) } });
     });
-    state.owned = false;
-    await tab.goto(`${base}?id=${OPENING}`);
-    await expect.poll(() => state.talentReads).toBe(1);
-    await expect(button).toHaveCount(0);
-    state.owned = true;
-    await tab.goto(`${base}?id=${OPENING}&replay=1`);
-    await expect(tab.locator("#kosmore-pack-hotkeys-style")).toBeAttached();
-    await expect(button).toHaveCount(0);
-    await tab.goto(`${base}?id=${OPENING}`);
-    await expect(button).toBeVisible();
-    state.ready = [];
-    await button.click();
-    await expect(button).toHaveCount(0);
-    expect(posts).toBe(0);
-    state.ready = ids.slice(0, 20);
-    await tab.reload();
-    await expect(button).toBeVisible();
-    const before = state.reads;
-    await button.click();
-    await expect(tab.getByRole("status")).toContainText("Check your pack history");
-    expect(state.reads).toBe(before + 2);
-    await expect(button).toBeEnabled();
-    expect(posts).toBe(1);
-  } finally { await tab.close(); }
-});
-
-test("open ten shortcut supports partial batches on the packs page", async () => {
-  const { tab } = await batchOpeningTab();
-  try {
-    await tab.route("**/packs", route => route.fulfill({ contentType: "text/html", body:
-      '<input><button data-testid="t3-spree" onclick="this.dataset.clicks=Number(this.dataset.clicks || 0)+1">Open 9 at once</button><dialog>Details</dialog>' }));
-    await tab.goto("https://kosmora.io/packs");
-    await expect(tab.locator("#kosmore-pack-hotkeys-style")).toBeAttached();
-    const native = tab.getByTestId("t3-spree");
-    await tab.keyboard.press("b");
-    await expect(native).toHaveAttribute("data-clicks", "1");
-    await native.evaluate(b => { b.textContent = "Open 10 at once"; });
-    await tab.locator("input").focus();
-    await tab.keyboard.press("b");
-    await tab.locator("input").evaluate(el => el.blur());
-    await tab.evaluate(() => document.querySelector("dialog")!.showModal());
-    await tab.keyboard.press("b");
-    await tab.evaluate(() => document.querySelector("dialog")!.close());
-    await expect(native).toHaveAttribute("data-clicks", "1");
-    await tab.keyboard.down("b");
-    await tab.keyboard.down("b");
-    await tab.keyboard.up("b");
-    await expect(native).toHaveAttribute("data-clicks", "2");
-  } finally { await tab.close(); }
-});
-
-test("open ten rechecks the account and routes held-only results to the first held pack", async () => {
-  const { tab, ids, button, base } = await batchOpeningTab();
-  let handle = "FixturePlayer", posts = 0;
-  try {
-    await tab.route("**/api/me", route => route.fulfill({ json: { ...me, handle } }));
-    await tab.route("**/api/talents3/powers/batch-open", route => {
-      posts++;
-      return route.fulfill({ json: { packs: [
-        { openingId: ids[3], held: true },
-        { openingId: ids[1], held: true },
-      ] } });
-    });
-    await tab.goto(`${base}?id=${OPENING}`);
-    await expect(button).toBeVisible();
-    handle = "AnotherPlayer";
-    const changed = tab.waitForResponse(response => response.url().endsWith("/api/me"));
-    await button.click();
-    await changed;
-    await expect(button).toBeEnabled();
-    expect(posts).toBe(0);
-    await button.click();
-    await expect(tab).toHaveURL(`${base}?id=${ids[3]}`);
-    expect(posts).toBe(1);
-  } finally { await tab.close(); }
-});
-
-test("open ten centers the text beside the star and keeps the count below the action row", async () => {
-  const { tab, base, button } = await batchOpeningTab(true);
-  try {
-    await tab.goto(`${base}?id=${OPENING}`);
-    await expect(button).toBeVisible();
-    const count = tab.locator(".op-actions-stack > [data-kosmore-remaining-packs]:last-child");
-    await expect(count).toHaveText("29 packs ready");
-    for (const width of [320, 375, 1024]) {
-      await tab.setViewportSize({ width, height: 640 });
-      const [next, bulk, star, label, otherActions, ready] = await Promise.all([
-        tab.getByRole("button", { name: "Open the Next Pack" }), button,
-        button.locator(".kosmore-star"), button.getByText("Open 10 at once"),
-        tab.locator(".op-actions-pair"), count,
-      ].map(async locator => (await locator.boundingBox())!));
-      expect(next.y).toBe(bulk.y);
-      expect(next.x + next.width).toBeLessThanOrEqual(bulk.x);
-      expect(bulk.x + bulk.width).toBeLessThanOrEqual(width);
-      expect(bulk.height).toBeGreaterThanOrEqual(44);
-      expect(star.x + star.width).toBeLessThan(label.x);
-      expect(Math.abs(bulk.x + bulk.width / 2 - label.x - label.width / 2)).toBeLessThan(1);
-      expect(Math.abs(star.y + star.height / 2 - label.y - label.height / 2)).toBeLessThan(1);
-      const countGap = ready.y - (otherActions.y + otherActions.height);
-      expect(countGap).toBeGreaterThanOrEqual(0);
-      expect(countGap).toBeLessThanOrEqual(4);
-    }
-  } finally { await tab.close(); }
-});
-
-test("open ten refreshes the summary count and opens at most the displayed quantity", async () => {
-  const { tab, state, ids, base } = await batchOpeningTab(true);
-  const count = tab.locator("[data-kosmore-remaining-packs]");
-  const refresh = count.getByRole("button", { name: "Refresh available pack count" });
-  const batch = tab.locator("[data-kosmore-open-ten]");
-  const batches: string[][] = [];
-  try {
-    await tab.route("**/api/talents3/powers/batch-open", route => {
-      const { openingIds } = route.request().postDataJSON();
-      batches.push(openingIds);
-      state.ready = state.ready.filter(id => id !== OPENING && !openingIds.includes(id));
-      return route.fulfill({ json: { packs: openingIds.map((id: string) =>
-        ({ openingId: id, ok: true, opening: { id, cards: [{}] } })) } });
-    });
-    state.ready = [OPENING, ids[0]];
-    await tab.goto(`${base}?id=${OPENING}&held=${ids[0]}`);
+    await tab.route("**/packs/open?*", route => route.fulfill({
+      contentType: "text/html",
+      body: '<main class="ko-summary"><div class="op-actions-stack"><button class="btn-gold btn-lg" onclick="this.dataset.used=1">Open 10 at once</button><button class="btn-gold btn-lg" onclick="this.dataset.used=1">Open the next pack</button></div></main>',
+    }));
+    await tab.goto(`https://kosmora.io/packs/open?id=${OPENING}`);
+    const spree = tab.getByRole("button", { name: "Open 10 at once", exact: true });
+    const count = tab.locator("[data-kosmore-remaining-packs]");
     await expect(count).toHaveText("0 packs ready");
-    await expect(batch).toHaveCount(0);
-    state.ready.push(ids[1]);
-    await refresh.click();
+    ready = [OPENING, another];
+    await count.getByRole("button", { name: "Refresh available pack count" }).click();
     await expect(count).toHaveText("1 pack ready");
-    await expect(batch).toHaveText("Open 1 at once");
-    expect(state.reads).toBe(2);
-    expect(batches).toEqual([]);
-    state.ready.push(...ids.slice(2, 6));
-    await batch.click();
-    await expect(tab).toHaveURL(`${base}?batch=${ids[1]}&held=${ids[0]}`);
-    expect(batches).toEqual([[ids[1]]]);
-    await expect(batch).toHaveText("Open 4 at once");
-    state.ready = ids.slice(2, 4);
-    await expect(batch).toBeEnabled();
-    await batch.click();
-    await expect(tab).toHaveURL(`${base}?batch=${ids.slice(2, 4).join(",")}`);
-    expect(batches[1]).toEqual(ids.slice(2, 4));
+    await tab.keyboard.press("b");
+    await tab.keyboard.press("n");
+    await expect(tab.getByRole("button", { name: "Open the next pack" })).toHaveAttribute("data-used", "1");
+    await expect(spree).not.toHaveAttribute("data-used", "1");
+    await spree.click();
+    await expect(spree).toHaveAttribute("data-used", "1");
+    expect(talentCalls).toEqual([]);
+    expect(reads).toBe(2);
   } finally { await tab.close(); }
 });
 
@@ -2913,6 +2710,8 @@ test("Pack Openings shows the ready-pack count below the native summary buttons"
         .locator("#pack-opening-hotkeys")
         .getByRole("switch", { name: "Enable pack opening hotkeys" }),
     ).not.toBeChecked();
+    await expect(pack.getByLabel("Show Pack Spree button")).toHaveCount(0);
+    await expect(pack.locator(":scope > fieldset > :first-child")).toHaveText("Enable Pack Opening under Hotkeys to use the following options.");
     const setting = pack.getByRole("checkbox", {
       name: "Show remaining pack count",
     });
@@ -4109,8 +3908,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
       "#trade-reminders .rule + .row:has(#tradeNotesDismissDelayMs)",
       "#trade-reminders .rule + .row:has(#tradeNotesWidth)",
       "#trade-reminders .rule + .row:has(#tradeNotesHeight)",
-      "#pack-opening-hotkeys .hotkey-row:has([data-shortcut='nextPack']) + .hotkey-row [data-shortcut='openTen']",
-      "#pack-opening-hotkeys .hotkey-row:has([data-shortcut='openTen']) + .hotkey-row [data-shortcut='dismissFoundPack']",
+      "#pack-opening-hotkeys .hotkey-row:has([data-shortcut='nextPack']) + .hotkey-row [data-shortcut='dismissFoundPack']",
     ])
       await expect(options.locator(selector)).toHaveCount(1);
     for (const label of [
@@ -4220,9 +4018,9 @@ test("settings groups are ordered with separate account controls and a fixed anc
           }),
         );
       const iconSize = options.viewportSize()!.width <= 480 ? 22 : 24;
-      const fusionContent = await options.locator("#fusion > .settings-group-content").boundingBox();
+      const overlayContent = await options.locator("#card-overlays > .settings-group-content").boundingBox();
       const threshold = await options.locator("#fusion-warning-threshold").boundingBox();
-      expect(threshold!.x + threshold!.width).toBeCloseTo(fusionContent!.x + fusionContent!.width, 0);
+      expect(threshold!.x + threshold!.width).toBeCloseTo(overlayContent!.x + overlayContent!.width, 0);
       for (const { label, icon, offsets } of alignment) {
         expect(icon, label ?? undefined).toEqual({
           width: iconSize,
@@ -11049,13 +10847,15 @@ test("Fusion settings replace Family Impact and support save, cancel and the mas
       name: "Show Them All and Keep Some",
       exact: true,
     });
-    const warning = group.getByLabel("Show Price Warning", { exact: true });
-    const threshold = group.getByLabel("Threshold", { exact: true });
+    const overlays = options.locator("#card-overlays");
+    const warning = overlays.getByRole("switch", { name: "Show in Fusion" });
+    const threshold = overlays.getByLabel("Fusion threshold");
     const master = group.getByRole("switch", {
       name: "Enable Fusion",
       exact: true,
     });
     await expect(master).toBeChecked();
+    await expect(group.getByText("Show Price Warning", { exact: true })).toHaveCount(0);
     await expect(warning).toBeChecked();
     await expect(threshold).toHaveValue("200");
     await expect(review.getByRole("checkbox")).toHaveCount(2);
@@ -11063,15 +10863,14 @@ test("Fusion settings replace Family Impact and support save, cancel and the mas
       await expect(input).toBeChecked();
     await warning.uncheck();
     await expect(threshold).toBeDisabled();
-    await group.getByRole("button", { name: "Cancel", exact: true }).click();
+    await overlays.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(threshold).toBeEnabled();
     await threshold.fill("12.75");
-    await group.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(group.getByRole("status")).toContainText("Saved.");
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(overlays.getByRole("status")).toContainText("Saved.");
     await options.reload();
     await expect(threshold).toHaveValue("12.75");
     await master.uncheck();
-    await expect(threshold).toBeDisabled();
     await expect(review.getByRole("checkbox").first()).toBeDisabled();
   } finally {
     await options.close();
@@ -11226,6 +11025,58 @@ test("Fusion What Goes temporarily closes pinned tooltips in only the review tab
   }
 });
 
+test("Collection and Albums price warnings have separate switches and finish thresholds", async () => {
+  const details = serviceDetails("42");
+  details.sales.plain.lastSale.price = "10500000";
+  const service = await mockServiceCard(worker, parseServicesCard(details, "42"));
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+    const group = options.locator("#card-overlays");
+    const master = group.getByLabel("Show Price Warning", { exact: true });
+    const collection = group.getByRole("switch", { name: "Show in Collection" });
+    const albums = group.getByRole("switch", { name: "Show in Albums" });
+    const save = group.getByRole("button", { name: "Save", exact: true });
+    await expect(collection).not.toBeChecked();
+    await expect(albums).not.toBeChecked();
+    await expect(group.getByLabel("Collection threshold")).toBeDisabled();
+    await collection.check();
+    await group.getByLabel("Collection threshold").fill("10");
+    await albums.check();
+    await group.getByLabel("Albums threshold").fill("10.5");
+    await save.click();
+    await expect(group.getByRole("status")).toContainText("Saved.");
+    await page.goto("https://kosmora.io/collection");
+    await expect(page.locator("[data-kosmore-collection-price-warning]").first()).toHaveCSS("outline-color", "rgb(255, 69, 79)");
+    for (const suffix of ["", "/fixture"]) {
+      const url = "https://kosmora.io/albums" + suffix;
+      const card = suffix ? face() : `<div class="album-fan" aria-hidden="true">${face()}</div>`;
+      await page.route(url, route => route.fulfill({ contentType: "text/html", body: `<main>${card}</main>` }));
+      await page.goto(url);
+      const target = page.locator("main .kc-article");
+      await group.getByLabel("Albums threshold").fill("10.499999");
+      await save.click();
+      await expect(target).toHaveAttribute("data-kosmore-albums-price-warning", "");
+      await group.getByLabel("Albums threshold").fill("10.5");
+      await save.click();
+      await expect(target).not.toHaveAttribute("data-kosmore-albums-price-warning");
+      await page.unroute(url);
+    }
+    await master.uncheck();
+    await save.click();
+    await expect(albums).toBeDisabled();
+    await page.goto("https://kosmora.io/collection");
+    await expect(page.locator("[data-kosmore-collection-price-warning]")).toHaveCount(0);
+    await options.reload();
+    await expect(master).not.toBeChecked();
+    await expect(collection).toBeChecked();
+    await expect(group.getByLabel("Collection threshold")).toHaveValue("10");
+  } finally {
+    await service.evaluate(remove => remove());
+    await options.close();
+  }
+});
+
 test("Pack Openings price warning uses its own saved threshold only on summary cards", async () => {
   const details = serviceDetails("42");
   details.sales.plain.lastSale.price = "200000001";
@@ -11235,12 +11086,13 @@ test("Pack Openings price warning uses its own saved threshold only on summary c
   const html = fixture("summary").replace("</main>", face() + "</main>");
   await page.route(route, r => r.fulfill({ contentType: "text/html", body: html }));
   try {
-    await pulsarSettings({ cardOverlaysEnabled: false, fusionWarningThreshold: 900 });
-    await options.goto(`chrome-extension://${extensionId}/options.html#pack-openings`);
+    await pulsarSettings({ fusionWarningThreshold: 900 });
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
     const pack = options.locator("#pack-openings");
-    const toggle = pack.getByLabel("Show Price Warning", { exact: true });
-    const threshold = pack.getByLabel("Threshold", { exact: true });
-    const save = pack.getByRole("button", { name: "Save", exact: true });
+    const overlays = options.locator("#card-overlays");
+    const toggle = overlays.getByRole("switch", { name: "Show in Pack Openings" });
+    const threshold = overlays.getByLabel("Pack Openings threshold");
+    const save = overlays.getByRole("button", { name: "Save", exact: true });
     await expect(toggle).not.toBeChecked();
     await expect(threshold).toBeDisabled();
     await expect(threshold).toHaveValue("200");
@@ -11300,7 +11152,6 @@ test("Fusion price warnings cover both modes and results, with review-only toolt
     }),
   );
   try {
-    await pulsarSettings({ cardOverlaysEnabled: false });
     const warn = "[data-kosmore-fusion-price-warning]";
     for (const mode of ["one", "many"]) {
       await page.goto(`https://kosmora.io/fusion?mode=${mode}`);
@@ -11370,6 +11221,10 @@ test("Fusion price warnings cover both modes and results, with review-only toolt
     await pulsarSettings({ fusionSettingsEnabled: true, fusionWarningThreshold: 200.000001 });
     await expect(page.locator(warn)).toHaveCount(0);
     await pulsarSettings({ fusionWarningThreshold: 200 });
+    await expect(page.locator("main").locator(warn)).toBeVisible();
+    await pulsarSettings({ cardOverlaysEnabled: false });
+    await expect(page.locator(warn)).toHaveCount(0);
+    await pulsarSettings({ cardOverlaysEnabled: true });
     await expect(page.locator("main").locator(warn)).toBeVisible();
     await page.evaluate(() => history.pushState({}, "", "/collection"));
     await expect(page.locator(warn)).toHaveCount(0);

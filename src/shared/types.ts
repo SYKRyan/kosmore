@@ -160,6 +160,11 @@ export interface Settings {
   autoDismissFoundPack: boolean;
   showRemainingPackCount: boolean;
   packShowPriceWarning: boolean;
+  showPriceWarning: boolean;
+  collectionShowPriceWarning: boolean;
+  collectionWarningThreshold: number;
+  albumsShowPriceWarning: boolean;
+  albumsWarningThreshold: number;
   packWarningThreshold: number;
   cardOverlaysEnabled: boolean;
   disableCardOverlaysInPulsar: boolean;
@@ -233,6 +238,7 @@ export interface KosmoraClient {
   saleStatus?(id: string, finish?: Finish): boolean | undefined;
   saleHighlight?(id: string, finish: Finish): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
   observeCardIds?(ids: string[], prefetch?: boolean): void;
+  collectionCards?(ids: string[], ahead: boolean): Promise<string[]>;
   readonly displayAccount?: Account;
   hasInteractiveReads?(): boolean;
   hasActiveAuctions?(

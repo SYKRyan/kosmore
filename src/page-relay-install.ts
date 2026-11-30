@@ -204,6 +204,10 @@ export function installPageRelay(win: Window = window) {
         method === "GET" &&
         url.origin === win.location.origin &&
         CARD_FEED_PATH.test(url.pathname) &&
+        // The Collection grid supplies visible IDs after paint. Only the specialized
+        // sendable feed needs its response body for family/interest lookups.
+        !(url.pathname === "/api/collection" && /^\/collection\/?$/.test(win.location.pathname) &&
+          url.searchParams.get("sendable") !== "1") &&
         (!ready || preferences?.servicesCards || trackCopies)
       ) {
         void response
@@ -313,6 +317,7 @@ export function installPageRelay(win: Window = window) {
         void response
           .then(async (res) => {
             if (!res.ok && !(identity && res.status === 401)) return;
+            if (!identity && ready && !preferences?.inventory) return;
             const data = res.ok ? await res.clone().json() : null;
             const deliver = () => {
               if (identity)

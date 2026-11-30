@@ -28,7 +28,10 @@ const REVEAL = ".ko-scene:not(.ko-summary-scene)";
 const SKIP = "button.ko-skip:not(.ko-later):not(.ko-talents)";
 const SKIP_WARNING = ".ko-skip-note, [data-testid='skip-note']";
 const OPENING_PATH = "/packs/open";
-export const NEXT_PACK = ".op-actions-stack > button.btn-gold.btn-lg:not([data-kosmore-open-ten])";
+export function nextPackButton(summary: Element) {
+  return [...summary.querySelectorAll<HTMLButtonElement>(".op-actions-stack > button.btn-gold.btn-lg")]
+    .find(button => /\bnext pack\b/i.test(button.getAttribute("aria-label") || button.textContent || ""));
+}
 const BACK_TO_PACKS = '.op-actions-stack > a.btn-gold.btn-lg[href="/packs"]';
 const AUTO_SKIP_PREFIX = "kosmore.autoSkipOpening.";
 const MODIFIER_KEYS = new Set([
@@ -122,7 +125,6 @@ export class PackOpeningHotkeys {
     private beforeActivate: () => void,
     private insideTooltip: (element: Element) => boolean,
     private pinnedTooltipVisible: () => boolean,
-    private openTen: () => void,
   ) {}
 
   start() {
@@ -297,7 +299,7 @@ export class PackOpeningHotkeys {
       this.allowNativeFocus(event);
     const settings = this.settings();
     if (
-      (location.pathname !== OPENING_PATH && location.pathname !== "/packs") ||
+      location.pathname !== OPENING_PATH ||
       !settings.hotkeysEnabled ||
       !settings.packOpeningsEnabled ||
       !settings.packOpeningHotkeysEnabled ||
@@ -320,13 +322,6 @@ export class PackOpeningHotkeys {
         const binding = settings.packOpeningHotkeys[id];
         return binding && shortcutKey(binding) === key;
       })?.id;
-    if (location.pathname === "/packs") {
-      if (action === "openTen" && event.isTrusted && !modal()) {
-        const native = control(document, 'button[data-testid="t3-spree"]');
-        if (native && /\b(?:[1-9]|10)\b/.test(native.textContent ?? "")) this.activate(event, native);
-      }
-      return;
-    }
     if (!action && !settings.anyKeyDismissesFoundPack) return;
 
     const dialog = modal();
@@ -375,15 +370,10 @@ export class PackOpeningHotkeys {
       return;
     }
     if (summary) {
-      if (action === "openTen" && event.isTrusted && !dialog && control(summary, "[data-kosmore-open-ten]")) {
-        this.consume(event);
-        this.openTen();
-      } else if (action === "nextPack")
-        this.activate(
-          event,
-          control(summary, NEXT_PACK) ?? control(summary, BACK_TO_PACKS),
-        );
-      else if (action === "share")
+      if (action === "nextPack") {
+        const next = nextPackButton(summary);
+        this.activate(event, next && available(next) ? next : control(summary, BACK_TO_PACKS));
+      } else if (action === "share")
         this.activate(event, control(summary, ".op-actions button.op-share"));
       else if (action === "home")
         this.activate(event, control(summary, '.op-actions a[href="/home"]'));
@@ -498,12 +488,13 @@ export class PackOpeningHotkeys {
     }
     if (event.target.closest(`${SUMMARY} ${BACK_TO_PACKS}`))
       this.nextPackSkip = undefined;
-    const next = event.target.closest<HTMLElement>(`${SUMMARY} ${NEXT_PACK}`);
+    const summary = event.target.closest(SUMMARY);
+    const next = summary && nextPackButton(summary);
     const { packOpeningHotkeysEnabled, autoSkipOpening } = this.settings();
     // Both mouse and the Next Pack hotkey activate the same native button.
     if (
       next &&
-      available(next) &&
+      next.contains(event.target) && available(next) &&
       !event.defaultPrevented &&
       packOpeningHotkeysEnabled &&
       autoSkipOpening &&

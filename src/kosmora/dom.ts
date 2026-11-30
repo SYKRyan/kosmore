@@ -9,7 +9,10 @@ export function isFusionPage(pathname = location.pathname) {
   return pathname === "/fusion" || pathname === "/fusion/";
 }
 export function isCardGridPage(pathname = location.pathname) {
-  return isFusionPage(pathname) || pathname === "/collection" || pathname === "/collection/";
+  return isFusionPage(pathname) || isCollectionPage(pathname);
+}
+export function isCollectionPage(pathname = location.pathname) {
+  return pathname === "/collection" || pathname === "/collection/";
 }
 export function inFusionReview(anchor?: Element | null) {
   return isFusionPage() && !!anchor?.closest(FUSION_REVIEW_GRID);
@@ -60,9 +63,9 @@ export function* cardOverlayCandidates(
     yield container;
   }
 }
-export function overlayContext(root: HTMLElement, doc = document) {
+export function overlayContext(root: HTMLElement, doc = document, albumPreview = false) {
   return root.isConnected && cardOverlaysAllowed(root) &&
-    root.querySelector('.kc-img,[data-testid="card-corner"]') ? resolveCard(root, doc) : null;
+    root.querySelector('.kc-img,[data-testid="card-corner"]') ? resolveCard(root, doc, albumPreview) : null;
 }
 export function cardOverlayTargets(doc = document, scope: Document | Element = doc) {
   const targets = new Map<HTMLElement, CardContext>();
@@ -78,6 +81,7 @@ function normalize(s: string | null | undefined): string | undefined {
 export function resolveCard(
   target: Element,
   doc: Document = document,
+  albumPreview = false,
 ): CardContext | null {
   if (target.closest(`#${HOST_ID},#${FRIEND_TOOLTIP_ID},.kc-back,[hidden],${FUSION_ANIMATION}`))
     return null;
@@ -123,7 +127,9 @@ export function resolveCard(
     reveal?.querySelector<HTMLElement>(".ko-face-front .kc-article");
   const root = batchRow ?? pickable ?? activityLink ?? article ?? linked;
   if (!root) return null;
-  if (root.closest('[aria-hidden="true"],[hidden],[inert]')) return null;
+  const hidden = root.closest('[aria-hidden="true"],[hidden],[inert]');
+  if (hidden && !(albumPreview && hidden.matches('.album-fan[aria-hidden="true"]:not([hidden],[inert])') &&
+      !hidden.parentElement?.closest('[aria-hidden="true"],[hidden],[inert]'))) return null;
   if (root.closest(".ko-face-back")) return null;
   const link = batchRow ? null : linked ?? root.closest<HTMLAnchorElement>('a[href*="/card/"]');
   const linkUrl = link?.getAttribute("href")

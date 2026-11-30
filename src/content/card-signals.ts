@@ -102,6 +102,7 @@ export class CardSignalProvider {
       | "peekAuction"
       | "peekHistory"
     >,
+    private onFriendCardsNeeded?: () => void,
   ) {}
   reset() {
     this.abort.abort();
@@ -451,6 +452,8 @@ export class CardSignalProvider {
                 saved &&
                 [...saved.reminders.values()].some((r) => r.families.length)
               ) {
+                signal.throwIfAborted();
+                this.onFriendCardsNeeded?.();
                 const card = await insights();
                 if (card.families)
                   publish({
