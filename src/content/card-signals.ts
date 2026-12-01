@@ -41,6 +41,13 @@ export interface CardSignals {
 export function overlaySalePrice(signals: CardSignals, useMedian: boolean) {
   return useMedian ? signals.medianPrice : signals.lastSale?.price;
 }
+export function cachedSaleSignals(hit: ReturnType<NonNullable<KosmoraClient["peekHistory"]>>) {
+  const now = Date.now();
+  if (!hit || now - hit.until >= 86_400_000) return;
+  const lastSale = latestSale(hit.value);
+  if (lastSale ? Date.parse(lastSale.soldAt) >= now - 30 * 86_400_000 : hit.value.median != null)
+    return { saleHistory: true, lastSale, medianPrice: hit.value.median ?? undefined, staleLastSale: hit.stale };
+}
 export function sameOverlaySignals(a: CardSignals, b: CardSignals) {
   return (
     a === b ||
@@ -326,19 +333,8 @@ export class CardSignalProvider {
                 return;
               }
               if (settings.showLastSalePriceOverlay) {
-                const hit = this.client.peekHistory?.(id, displayedFinish);
-                const now = Date.now();
-                if (hit && now - hit.until < 86_400_000) {
-                  const cached = latestSale(hit.value);
-                  const recent = cached && Date.parse(cached.soldAt) >= now - 30 * 86_400_000;
-                  if (recent || (!cached && hit.value.median != null))
-                    publish({
-                      saleHistory: true,
-                      lastSale: cached,
-                      medianPrice: hit.value.median ?? undefined,
-                      staleLastSale: hit.stale,
-                    });
-                }
+                const cached = cachedSaleSignals(this.client.peekHistory?.(id, displayedFinish));
+                if (cached) publish(cached);
               }
               const history = await this.client.history(
                 id,

@@ -697,6 +697,10 @@ h3 {
 .album-add:has(small) {
   justify-content: space-between;
 }
+.album-add .album-stale {
+  opacity: .72;
+  white-space: normal;
+}
 .album-name {
   display: block;
   width: 100%;

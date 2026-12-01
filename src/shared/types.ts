@@ -13,6 +13,7 @@ export interface Variant {
 }
 export interface CardContext {
   subjectId: string;
+  rarity?: SaleRarity;
   numberOne?: boolean;
   copyId?: string;
   name: string;
@@ -102,6 +103,7 @@ export interface Album {
   name: string;
   items: number;
   contains?: boolean;
+  confirmedAt?: number;
   containsCount?: number;
 }
 export interface AlbumMembership {
@@ -163,9 +165,12 @@ export interface Settings {
   showPriceWarning: boolean;
   collectionShowPriceWarning: boolean;
   collectionWarningThreshold: number;
+  collectionWarningOmitMythic: boolean;
   albumsShowPriceWarning: boolean;
   albumsWarningThreshold: number;
+  albumsWarningOmitMythic: boolean;
   packWarningThreshold: number;
+  packWarningOmitMythic: boolean;
   cardOverlaysEnabled: boolean;
   disableCardOverlaysInPulsar: boolean;
   disableCardOverlaysInVortex: boolean;
@@ -237,7 +242,9 @@ export interface KosmoraClient {
   ownAuctionFor?(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: import("./services").ServicesListing): Promise<string>;
   saleStatus?(id: string, finish?: Finish): boolean | undefined;
   saleHighlight?(id: string, finish: Finish): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
-  observeCardIds?(ids: string[], prefetch?: boolean): void;
+  observeCardIds?(ids: string[], prefetch?: boolean): void | Promise<void>;
+  prepareReviewCards?(ids: string[], signal: AbortSignal): Promise<void>;
+  peekReviewCard?(id: string): import("./services").ServicesCard | undefined;
   collectionCards?(ids: string[], ahead: boolean): Promise<string[]>;
   readonly displayAccount?: Account;
   hasInteractiveReads?(): boolean;
@@ -327,7 +334,6 @@ export interface KosmoraClient {
   albums(
     subjectId?: string,
     signal?: AbortSignal,
-    fresh?: boolean,
   ): Promise<Album[]>;
   tooltipCopies(
     context: CardContext,
@@ -335,7 +341,7 @@ export interface KosmoraClient {
     pinnedAlbums: boolean,
     signal?: AbortSignal,
   ): Promise<{ copies?: OwnedCopy[]; chosen?: OwnedCopy; problem?: string }>;
-  add(albumId: string, copy: OwnedCopy, expectedAccount: string): Promise<void>;
+  add(albumId: string, copy: OwnedCopy, expectedAccount: string): Promise<"added" | "present">;
   remove(
     albumId: string,
     subjectId: string,

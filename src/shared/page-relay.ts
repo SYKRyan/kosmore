@@ -17,6 +17,14 @@ export interface RelayPreferences {
   listingPrices: boolean;
 }
 export const RELAY_PACK = "kosmore.packData";
+export const RELAY_ALBUMS = "kosmore.albumData";
+export interface AlbumRelayMessage {
+  type: typeof RELAY_ALBUMS;
+  subject?: string;
+  startedAt: number;
+  confirmedAt: number;
+  data: unknown;
+}
 export const BEFORE_PACK_CARD_FOCUS = "kosmore.beforePackCardFocus";
 export type PackRelayMessage = {
   type: typeof RELAY_PACK;

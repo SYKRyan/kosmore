@@ -20,6 +20,7 @@ import { finishOf } from "../shared/sale-observations";
 import { validFinish } from "../shared/sale-status";
 import { validRecordedListing, type ListingReceipt, type RecordedListing } from "./listing-capture";
 import { ReadCache } from "../shared/cache";
+import { AlbumCache, membershipAge } from "../shared/album-cache";
 import {
   RequestScheduler,
   requestPriority,
@@ -80,6 +81,10 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+function definitiveWriteFailure(error: unknown) {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 &&
+    error.status !== 408 && error.status !== 409;
 }
 export class GameClient implements KosmoraClient {
   private reads = new ReadCache(40, 300_000);
@@ -172,7 +177,6 @@ export class GameClient implements KosmoraClient {
   }
   private observedHistory = new Map<string, MarketHistory>();
   private observedInterest = new Map<string, InterestEntry[]>();
-  private albumReads = new ReadCache(100, 10_000);
   private ownedReads = new ReadCache(80, 30_000);
   private openingReads = new ReadCache(60);
   private packReads = new ReadCache(1, 0);
@@ -188,6 +192,7 @@ export class GameClient implements KosmoraClient {
     (subjectId: string, history: MarketHistory, loadedAt: number) => void
   >();
   private lastAccount?: Account;
+  private verifiedSince = 0;
   private accountObservedAt = 0;
   private identityHint?: string;
   private inventory?: { key: string; at: number; ids: string[] };
@@ -290,6 +295,7 @@ export class GameClient implements KosmoraClient {
   constructor(
     private fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
     private nativeReads?: NativeReadCache,
+    private albumCache = new AlbumCache(),
   ) {}
   onAccountChange(listener: () => void) {
     this.accountListeners.add(listener);
@@ -317,7 +323,6 @@ export class GameClient implements KosmoraClient {
     this.observedInterest.clear();
     for (const cache of [
       this.reads,
-      this.albumReads,
       this.ownedReads,
       this.openingReads,
       this.packReads,
@@ -464,6 +469,7 @@ export class GameClient implements KosmoraClient {
         this.identityHint = next.key;
         this.lastAccount = next;
         this.accountObservedAt = Date.now();
+        if (firstVerification || changed) this.verifiedSince = this.accountObservedAt;
         if (changed) for (const listener of this.accountListeners) listener();
         if (firstVerification || changed) this.onVerifiedAccount?.(next);
         if (firstVerification) this.listingsChanged(next.key);
@@ -474,6 +480,7 @@ export class GameClient implements KosmoraClient {
     );
   }
   clearServiceViews() {
+    this.reviewPeeks.clear();
     this.cardViews.clear();
     this.privateViews.clear();
     this.pendingViews.clear();
@@ -481,6 +488,7 @@ export class GameClient implements KosmoraClient {
     this.nativeSaleBaselines.clear();
   }
   serviceCardChanged(id: string, fetchedAt?: number) {
+    this.reviewPeeks.delete(id);
     const view = this.cardViews.get(id);
     if (
       view &&
@@ -497,11 +505,51 @@ export class GameClient implements KosmoraClient {
     this.pendingViews.delete(id + ":peek");
     return true;
   }
-  observeCardIds(ids: string[], prefetch = false) {
+  async observeCardIds(ids: string[], prefetch = false) {
+    const batches = [];
     for (let i = 0; i < ids.length; i += 500)
-      void request({ op: prefetch ? "servicesPrefetch" : "servicesObserve", ids: ids.slice(i, i + 500) }).catch(
+      batches.push(request({ op: prefetch ? "servicesPrefetch" : "servicesObserve", ids: ids.slice(i, i + 500) }).catch(
         () => {},
-      );
+      ));
+    await Promise.all(batches);
+  }
+  private reviewPeeks = new Map<string, Promise<void>>();
+  peekReviewCard(id: string) {
+    const view = this.cardViews.get(id);
+    if (view && !view.stale && view.until > Date.now()) return view.card;
+  }
+  async prepareReviewCards(ids: string[], signal: AbortSignal) {
+    const needed = [...new Set(ids)].filter(id => !this.peekReviewCard(id));
+    const version = this.accountVersion;
+    const account = this.lastAccount?.key;
+    const waiting = new Set<Promise<void>>();
+    const missing = needed.filter(id => {
+      const pending = this.reviewPeeks.get(id);
+      if (pending) waiting.add(pending);
+      return !pending;
+    });
+    for (let start = 0; start < missing.length; start += 100) {
+      const batch = missing.slice(start, start + 100);
+      const pending = request<Record<string, CardView>>({ op: "servicesPeek", ids: batch, account })
+        .then(views => {
+          if (signal.aborted || this.accountVersion !== version) return;
+          for (const id of batch) {
+            const view = views[id];
+            if (!view?.card || this.reviewPeeks.get(id) !== pending ||
+                (this.cardViews.get(id)?.fetchedAt ?? -1) > (view.fetchedAt ?? 0)) continue;
+            this.remember(this.cardViews, id, { ...view, listings: undefined });
+            if (account && this.lastAccount?.key === account && view.listings &&
+                (this.privateViews.get(id)?.listingsAsOf ?? -1) <= (view.listingsAsOf ?? 0))
+              this.remember(this.privateViews, id, view);
+          }
+        }).finally(() => {
+          for (const id of batch)
+            if (this.reviewPeeks.get(id) === pending) this.reviewPeeks.delete(id);
+        });
+      for (const id of batch) this.reviewPeeks.set(id, pending);
+      waiting.add(pending);
+    }
+    await Promise.all(waiting);
   }
   collectionCards(ids: string[], ahead: boolean) {
     return request<string[]>({ op: ahead ? "servicesCollectionAhead" : "servicesCollectionVisible", ids }).catch(() => []);
@@ -1231,17 +1279,48 @@ export class GameClient implements KosmoraClient {
   async albums(
     id?: string,
     signal?: AbortSignal,
-    fresh = false,
   ): Promise<Album[]> {
-    const path = `/albums${id ? `?contains=${subjectId(id)}` : ""}`;
-    return this.cached(
-      this.albumReads,
-      path,
-      async (shared) => parseAlbums(await this.read(path, shared)),
-      signal,
-      fresh,
-      [path],
-    );
+    const account = (this.lastAccount ?? await this.account(signal, false)).key;
+    const version = this.accountVersion;
+    const catalog = await this.albumCache.catalog(account, async () => {
+      // Other tabs and subsequent tooltips can use this request even if its opener closes.
+      const rows = parseAlbums(await this.read("/albums"));
+      this.checkAlbumAccount(account, version);
+      return rows;
+    });
+    const evidence = id ? await this.albumCache.forSubject(account, subjectId(id)) : {};
+    signal?.throwIfAborted();
+    this.checkAlbumAccount(account, version);
+    return catalog.map(album => ({ ...album, ...evidence[album.id] }));
+  }
+  private checkAlbumAccount(account: string, version: number) {
+    if (this.lastAccount?.key !== account || this.accountVersion !== version)
+      throw new DOMException("Your Kosmora account changed. Reopen the tooltip.", "AbortError");
+  }
+  private async checkMembership(account: string, version: number, album: string, id: string) {
+    this.checkAlbumAccount(account, version);
+    const started = Date.now();
+    const rows = parseAlbums(await this.read("/albums?contains=" + id));
+    this.checkAlbumAccount(account, version);
+    await this.cacheAlbumResponse(account, rows, started, id, Date.now());
+    this.checkAlbumAccount(account, version);
+    const present = rows.find(row => row.id === album)?.contains;
+    if (present === undefined) throw new Error("Album membership could not be verified.");
+    return present;
+  }
+  async observeAlbums(raw: unknown, observedAt: number, id?: string, confirmedAt = observedAt) {
+    const account = this.lastAccount;
+    if (!account || !Number.isSafeInteger(observedAt) || !Number.isSafeInteger(confirmedAt) ||
+        observedAt < this.verifiedSince || observedAt > confirmedAt || confirmedAt > Date.now()) return;
+    await this.cacheAlbumResponse(account.key, parseAlbums(raw), observedAt, id && subjectId(id), confirmedAt);
+  }
+  private async cacheAlbumResponse(account: string, rows: Album[], at: number, id: string | undefined, confirmedAt: number) {
+    await this.albumCache.observeCatalog(account, rows, at);
+    if (id) {
+      const facts: Record<string, boolean> = {};
+      for (const row of rows) if (row.contains !== undefined) facts[row.id] = row.contains;
+      if (Object.keys(facts).length) await this.albumCache.confirm(account, id, facts, confirmedAt, at);
+    }
   }
   async tooltipCopies(
     context: CardContext,
@@ -1390,102 +1469,75 @@ export class GameClient implements KosmoraClient {
     if (candidates.length !== 1) return undefined;
     return candidates[0].instanceId;
   }
-  async remove(
-    albumId: string,
-    id: string,
-    expectedAccount: string,
-  ): Promise<void> {
-    uuid(albumId);
-    id = subjectId(id);
-    const key = `${albumId}:${id}`;
-    if (this.writes.has(key))
-      throw new Error("An album update is already in progress.");
+  private async albumAction<T>(account: string, album: string, subject: string, action: () => Promise<T>) {
+    const key = `kosmore.albumAction.${account}.${album}.${subject}`;
+    const busy = () => new Error("An album update is already in progress.");
+    if (this.writes.has(key)) throw busy();
     this.writes.add(key);
     try {
-      if ((await this.account()).key !== expectedAccount)
-        throw new Error("Your Kosmora account changed. Reopen the tooltip.");
-      const album = (await this.albums(id, undefined, true)).find(
-        (a) => a.id === albumId,
-      );
-      if (!album) throw new Error("This album is no longer available.");
-      if (album.contains === undefined)
-        throw new Error("Album membership could not be verified.");
-      if (!album.contains) return;
-      try {
-        await this.send(`/albums/${albumId}/items/${id}`, "DELETE");
-      } catch (error) {
-        // A failed response can follow a committed removal. Confirm it without
-        // repeating the mutation or turning it into an add/remove toggle.
-        const refreshed = await this.albums(id, undefined, true).catch(
-          () => null,
-        );
-        if (refreshed?.find((a) => a.id === albumId)?.contains !== false)
-          throw error;
-      }
-      this.albumReads.clear();
-      if (
-        (await this.albums(id, undefined, true)).find((a) => a.id === albumId)
-          ?.contains !== false
-      )
-        throw new Error(
-          "The removal could not be confirmed. Refresh membership before trying again.",
-        );
+      if (!globalThis.navigator?.locks) return await action();
+      return await navigator.locks.request(key, { ifAvailable: true }, lock => {
+        if (!lock) throw busy();
+        return action();
+      });
     } finally {
       this.writes.delete(key);
     }
   }
-  async add(
-    albumId: string,
-    copy: OwnedCopy,
-    expectedAccount: string,
-  ): Promise<void> {
+  async remove(albumId: string, id: string, expectedAccount: string): Promise<void> {
+    uuid(albumId);
+    id = subjectId(id);
+    await this.albumAction(expectedAccount, albumId, id, async () => {
+      await this.account();
+      const version = this.accountVersion;
+      this.checkAlbumAccount(expectedAccount, version);
+      const hit = (await this.albumCache.forSubject(expectedAccount, id))[albumId];
+      const present = membershipAge(hit?.confirmedAt) === "fresh" ? hit.contains :
+        await this.checkMembership(expectedAccount, version, albumId, id);
+      if (!present) return;
+      this.checkAlbumAccount(expectedAccount, version);
+      let failure: unknown;
+      try {
+        await this.send(`/albums/${albumId}/items/${id}`, "DELETE");
+      } catch (error) {
+        if (definitiveWriteFailure(error)) throw error;
+        failure = error;
+      }
+      // A lost response can follow a committed deletion. Never repeat the write.
+      const stillPresent = await this.checkMembership(expectedAccount, version, albumId, id);
+      if (stillPresent) throw failure ?? new Error("The removal could not be confirmed.");
+    });
+  }
+  async add(albumId: string, copy: OwnedCopy, expectedAccount: string): Promise<"added" | "present"> {
     uuid(albumId);
     uuid(copy.id);
-    subjectId(copy.subjectId);
-    const key = `${albumId}:${copy.subjectId}`;
-    if (this.writes.has(key))
-      throw new Error("An album update is already in progress.");
-    this.writes.add(key);
-    try {
-      await this.verifiedCopy(copy.subjectId, copy.id, expectedAccount);
-      const album = (await this.albums(copy.subjectId, undefined, true)).find(
-        (a) => a.id === albumId,
-      );
-      if (!album) throw new Error("This album is no longer available.");
-      if (album.contains) return;
-      if (album.contains === undefined)
-        throw new Error("Album membership could not be verified.");
+    const id = subjectId(copy.subjectId);
+    return this.albumAction(expectedAccount, albumId, id, async () => {
+      await this.verifiedCopy(id, copy.id, expectedAccount);
+      const version = this.accountVersion;
+      const hit = (await this.albumCache.forSubject(expectedAccount, id))[albumId];
+      this.checkAlbumAccount(expectedAccount, version);
+      if (hit?.contains && membershipAge(hit.confirmedAt) === "fresh") return "present";
+      let added: unknown, failure: unknown;
       try {
-        object(
-          await this.send(`/albums/${albumId}/items`, "POST", {
-            subjectIds: [copy.subjectId],
-            copyId: copy.id,
-          }),
-        );
+        const reply = await this.send(`/albums/${albumId}/items`, "POST", {
+          subjectIds: [id], copyId: copy.id,
+        });
+        added = object(reply).added;
       } catch (error) {
-        // A timeout can occur after the server committed. Reconcile, but never repeat the POST.
-        const refreshed = await this.albums(
-          copy.subjectId,
-          undefined,
-          true,
-        ).catch(() => null);
-        if (!refreshed?.find((a) => a.id === albumId)?.contains) {
-          if (error instanceof ApiError && error.status === 409)
-            throw new ApiError("This album may be full (409).", 409);
-          throw error;
-        }
+        if (definitiveWriteFailure(error)) throw error;
+        failure = error;
       }
-      this.albumReads.clear();
-      if (
-        !(await this.albums(copy.subjectId, undefined, true)).find(
-          (a) => a.id === albumId,
-        )?.contains
-      )
-        throw new Error(
-          "The update could not be confirmed. Refresh membership before trying again.",
-        );
-    } finally {
-      this.writes.delete(key);
-    }
+      this.checkAlbumAccount(expectedAccount, version);
+      if (added === 0 || added === 1) {
+        await this.albumCache.confirm(expectedAccount, id, { [albumId]: true }, Date.now());
+        return added === 1 ? "added" : "present";
+      }
+      // Only an ambiguous outcome needs the native membership endpoint.
+      if (await this.checkMembership(expectedAccount, version, albumId, id)) return "present";
+      if (failure instanceof ApiError && failure.status === 409)
+        throw new ApiError("This album may be full (409).", 409);
+      throw failure ?? new Error("The addition could not be confirmed.");
+    });
   }
 }

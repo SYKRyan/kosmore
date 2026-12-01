@@ -66,7 +66,9 @@ export class TooltipButtons {
     if (entry && !entry.button.hidden)
       entry.button.focus({ preventScroll: true });
   }
-  showing(context: CardContext) {
+  blocksHover(context: CardContext) {
+    // Review cards can receive pointer or focus events before the grid scan reaches them.
+    if (inFusionReview(context.anchor) && this.usesButton(context.anchor)) return true;
     const entry = this.entryFor(context);
     return !!entry?.host.isConnected && !entry.button.hidden;
   }

@@ -173,6 +173,10 @@ test("uses the unified Services response on a cold cache, then reuses it across 
           }
           if (route === "/v1/cards/details") {
             state.batches.push(body);
+            if (body.ids.includes("900998")) {
+              await new Promise<void>(resolve => Object.assign(state, { finishReviewRequest: resolve }));
+              return Response.json({ cards: [{ id: "900998", status: "notFound" }] });
+            }
             if (body.ids.includes("20000"))
               await new Promise<void>((resolve) => Object.assign(state, { releaseHaul: resolve }));
             if (body.ids.includes("502"))
@@ -935,6 +939,68 @@ test("uses the unified Services response on a cold cache, then reuses it across 
         console.log("200-card scroll, highlights " + (enabled ? "on" : "off"), await sample());
       }
       expect(await totals()).toEqual(fullyWarm);
+    });
+    await test.step("What Goes keeps cached finishes selectable while an uncached card is pending", async () => {
+      await worker.evaluate(async () => {
+        const key = "kosmore.settings", saved = await chrome.storage.local.get(key);
+        await chrome.storage.local.set({ [key]: { ...(saved[key] as object), showPriceWarning: true,
+          cardOverlaysEnabled: true, fusionSettingsEnabled: true, fusionShowPriceWarning: true, fusionWarningThreshold: 10,
+          useMedianOverlayPrice: false, showLastSalePriceOverlay: true, showSaleHistoryOverlay: true,
+          showOnSaleOverlay: false, showActiveAuctionsOverlay: false, showFriendInterestOverlay: false, showQuestOverlay: false } });
+      });
+      const review = await context.newPage();
+      const url = "https://kosmora.io/fusion?reviewPrep=1";
+      const tile = (id: string, finish = "kc-rare") => `<li class="pick">${face(id, "Card", finish)}
+        <button class="pick-hit" onclick="this.setAttribute('aria-pressed','true')">Keep</button></li>`;
+      await review.route(url, route => route.fulfill({ contentType: "text/html", body: `
+        <style>ul{display:flex;gap:24px}.pick{position:relative;width:140px;height:180px}
+        .pick img{width:70px}.pick-hit{position:absolute;inset:0;width:100%;opacity:0}</style>
+        <button id="opener" onclick="document.querySelector('dialog').showModal()">See them all and keep some</button>
+        <dialog><h2>What Goes</h2><button onclick="this.closest('dialog').close()">Done</button>
+        <ul data-testid="mf-list">${tile("900998")}${tile("1001")}${tile("1001", "kc-veil")}</ul></dialog>` }));
+      await review.route("**/api/fusion/cards*", route => route.fulfill({ json: {
+        items: ["900998", "1001", "1001"].map(subjectId => ({ subjectId })),
+      } }));
+      await review.goto(url);
+      await review.evaluate(() => fetch("/api/fusion/cards").then(r => r.json()));
+      const star = review.getByRole("status", { name: "Preparing What Goes cards." });
+      const opener = review.locator("#opener");
+      await expect(review.locator("#opener + [data-kosmore-review-status]")).toBeVisible();
+      await expect(star.locator(".kosmore-star")).toHaveCSS("animation-name", "spin");
+      await review.emulateMedia({ reducedMotion: "reduce" });
+      await expect(star.locator(".kosmore-star")).toHaveCSS("animation-name", "none");
+      await opener.click();
+      await expect(review.locator("h2 > [data-kosmore-review-status]")).toBeVisible();
+      await expect(star).toHaveCount(1);
+      const tiles = review.locator("dialog li");
+      await expect(tiles.nth(1).locator(".sale .badge-price")).toHaveText("$6.5");
+      await expect(tiles.nth(2).locator(".sale .badge-price")).toHaveText("$12.5");
+      await expect(tiles.nth(2).locator("article")).toHaveAttribute("data-kosmore-fusion-price-warning", "");
+      await expect(tiles.nth(1).locator("article")).not.toHaveAttribute("data-kosmore-fusion-price-warning");
+      await tiles.nth(2).getByRole("button", { name: "Keep" }).click();
+      await expect(tiles.nth(2).locator(".pick-hit")).toHaveAttribute("aria-pressed", "true");
+      await expect(review.locator("#kosmore-root")).toHaveCount(0);
+      await review.locator("h2").evaluate(node => node.remove());
+      await expect(review.locator("[data-kosmore-review-status] + ul")).toBeVisible();
+      await review.getByText("Done").click();
+      await expect(review.locator("#opener + [data-kosmore-review-status]")).toBeVisible();
+      await expect.poll(() => worker.evaluate(() => !!(globalThis as any).servicesFixture.finishReviewRequest)).toBe(true);
+      await worker.evaluate(() => (globalThis as any).servicesFixture.finishReviewRequest());
+      await expect(star).toHaveCount(0);
+      await tiles.first().evaluate(node => node.remove());
+      const mounted = await review.evaluateHandle(() => {
+        let count = 0;
+        new MutationObserver(records => {
+          for (const r of records) for (const node of r.addedNodes)
+            if (node instanceof Element && node.matches("[data-kosmore-review-status]")) count++;
+        }).observe(document.body, { childList: true, subtree: true });
+        return () => count;
+      });
+      await opener.click();
+      await expect(tiles.last().locator(".sale .badge-price")).toHaveText("$12.5");
+      await review.waitForTimeout(250);
+      expect(await mounted.evaluate(read => read())).toBe(0);
+      await review.close();
     });
   } finally {
     await context.close();

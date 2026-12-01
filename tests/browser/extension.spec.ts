@@ -111,8 +111,9 @@ test.beforeAll(async () => {
           path === `/api/albums/${ALBUM_A}/items` &&
           req.method() === "POST"
         ) {
+          const added = membership ? 0 : 1;
           membership = true;
-          await route.fulfill({ json: { added: 1 } });
+          await route.fulfill({ json: { added } });
           return;
         }
         if (
@@ -282,6 +283,8 @@ test.beforeEach(async () => {
         Object.keys(all).filter(
           (key) =>
             key.startsWith("kosmore.friend.") ||
+            key.startsWith("kosmore.albumCatalog.") ||
+            key.startsWith("kosmore.albumMembership.") ||
             key.startsWith("kosmore.listingRecord."),
         ),
       );
@@ -1613,17 +1616,134 @@ test("mobile friendly: full-screen hover tooltips close from the buffer even wit
   await expect(popup).toHaveCount(0);
 });
 
+async function cacheMembership(contains: boolean, ageMs = 0) {
+  await worker.evaluate(async ({ id, contains, ageMs }) => {
+    await chrome.storage.local.set({
+      "kosmore.albumMembership.fixtureplayer": { "42": { [id]: { contains, confirmedAt: Date.now() - ageMs } } },
+    });
+  }, { id: ALBUM_A, contains, ageMs });
+}
+
+test("open pinned albums age locally and share duplicate, added and removed membership across tabs", async () => {
+  const other = await context.newPage();
+  const membershipReads: string[] = [];
+  const count = (req: import("@playwright/test").Request) => {
+    const url = new URL(req.url());
+    if (url.pathname === "/api/albums" && url.searchParams.has("contains")) membershipReads.push(url.href);
+  };
+  context.on("request", count);
+  try {
+    await cacheMembership(false, 310_000);
+    await pulsarSettings({ closeTooltipWhenAddedToAlbum: true });
+    for (const tab of [page, other]) {
+      await tab.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+      await tab.locator(".ko-grid-open").first().hover();
+      const tile = tab.locator(".album-add").first();
+      await expect(tile).toContainText("Last known: not added");
+      await expect(tile).toBeEnabled();
+      await expect(tile).toHaveAccessibleDescription("Unverified. Based on last-known album membership.");
+      await expect(tile.locator("time")).toHaveCount(0);
+      await expect(tile).toHaveAttribute("title", "Space & discovery. Unverified. Based on last-known album membership.");
+    }
+    const tile = other.locator(".album-add").first();
+    membership = true;
+    await tile.click();
+    await expect(other.locator(".album-status")).toHaveText("Already added.");
+    await expect(page.locator(".album-add").first()).toBeDisabled();
+    expect(writeRequests).toBe(1);
+    expect(membershipReads).toHaveLength(0);
+
+    // Replicate evidence near each boundary while both popups remain open.
+    await cacheMembership(true, 298_500);
+    await expect(tile).toBeDisabled();
+    await expect(tile).toContainText("Last known: already added");
+    await expect(tile).toBeEnabled();
+    await expect(other.locator(".album-remove")).toBeEnabled();
+    await expect(other.locator(".album-remove")).toHaveAccessibleDescription(/Unverified/);
+    expect(await tile.locator("small").evaluate(el => getComputedStyle(el).opacity)).toBe("0.72");
+    expect(await tile.evaluate(el => getComputedStyle(el).opacity)).toBe("1");
+    expect(await other.locator(".album-remove").evaluate(el => getComputedStyle(el).opacity)).toBe("1");
+    await cacheMembership(false, 86_700_000 - 1500);
+    await expect(tile).toContainText("Last known: not added");
+    await expect(tile.locator("small")).toHaveCount(0);
+    await expect(tile).toBeEnabled();
+    await expect(tile).not.toHaveAttribute("aria-description");
+    await expect(tile.locator("time")).toHaveCount(0);
+    expect(membershipReads).toHaveLength(0);
+
+    await cacheMembership(true, 310_000);
+    membership = false;
+    await other.locator(".album-remove").click();
+    await expect(other.locator(".album-remove")).toHaveCount(0);
+    await expect(page.locator(".album-remove")).toHaveCount(0);
+    expect(membershipReads).toHaveLength(1);
+    expect(writeRequests).toBe(1);
+    await cacheMembership(true, 310_000);
+    await expect(tile).toContainText("Last known: already added");
+    await tile.click();
+    await expect(other.locator("#kosmore-root")).toHaveCount(0);
+    await expect(page.locator(".album-add").first()).toBeDisabled();
+    expect(membershipReads).toHaveLength(1);
+    expect(writeRequests).toBe(2);
+  } finally {
+    context.off("request", count);
+    await other.close();
+  }
+});
+
+test("two tabs share a pending album list and serialize competing adds for the same subject", async () => {
+  const other = await context.newPage();
+  let releaseList!: () => void, releasePost!: () => void;
+  const list = new Promise<void>(done => { releaseList = done; });
+  const post = new Promise<void>(done => { releasePost = done; });
+  let lists = 0, posts = 0;
+  const catalog = async (route: Route) => {
+    lists++;
+    await list;
+    await route.fulfill({ json: albums() });
+  };
+  const add = async (route: Route) => {
+    posts++;
+    await post;
+    await route.fulfill({ json: { added: 1 } });
+  };
+  await context.route("**/api/albums", catalog);
+  await context.route(`**/api/albums/${ALBUM_A}/items`, add);
+  try {
+    for (const tab of [page, other]) {
+      await tab.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+      await tab.locator(".ko-grid-open").first().hover();
+      await expect(tab.locator(".pinned-albums")).toContainText("Loading your albums");
+    }
+    releaseList();
+    const first = page.locator(".album-add").first(), second = other.locator(".album-add").first();
+    await expect(first).toBeEnabled();
+    await expect(second).toBeEnabled();
+    expect(lists).toBe(1);
+    await first.evaluate(el => (el as HTMLButtonElement).click());
+    await expect.poll(() => posts).toBe(1);
+    await second.click();
+    await expect(other.locator(".album-status.error")).toContainText("already in progress");
+    releasePost();
+    await expect(first).toBeDisabled();
+    await expect(second).toBeDisabled();
+    expect(posts).toBe(1);
+  } finally {
+    releaseList();
+    releasePost();
+    await context.unroute("**/api/albums", catalog);
+    await context.unroute(`**/api/albums/${ALBUM_A}/items`, add);
+    await other.close();
+  }
+});
+
 test("recap overlay resolves repeated subjects to their exact copies and adds to an album above 2,000 cards on an explicit click", async () => {
   albumItems = 2100;
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
   await page.locator(".ko-grid-open").nth(1).hover();
   const popup = page.locator("#kosmore-root");
   await expect(popup).toBeVisible();
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
-  await expect(popup.getByLabel("Owned copy").locator("option").first()).toHaveAttribute("value", COPY_B);
-  await expect(popup.locator(".stats")).toContainText("Standard");
-  await expect(popup.locator(".stats")).toContainText("Shiny");
-  await expect(popup.locator(".stats")).toContainText("Full art");
+  await expect(popup.getByLabel("Owned copy")).toHaveCount(0);
   expect(writeRequests).toBe(0);
   const added = page.waitForRequest(
     (req) =>
@@ -1637,6 +1757,8 @@ test("recap overlay resolves repeated subjects to their exact copies and adds to
     subjectIds: ["42"],
     copyId: COPY_B,
   });
+  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+  await expect(popup.getByLabel("Owned copy").locator("option").first()).toHaveAttribute("value", COPY_B);
   await expect(
     popup.getByRole("button", { name: /Space & discovery.*Already added/ }),
   ).toBeDisabled();
@@ -1655,9 +1777,10 @@ test("a missing pack opening lets the player choose an owned copy in the tooltip
     const popup = page.locator("#kosmore-root");
     const choice = popup.getByLabel("Owned copy");
     const add = popup.locator(".album-add").first();
-    await expect(choice).toHaveValue(COPY_A);
-    await expect(choice.locator("option").first()).toHaveAttribute("value", COPY_A);
     await expect(add).toBeEnabled();
+    await add.click();
+    await expect(choice).toHaveValue("");
+    expect(writeRequests).toBe(0);
     await choice.selectOption(COPY_B);
     await expect(choice).toHaveValue(COPY_B);
     await expect(add).toBeEnabled();
@@ -1668,6 +1791,7 @@ test("a missing pack opening lets the player choose an owned copy in the tooltip
 });
 test("already-added albums show a small red removal action on the right and refresh without closing", async () => {
   membership = true;
+  await cacheMembership(true);
   await worker.evaluate(async () => {
     const saved = (await chrome.storage.local.get("kosmore.settings"))[
       "kosmore.settings"
@@ -1821,9 +1945,12 @@ test("already-added albums show a small red removal action on the right and refr
 });
 test("album removal keeps the default owned copy selected", async () => {
   membership = true;
+  await cacheMembership(true);
   await page.goto("https://kosmora.io/collection");
   await page.locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
+  await expect(popup.locator(".album-remove")).toBeEnabled();
+  await page.evaluate(() => fetch("/api/collection/42"));
   await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
   await popup
     .getByRole("button", { name: "Remove from Space & discovery", exact: true })
@@ -1839,6 +1966,7 @@ test("album removal keeps the default owned copy selected", async () => {
 });
 test("pending removal disables album actions, failure stays visible, and keyboard retry removes membership", async () => {
   membership = true;
+  await cacheMembership(true);
   let release!: () => void,
     started!: () => void,
     failed = true;
@@ -1945,7 +2073,7 @@ test("the opt-in album setting saves, cancels and closes a pinned tooltip only a
     await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
     await page.locator(".ko-grid-open").first().hover();
     const popup = page.locator("#kosmore-root");
-    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+    await expect(popup.locator(".album-add").first()).toBeEnabled();
     await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
     await toggle.check();
     await pinnedToggle.check();
@@ -2118,9 +2246,8 @@ test("an earlier album addition cannot close a newer card tooltip", async () => 
     await expect(popup.locator("h2")).toHaveText("Voyager 1");
     const confirmed = page.waitForResponse(
       (response) =>
-        response.request().method() === "GET" &&
-        new URL(response.url()).pathname === "/api/albums" &&
-        new URL(response.url()).searchParams.get("contains") === "42",
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `/api/albums/${ALBUM_A}/items`,
     );
     release();
     await confirmed;
@@ -2816,7 +2943,7 @@ test("pinned album hotkeys record in the album row and use the available tooltip
     expect(writeRequests).toBe(0);
     await page.locator(".ko-grid-open").nth(1).hover();
     const popup = page.locator("#kosmore-root");
-    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+    await expect(popup.locator(".album-add").first()).toBeEnabled();
     await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
     await popup.getByRole("tab", { name: "Notes", exact: true }).click();
     const notes = popup.getByRole("textbox", {
@@ -2878,6 +3005,9 @@ test("album hotkeys work on collection tooltips before the page handles the key"
   await page.goto("https://kosmora.io/collection?albumHotkeys=1");
   await page.locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
+  await expect(popup.locator(".album-add").first()).toBeEnabled();
+  await page.keyboard.press("j");
+  expect(writeRequests).toBe(0);
   await popup.getByLabel("Owned copy").selectOption(COPY_A);
   await popup.getByRole("tab", { name: "Market", exact: true }).focus();
   await expect(
@@ -4643,11 +4773,10 @@ test("unowned cards show insights but cannot submit an album write", async () =>
   await page.goto("https://kosmora.io/collection");
   await page.locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
+  await popup.locator(".album-add").first().click();
   await expect(
-    popup.getByText("Own a copy of this card to add it to an album.", {
-      exact: true,
-    }),
-  ).toBeVisible();
+    popup.locator(".album-status"),
+  ).toHaveText("Own a copy of this card to add it to an album.");
   await expect(popup.locator(".stats")).toContainText("Standard");
   await expect(
     popup.getByRole("button", { name: "Sell card", exact: true }),
@@ -9980,7 +10109,7 @@ test("performance: repeat hovers reuse reads and album data loads only when pinn
     expect(
       [...counts.keys()].some((path) => path.startsWith("/api/albums")),
     ).toBe(false);
-    // Enabling pins in an already open popup must trigger its deferred album read.
+    // Enabling pins reuses the catalog fetched before the reload.
     await worker.evaluate(async (a) => {
       const saved = (await chrome.storage.local.get("kosmore.settings"))[
         "kosmore.settings"
@@ -9994,7 +10123,7 @@ test("performance: repeat hovers reuse reads and album data loads only when pinn
     );
     expect(
       [...counts.keys()].some((path) => path.startsWith("/api/albums")),
-    ).toBe(true);
+    ).toBe(false);
     expect(writeRequests).toBe(0);
   } finally {
     page.off("request", count);
@@ -10983,6 +11112,7 @@ test("Fusion What Goes temporarily closes pinned tooltips in only the review tab
     await expect(popup).toHaveAttribute("data-pinned", "");
     await expect(friend).toHaveAttribute("data-pinned", "");
     await expect(otherPopup).toHaveAttribute("data-pinned", "");
+    await expect.poll(() => friend.boundingBox()).toMatchObject({ x: friendPin.position.left, y: friendPin.position.top });
     const bounds = await popup.boundingBox(), friendBounds = await friend.boundingBox();
     const otherHost = await otherPopup.elementHandle();
     await page.locator("main .kc-article").hover({ position: { x: 5, y: 5 } });
@@ -11006,7 +11136,7 @@ test("Fusion What Goes temporarily closes pinned tooltips in only the review tab
       await expect(popup).toHaveAccessibleName(/Northern Lights/);
       await expect(friend).toHaveAttribute("data-pinned", "");
       expect(await popup.boundingBox()).toEqual(bounds);
-      expect(await friend.boundingBox()).toEqual(friendBounds);
+      await expect.poll(() => friend.boundingBox()).toEqual(friendBounds);
     }
     await pulsarSettings({ fusionReviewOverlayButton: false, fusionReviewOutsideClickOnly: false });
     await open();
@@ -11034,6 +11164,50 @@ test("Fusion What Goes temporarily closes pinned tooltips in only the review tab
   }
 });
 
+for (const [section, name, path] of [
+  ["collection", "Collection", "/collection"],
+  ["albums", "Albums", "/albums/fixture"],
+  ["pack", "Pack Openings", "/packs/open"],
+] as const) {
+  test(`${name} price warning can exclude Mythic cards`, async () => {
+    const details = serviceDetails("42");
+    details.sales.plain.lastSale.price = "200000001";
+    const service = await mockServiceCard(worker, parseServicesCard(details, "42"));
+    const options = await context.newPage();
+    const url = `https://kosmora.io${path}?omitMythic=1`;
+    const mythic = face("42", "Northern Lights", "kc-mythic").replace(", Rare", ", Mythic");
+    const html = section === "pack" ? `<div class="ko-summary"><ul class="ko-grid"><li>${mythic}</li></ul></div>` : mythic;
+    await page.route(url, route => route.fulfill({ contentType: "text/html", body: html }));
+    try {
+      await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+      const panel = options.locator("#card-overlays");
+      const omit = panel.getByRole("group", { name: `${name} price warning`, exact: true }).getByLabel("Exclude Mythics");
+      const save = panel.getByRole("button", { name: "Save", exact: true });
+      await expect(omit).not.toBeChecked();
+      await panel.getByRole("switch", { name: `Show in ${name}`, exact: true }).check();
+      if (await save.isEnabled()) await save.click();
+      await page.goto(url);
+      const card = page.locator(".kc-article");
+      const warning = `data-kosmore-${section}-price-warning`;
+      await expect(card).toHaveAttribute(warning, "");
+      await omit.check();
+      await save.click();
+      await expect(card).not.toHaveAttribute(warning);
+      await options.reload();
+      await expect(omit).toBeChecked();
+      await expect(panel.getByLabel("Exclude Mythics", { exact: true }).and(panel.locator(":checked"))).toHaveCount(1);
+      await card.locator(".kc").evaluate(face => face.classList.remove("kc-mythic"));
+      await expect(card).not.toHaveAttribute(warning);
+      await card.evaluate(node => node.setAttribute("aria-label", "Northern Lights, Legendary"));
+      await expect(card).toHaveAttribute(warning, "");
+    } finally {
+      await page.unroute(url);
+      await service.evaluate(remove => remove());
+      await options.close();
+    }
+  });
+}
+
 test("Collection and Albums price warnings have separate switches and finish thresholds", async () => {
   const details = serviceDetails("42");
   details.sales.plain.lastSale.price = "10500000";
@@ -11043,6 +11217,9 @@ test("Collection and Albums price warnings have separate switches and finish thr
     await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
     const group = options.locator("#card-overlays");
     const master = group.getByLabel("Show Price Warning", { exact: true });
+    const fusion = group.getByRole("group", { name: "Fusion price warning", exact: true });
+    await expect(fusion.getByLabel("Fusion threshold")).toBeVisible();
+    await expect(fusion.getByRole("checkbox")).toHaveCount(0);
     const collection = group.getByRole("switch", { name: "Show in Collection" });
     const albums = group.getByRole("switch", { name: "Show in Albums" });
     const save = group.getByRole("button", { name: "Save", exact: true });
@@ -11140,6 +11317,33 @@ test("Pack Openings price warning uses its own saved threshold only on summary c
     await options.close();
     await cached.evaluate(remove => remove());
     await page.unroute(route);
+  }
+});
+
+test("Fusion What Goes suppresses hover before a review card's tooltip button mounts", async () => {
+  const url = "https://kosmora.io/fusion?reviewLoading=1";
+  await page.route(url, route => route.fulfill({
+    contentType: "text/html",
+    body: `<dialog open aria-label="What Goes"><ul data-testid="mf-list">
+      <li>${face()}</li><li><a href="/card/43">Loading card</a></li>
+      </ul></dialog>`,
+  }));
+  try {
+    await page.goto(url);
+    const tiles = page.locator("dialog li");
+    await expect(tiles.first().getByRole("button")).toBeVisible();
+    const loadingCard = tiles.last().getByRole("link");
+    await expect(tiles.last().getByRole("button")).toHaveCount(0);
+    await loadingCard.hover();
+    await loadingCard.focus();
+    await page.waitForTimeout(250);
+    const popup = page.locator("#kosmore-root");
+    await expect(popup).toHaveCount(0);
+    await loadingCard.evaluate((link, html) => { link.innerHTML = html; }, face("43", "Voyager"));
+    await loadingCard.getByRole("button", { name: "Open card tooltip for Voyager" }).click();
+    await expect(popup).toContainText("Voyager");
+  } finally {
+    await page.unroute(url);
   }
 });
 

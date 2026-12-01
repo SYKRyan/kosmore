@@ -4,6 +4,8 @@ import {
   cardOverlaysAllowed,
   contextKey,
   isFusionPage,
+  inFusionReview,
+  FUSION_REVIEW_GRID,
   isCardGridPage,
   isCollectionPage,
   OVERLAY_ATTR,
@@ -16,6 +18,7 @@ import type { CardContext, KosmoraClient, Settings } from "../shared/types";
 import { settingsForPage } from "../shared/page-settings";
 import {
   CardSignalProvider,
+  cachedSaleSignals,
   overlaySalePrice,
   sameOverlaySignals,
   type CardSignals,
@@ -27,6 +30,8 @@ import { el } from "./ui";
 import { observePage, affected, CardGridScan, type PageChanges } from "./page-changes";
 import { packSummaryStatus } from "./pack-summary-status";
 import { CollectionLookAhead } from "./collection-look-ahead";
+import { FusionReviewStatus } from "./fusion-review-status";
+import { latestSale } from "../shared/last-sale";
 interface OverlayPosition {
   element: HTMLElement;
   value: string;
@@ -41,6 +46,9 @@ interface Entry {
   previewOnly: boolean;
   done: boolean;
   hasRenderedResult?: boolean;
+  reviewPrepainted?: boolean;
+  reviewNearby?: boolean;
+  reviewObserver?: IntersectionObserver;
   request?: AbortController;
   signals?: CardSignals;
   host?: HTMLElement;
@@ -52,6 +60,12 @@ const FUSION_WARNING = "data-kosmore-fusion-price-warning";
 const PACK_WARNING = "data-kosmore-pack-price-warning";
 const COLLECTION_WARNING = "data-kosmore-collection-price-warning";
 const ALBUMS_WARNING = "data-kosmore-albums-price-warning";
+const OMIT_MYTHIC_KEY = {
+  [FUSION_WARNING]: undefined,
+  [PACK_WARNING]: "packWarningOmitMythic",
+  [COLLECTION_WARNING]: "collectionWarningOmitMythic",
+  [ALBUMS_WARNING]: "albumsWarningOmitMythic",
+} as const;
 
 export function priceWarningForPage(settings?: Settings, pathname = location.pathname) {
   if (!settings?.showPriceWarning || !settings.cardOverlaysEnabled) return;
@@ -161,6 +175,151 @@ export class CardOverlays {
   private notBefore = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private summaryStatus?: ReturnType<typeof packSummaryStatus>;
+  private reviewStatus = new FusionReviewStatus();
+  private reviewScope = new AbortController();
+  private reviewUrl = "";
+  private preparing = new Set<string>();
+  private visibleReview = new Set<Entry>();
+  private reviewPaint = new Set<Entry>();
+  private reviewObservers = new WeakMap<Element, IntersectionObserver>();
+  private reviewStyles?: CSSStyleSheet;
+  private reviewPainter = new CardGridScan(() => this.paintReviewQueue());
+  private paintingReview = false;
+  private reviewStatusFrame = 0;
+  private updateReviewStatus() {
+    if (this.reviewStatusFrame) return;
+    this.reviewStatusFrame = requestAnimationFrame(() => {
+      this.reviewStatusFrame = 0;
+      this.reviewStatus.update(this.enabled() && isFusionPage() && this.reviewUrl === location.href &&
+        (this.preparing.size > 0 || (this.notBefore !== Infinity &&
+          [...this.visibleReview].some(entry => !entry.done && !entry.hasRenderedResult))));
+    });
+  }
+  private resetReview() {
+    this.reviewScope.abort();
+    this.reviewScope = new AbortController();
+    this.preparing.clear();
+    this.visibleReview.clear();
+    this.reviewPaint.clear();
+    this.reviewStatus.update(false);
+    this.reviewUrl = isFusionPage() ? location.href : "";
+  }
+  reviewRouteChanged() {
+    if (this.reviewUrl !== (isFusionPage() ? location.href : "")) this.resetReview();
+  }
+  prepareFusion(ids: string[]) {
+    if (!isFusionPage() || !this.enabled() || !this.client.prepareReviewCards) {
+      void this.client.observeCardIds?.(ids, true);
+      return;
+    }
+    if (this.reviewUrl !== location.href) this.resetReview();
+    const signal = this.reviewScope.signal;
+    const needed = [...new Set(ids)].filter(id => !this.preparing.has(id) && !this.client.peekReviewCard?.(id));
+    for (let start = 0; start < needed.length; start += 100) {
+      const batch = needed.slice(start, start + 100);
+      for (const id of batch) this.preparing.add(id);
+      const prepare = async () => {
+        await this.client.prepareReviewCards!(batch, signal).catch(() => {});
+        if (signal.aborted) return;
+        this.paintVisibleReview(batch);
+        const misses = batch.filter(id => !this.client.peekReviewCard?.(id));
+        if (!misses.length) return;
+        await this.client.observeCardIds?.(misses, true);
+        if (signal.aborted) return;
+        await this.client.prepareReviewCards!(misses, signal);
+        if (!signal.aborted) this.paintVisibleReview(misses);
+      };
+      void prepare().catch(() => {}).finally(() => {
+        if (signal.aborted) return;
+        for (const id of batch) this.preparing.delete(id);
+        this.updateReviewStatus();
+      });
+    }
+    if (needed.length) this.updateReviewStatus();
+  }
+  private paintVisibleReview(ids: string[]) {
+    const ready = new Set(ids);
+    for (const entry of this.visibleReview)
+      if (!entry.done && ready.has(entry.context.subjectId)) this.reviewPaint.add(entry);
+    this.startReviewPaint();
+  }
+  private startReviewPaint() {
+    if (this.paintingReview || !this.reviewPaint.size) return;
+    this.paintingReview = true;
+    this.reviewPainter.run();
+  }
+  private *paintReviewQueue() {
+    for (const entry of this.reviewPaint) {
+      this.reviewPaint.delete(entry);
+      if ((entry.visible || entry.reviewNearby) && !entry.done && this.current(entry, this.generation)) this.prepaint(entry);
+      yield;
+    }
+    this.paintingReview = false;
+    this.updateReviewStatus();
+  }
+  private prepaint(entry: Entry) {
+    const settings = this.settings!;
+    const id = entry.context.subjectId, finish = finishOf(entry.context.variant);
+    const card = this.client.peekReviewCard?.(id);
+    const prices = this.warningForEntry(entry) || (settings.showSaleHistoryOverlay && settings.showLastSalePriceOverlay);
+    if (!card) {
+      const sale = prices && cachedSaleSignals(this.client.peekHistory?.(id, finish));
+      const listing = settings.showActiveAuctionsOverlay && (settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts)
+        ? this.client.peekAuction?.(id, finish) : undefined;
+      const cachedListing = listing?.value.lowestListing && Date.now() - listing.until < 86_400_000;
+      if (sale || cachedListing) {
+        this.render(entry, { onSale: false, quest: false, interestedFriends: 0, activeAuctions: false,
+          saleHistory: false, ...entry.signals, ...sale, ...(cachedListing && {
+            activeAuctions: true, lowestListing: listing.value.lowestListing, auctionFetchedAt: listing.fetchedAt,
+            staleListingPrice: listing.stale,
+          }) });
+        entry.reviewPrepainted = true;
+      }
+      return;
+    }
+    const history = card.markets[finish];
+    const auction = settings.showActiveAuctionsOverlay ? this.client.peekAuction?.(id, finish) : undefined;
+    this.render(entry, {
+      ...entry.signals,
+      onSale: false,
+      interestedFriends: entry.signals?.interestedFriends ?? 0,
+      quest: settings.showQuestOverlay && card.quests.length > 0,
+      saleHistory: !!(prices || settings.showSaleHistoryOverlay) && !!history && (history.count > 0 || !!history.lastSale),
+      lastSale: prices && history ? latestSale(history) : undefined,
+      medianPrice: prices ? history?.median ?? undefined : undefined,
+      activeAuctions: !!auction?.value.count,
+      lowestListing: auction && (settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts)
+        ? auction.value.lowestListing : undefined,
+      auctionFetchedAt: auction?.fetchedAt,
+      marketName: card.name,
+      staleLastSale: false,
+      staleListingPrice: false,
+    });
+    entry.reviewPrepainted = true;
+    entry.hasRenderedResult = !settings.showFriendInterestOverlay &&
+      (!settings.showOnSaleOverlay || this.client.saleStatus?.(id, finish) !== undefined);
+  }
+  private observeReview(entry: Entry, grid: Element) {
+    let observer = this.reviewObservers.get(grid);
+    if (!observer) {
+      let scrollport: Element | null = grid;
+      while (scrollport && !/(auto|scroll|overlay)/.test(getComputedStyle(scrollport).overflowY))
+        scrollport = scrollport.parentElement;
+      observer = new IntersectionObserver(records => {
+        for (const record of records) {
+          const target = this.entries.get(record.target as HTMLElement);
+          if (!target) continue;
+          target.reviewNearby = record.isIntersecting;
+          if (target.reviewNearby && !target.reviewPrepainted && !target.done)
+            this.reviewPaint.add(target);
+        }
+        this.startReviewPaint();
+      }, { root: scrollport, rootMargin: "100% 0px" });
+      this.reviewObservers.set(grid, observer);
+    }
+    entry.reviewObserver = observer;
+    observer.observe(entry.root);
+  }
   constructor(private client: KosmoraClient) {
     this.provider = new CardSignalProvider(client, () => {
       if (this.friendCardsNeeded) return;
@@ -172,10 +331,21 @@ export class CardOverlays {
     this.intersection = new IntersectionObserver((records) => {
       const collection = isCollectionPage();
       const visible: Entry[] = [];
+      const reviewIds: string[] = [];
       for (const record of records) {
         const entry = this.entries.get(record.target as HTMLElement);
         if (!entry) continue;
-        entry.visible = record.isIntersecting && (!collection || record.intersectionRect.width * record.intersectionRect.height > 0);
+        const review = inFusionReview(entry.root);
+        entry.visible = record.isIntersecting && ((!collection && !review) ||
+          record.intersectionRect.width * record.intersectionRect.height > 0);
+        if (review) {
+          if (entry.visible) {
+            this.visibleReview.add(entry);
+            if (!entry.done && !this.client.peekReviewCard?.(entry.context.subjectId))
+              reviewIds.push(entry.context.subjectId);
+            else if (!entry.done && !entry.reviewPrepainted) this.reviewPaint.add(entry);
+          } else this.visibleReview.delete(entry);
+        }
         if (collection && entry.visible && !entry.done && entry.root.isConnected) {
           visible.push(entry);
           if (this.settings?.showOnSaleOverlay) this.renderSaleStatus(entry);
@@ -187,6 +357,9 @@ export class CardOverlays {
         else this.queue.delete(entry);
       }
       if (!document.hidden && this.collectionNeedsDetails()) this.prepareVisible(visible);
+      this.startReviewPaint();
+      if (reviewIds.length && !document.hidden) this.prepareFusion(reviewIds);
+      if (isFusionPage()) this.updateReviewStatus();
       this.pump();
       this.updateSummaryStatus();
     }, { threshold: [0, 0.0001] });
@@ -219,6 +392,8 @@ export class CardOverlays {
     }`;
     document.head.append(style);
     observePage((changes) => {
+      this.reviewRouteChanged();
+      if (this.preparing.size || this.visibleReview.size) this.updateReviewStatus();
       if (
         this.enabled() ||
         this.entries.size ||
@@ -284,7 +459,11 @@ export class CardOverlays {
       [COLLECTION_WARNING]: settingMicros(settings.collectionWarningThreshold)!,
       [ALBUMS_WARNING]: settingMicros(settings.albumsWarningThreshold)!,
     };
-    const thresholdChanged = warning && this.warningThresholds[warning] !== thresholds[warning];
+    const omitKey = warning && OMIT_MYTHIC_KEY[warning];
+    const warningCriteriaChanged = warning && (
+      this.warningThresholds[warning] !== thresholds[warning] ||
+      (omitKey && this.settings?.[omitKey] !== settings[omitKey])
+    );
     this.warningThresholds = thresholds;
     this.settings = settings;
     if (changed || warningChanged) {
@@ -295,15 +474,17 @@ export class CardOverlays {
       this.invalidate(false);
       return;
     }
-    if (priceModeChanged || bidsChanged || thresholdChanged || highlightsChanged)
+    if (priceModeChanged || bidsChanged || warningCriteriaChanged || highlightsChanged)
       for (const entry of this.entries.values()) {
         if (entry.signals && (priceModeChanged || (highlightsChanged && entry.signals.onSale) || (bidsChanged && entry.signals.lowestListing?.bids)))
           this.render(entry, entry.signals, true);
-        else if (thresholdChanged)
+        else if (warningCriteriaChanged)
           this.renderWarning(entry, entry.signals);
       }
   }
   invalidate(clear = true) {
+    if (clear) this.resetReview();
+    else this.reviewRouteChanged();
     this.lookAhead.reset();
     this.friendCardsNeeded = false;
     this.generation++;
@@ -443,9 +624,25 @@ export class CardOverlays {
         yield;
         const context = overlayContext(root, document, albumWarnings);
         if (context && (!summaryOnly || (context.surface === "summary" && this.summaryStatus?.grid.contains(root)))) {
-          targets.set(root, context);
           if (!isCollectionPage() && this.entries.get(root)?.context.subjectId !== context.subjectId)
             discovered.add(context.subjectId);
+          const reviewGrid = isFusionPage() && root.closest(FUSION_REVIEW_GRID);
+          if (reviewGrid) {
+            const previous = this.entries.get(root);
+            if (previous && previous.key !== contextKey(context)) {
+              this.remove(previous);
+              this.entries.delete(root);
+            }
+            if (!this.entries.has(root)) {
+              const entry = this.register(root, context, false);
+              this.observeReview(entry, reviewGrid);
+              // Paint the first screen during discovery. The observer follows the
+              // actual scrollport and prepares the next screen as the user moves.
+              const rect = root.getBoundingClientRect();
+              if (rect.height && rect.bottom > 0 && rect.top < innerHeight) this.prepaint(entry);
+            }
+          }
+          targets.set(root, context);
         }
       }
     if (discovered.size)
@@ -465,7 +662,13 @@ export class CardOverlays {
       ) {
         this.remove(entry);
         this.entries.delete(root);
-      } else if (entry.host && !entry.host.isConnected) {
+        continue;
+      }
+      if (next.rarity !== entry.context.rarity) {
+        entry.context = next;
+        this.renderWarning(entry, entry.signals);
+      }
+      if (entry.host && !entry.host.isConnected) {
         entry.root.append(entry.host);
         if (entry.signals) this.render(entry, entry.signals);
       } else if (
@@ -479,23 +682,20 @@ export class CardOverlays {
     for (const [root, context] of targets) {
       yield;
       if (!root.isConnected || this.entries.has(root)) continue;
-      const entry: Entry = {
-        root,
-        context,
-        key: contextKey(context),
-        visible: false,
-        previewOnly: albumWarnings && !!root.closest('.album-fan[aria-hidden="true"]'),
-        done: false,
-      };
-      this.entries.set(root, entry);
-      if (!isCollectionPage() && !entry.previewOnly && this.settings?.cardOverlaysEnabled && this.settings.showOnSaleOverlay)
-        this.renderSaleStatus(entry);
-      this.intersection.observe(root);
+      const entry = this.register(root, context, albumWarnings && !!root.closest('.album-fan[aria-hidden="true"]'));
       if (isCollectionPage()) this.lookAhead.observe(root);
       if (this.isSummaryEntry(entry)) this.queue.add(entry);
     }
     this.pump();
     this.updateSummaryStatus();
+  }
+  private register(root: HTMLElement, context: CardContext, previewOnly: boolean) {
+    const entry: Entry = { root, context, key: contextKey(context), visible: false, previewOnly, done: false };
+    this.entries.set(root, entry);
+    if (!isCollectionPage() && !previewOnly && this.settings?.cardOverlaysEnabled && this.settings.showOnSaleOverlay)
+      this.renderSaleStatus(entry);
+    this.intersection.observe(root);
+    return entry;
   }
   private mountSummaryStatus() {
     const grid =
@@ -542,6 +742,9 @@ export class CardOverlays {
     return entry.visible || this.isSummaryEntry(entry);
   }
   private remove(entry: Entry) {
+    entry.reviewObserver?.unobserve(entry.root);
+    this.visibleReview.delete(entry);
+    this.reviewPaint.delete(entry);
     entry.root.removeAttribute(FUSION_WARNING);
     entry.root.removeAttribute(PACK_WARNING);
     entry.root.removeAttribute(COLLECTION_WARNING);
@@ -689,11 +892,11 @@ export class CardOverlays {
             },
         finish,
         (signals) => {
-          if (!progressive) return;
+          if (!progressive || entry.reviewPrepainted) return;
           latest = signals;
           frame ||= requestAnimationFrame(() => {
             frame = 0;
-            if (valid()) this.render(entry, latest);
+            if (valid() && !entry.reviewPrepainted) this.render(entry, latest);
           });
         },
         entry.visible ? "foreground" : "background",
@@ -745,14 +948,18 @@ export class CardOverlays {
         // Continue this recap's offscreen queue without another idle pause.
         this.pump(released && entry.done && sameOffscreenRecap());
         this.updateSummaryStatus();
+        if (this.visibleReview.has(entry)) this.updateReviewStatus();
       });
     this.pump();
   }
   private renderWarning(entry: Entry, signals?: CardSignals) {
     const price = signals && overlaySalePrice(signals, this.settings!.useMedianOverlayPrice);
     const warning = this.warningForEntry(entry);
-    if (warning)
-      entry.root.toggleAttribute(warning, !!price && BigInt(price) > this.warningThresholds[warning]);
+    if (warning) {
+      const omitKey = OMIT_MYTHIC_KEY[warning];
+      const omitted = omitKey && this.settings![omitKey] && entry.context.rarity === "Mythic";
+      entry.root.toggleAttribute(warning, !omitted && !!price && BigInt(price) > this.warningThresholds[warning]);
+    }
   }
   private updatePulse(entry: Entry) {
     const label = entry.saleLabel;
@@ -823,10 +1030,19 @@ export class CardOverlays {
     }
     const host = entry.host ?? el("span");
     host.setAttribute(OVERLAY_ATTR, "");
-    const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" }),
-      style = el("style");
-    style.textContent = STYLE;
-    shadow.replaceChildren(style);
+    const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+    if (entry.reviewObserver) {
+      if (!this.reviewStyles) {
+        this.reviewStyles = new CSSStyleSheet();
+        this.reviewStyles.replaceSync(STYLE);
+      }
+      if (!shadow.adoptedStyleSheets.length) shadow.adoptedStyleSheets = [this.reviewStyles];
+      shadow.replaceChildren();
+    } else {
+      const style = el("style");
+      style.textContent = STYLE;
+      shadow.replaceChildren(style);
+    }
     const top = el("div", "top-row"),
       bottom = el("div", "bottom-row");
     if (this.settings!.showOnSaleOverlay && signals.onSale) {

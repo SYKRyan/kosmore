@@ -68,8 +68,8 @@ Market amounts are integer strings in millionths of a Kosmo (`100000000` display
 
 ## Important semantics
 
-- Album containment is queried at the subject level, even when a particular owned copy is selected for addition. If the album already contains the subject, KosMore does not replace its selected copy or invoke an add/delete toggle.
-- The native picker has separate POST-add and DELETE-remove branches. KosMore uses a separate red trash action for removal and checks account identity and containment again immediately before either action. The album name itself never toggles membership.
+- Tooltip album names come from a shared five-minute catalog for the verified account. Viewing a card reads membership locally by album and subject, across all finishes and copies. Confirmed membership is fresh for five minutes. For the following 24 hours, dimmed last-known text marks unverified membership. Afterward the tile shows the ordinary Add action.
+- Add verifies the account and owned copy, then uses the native picker’s single-card POST. An `added` count of one confirms the addition. Zero confirms existing membership and keeps the tooltip open. An ambiguous response can trigger one membership read. The separate trash action verifies stale membership on click and skips deletion if the subject is already absent.
 - For addition, a copy must still appear in the current signed-in account's `/collection/{subjectId}` response immediately before the write. A copy ID in a market, social, or card URL does not prove ownership. Removal targets the verified subject-level membership and does not depend on which owned copy is selected.
 - The native market finish selector uses `plain`, `veil`, and `fullart`. Copy flags preserve both `veil` and `fullArt`; visual recognition uses `.kc-veil`, `.kc-fa`, and reveal classes. Full art takes precedence in the native market finish classification.
 - No dedicated fresh Wikipedia request is needed: the card detail already carries the recorded median and source.

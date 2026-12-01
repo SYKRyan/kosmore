@@ -1,4 +1,5 @@
 import { hasFriendInterests } from "../shared/trade-matches";
+import { ALBUM_FRESH_MS, ALBUM_RETAIN_MS, membershipAge } from "../shared/album-cache";
 import { LISTING_REFRESH_LABEL } from "../kosmora/my-listings";
 import { setRequestPriority } from "../shared/request-scheduler";
 import { headerIcon, pinIcon, tooltipIcon } from "./icons";
@@ -161,6 +162,8 @@ export class Popup {
   private albumError?: string;
   private albumRequest?: AbortController;
   private albumRefresh = false;
+  private albumAgeTimer?: ReturnType<typeof setTimeout>;
+  private albumCopiesResolved = false;
   private albumVisible = false;
   private albumVisibility = new IntersectionObserver(([record]) => {
     this.albumVisible = !!record?.isIntersecting;
@@ -426,6 +429,7 @@ export class Popup {
     this.position();
   }
   dispose() {
+    clearTimeout(this.albumAgeTimer);
     this.copyRequest?.abort();
     this.albumVisibility.disconnect();
     this.friendTooltip?.ownerDisposed(this.host);
@@ -1053,14 +1057,18 @@ export class Popup {
     this.refreshButton.disabled = history && this.historyRefreshBusy;
   }
   setAccount(account: Account, pinned: string[], fresh = false) {
-    if (this.account?.key !== account.key) this.cachedTradeFriends = undefined;
+    if (this.account?.key !== account.key) {
+      this.cachedTradeFriends = undefined;
+      this.albums = undefined;
+      this.albumRequest?.abort();
+    }
     this.account = account;
     this.notes?.setAccount(account);
     this.listingHistory?.setAccount(account);
     this.pinned = pinned;
     void this.loadCopies();
     this.renderAlbums();
-    this.albumRefresh = fresh;
+    if (fresh) this.albumRefresh = true;
     void this.loadAlbums();
     this.refreshTrade();
   }
@@ -1233,11 +1241,11 @@ export class Popup {
     social.href = "/social";
     area.append(social);
   }
-  private async loadCopies() {
+  private async loadCopies(forAction = false, finishOnClose = false) {
     if (!this.context || !this.account || this.closed) return;
-    const pinned = this.settings.pinnedAlbumsEnabled && this.pinned.length > 0;
-    const scope = this.account.key + ":" + pinned;
-    if (scope === this.copyScope) return;
+    const scope = this.account.key;
+    if (scope === this.copyScope && (!forAction || this.albumCopiesResolved)) return;
+    this.albumCopiesResolved = forAction;
     this.copyScope = scope;
     this.copyRequest?.abort();
     const request = new AbortController();
@@ -1251,22 +1259,30 @@ export class Popup {
       const result = await this.client.tooltipCopies(
         this.context,
         this.account.key,
-        pinned,
-        request.signal,
+        forAction,
+        finishOnClose ? undefined : request.signal,
       );
-      if (request.signal.aborted) return;
+      if (request.signal.aborted && !(finishOnClose && this.closed)) return;
       const { copies, chosen: matched } = result;
       this.ownedCopies = matched && copies && copies[0]?.id !== matched.id
         ? [matched, ...copies.filter(copy => copy.id !== matched.id)]
         : copies;
-      this.chosen = this.ownedCopies?.[0];
-      this.copyProblem = result.problem;
+      const defaultCopy = !result.problem && (!forAction || copies?.length === 1);
+      this.chosen = matched ?? (defaultCopy ? copies?.[0] : undefined);
+      this.copyProblem = result.problem ?? (forAction && copies?.length && !this.chosen ? "Choose an owned copy." : undefined);
     } catch (error) {
       if (request.signal.aborted) return;
+      this.albumCopiesResolved = false;
       this.copyProblem = messageOf(error);
     }
     this.copiesResolved = true;
-    this.renderAlbums();
+    if (!this.closed) {
+      this.renderAlbums();
+      void this.loadAlbums();
+    }
+  }
+  refreshAlbumMembership() {
+    this.albumRefresh = true;
     void this.loadAlbums();
   }
   setAlbums(account: Account, albums: Album[], pinned: string[]) {
@@ -1283,8 +1299,6 @@ export class Popup {
       !this.account ||
       !this.settings.pinnedAlbumsEnabled ||
       !this.albumVisible ||
-      !this.copiesResolved ||
-      !this.ownedCopies?.length ||
       !this.pinned.length ||
       this.albumRequest ||
       (!fresh && this.albums)
@@ -1299,16 +1313,15 @@ export class Popup {
       const albums = await this.client.albums(
         this.context.subjectId,
         request.signal,
-        fresh,
       );
-      if (!this.closed && !request.signal.aborted && this.account === account)
-        this.setAlbums(account, albums, this.pinned);
+      if (!this.closed && !request.signal.aborted && this.account?.key === account.key)
+        this.setAlbums(this.account, albums, this.pinned);
     } catch (error) {
       if (!this.closed && !request.signal.aborted) this.albumsFailed(error);
     } finally {
       if (this.albumRequest === request) {
         this.albumRequest = undefined;
-        if (request.signal.aborted && this.albumVisible && !this.closed)
+        if ((request.signal.aborted || this.albumRefresh) && this.albumVisible && !this.closed)
           void this.loadAlbums();
       }
     }
@@ -1845,6 +1858,7 @@ export class Popup {
     return svg;
   }
   private renderAlbums() {
+    clearTimeout(this.albumAgeTimer);
     const area = this.albumArea;
     const showAlbums = this.settings.pinnedAlbumsEnabled;
     area.hidden = !showAlbums;
@@ -1866,7 +1880,7 @@ export class Popup {
     const copies = this.ownedCopies ?? [];
     if (this.copyProblem && !this.chosen)
       area.append(note(this.copyProblem, true));
-    if (!copies.length) {
+    if (!copies.length && (!this.pinned.length || this.albumCopiesResolved)) {
       if (showAlbums && !this.copyProblem)
         area.append(
           note(
@@ -1877,17 +1891,17 @@ export class Popup {
                 : "Open this card in Kosmora to verify your copies.",
           ),
         );
-      return;
     }
-    if (!this.copiesResolved) {
-      if (showAlbums) area.append(note("Identifying the owned copy…"));
-      return;
-    }
-    if (copies.length > 1 || this.copyProblem) {
+    if (copies.length && (copies.length > 1 || this.copyProblem)) {
       area.hidden = false;
       const label = el("label", "copy-label", "Choose an owned copy");
       const select = el("select");
       select.setAttribute("aria-label", "Owned copy");
+      if (!this.chosen) {
+        const placeholder = el("option", "", "Choose an owned copy");
+        placeholder.value = "";
+        select.append(placeholder);
+      }
       for (const c of copies) {
         const o = el(
           "option",
@@ -1923,6 +1937,8 @@ export class Popup {
       return;
     }
     const grid = el("div", "albums");
+    const now = Date.now();
+    let nextChange = Infinity;
     for (const id of this.pinned) {
       const album = this.albums.find((a) => a.id === id);
       const tile = el("div", "album-tile");
@@ -1931,20 +1947,36 @@ export class Popup {
       const albumName = album?.name ?? "Album unavailable";
       b.append(el("span", "album-name", albumName));
       b.title = albumName;
+      const age = membershipAge(album?.confirmedAt, now);
+      if (album?.confirmedAt !== undefined && age !== "unknown") {
+        nextChange = Math.min(nextChange, album.confirmedAt + (age === "fresh" ? ALBUM_FRESH_MS : ALBUM_RETAIN_MS));
+      }
       const why = !album
         ? "Unavailable"
-        : album.contains
+        : age === "fresh" && album.contains
           ? "Already added"
-          : !selected
-            ? "Choose a copy"
+            : this.albumCopiesResolved && !selected
+              ? copies.length ? "Choose a copy" : "No owned copy"
             : undefined;
+      if (age === "stale") {
+        const description = "Unverified. Based on last-known album membership.";
+        b.title += ". " + description;
+        b.setAttribute("aria-description", description);
+        const lastKnown = el("small", "album-stale", album?.contains ? "Last known: already added" : "Last known: not added");
+        b.append(lastKnown);
+      }
       if (why) b.append(el("small", "", why));
       b.disabled = !!why || this.pending;
       tile.append(b);
-      if (album?.contains) {
+      if (age !== "unknown" && album?.contains) {
         const remove = button("", () => void this.remove(id), "album-remove");
         remove.setAttribute("aria-label", `Remove from ${album.name}`);
         remove.title = `Remove this card from ${album.name}`;
+        const description = b.getAttribute("aria-description");
+        if (description) {
+          remove.title += ". " + description;
+          remove.setAttribute("aria-description", description);
+        }
         remove.disabled = this.pending;
         const trash = document.createElementNS(
           "http://www.w3.org/2000/svg",
@@ -1974,6 +2006,8 @@ export class Popup {
       grid.append(tile);
     }
     area.append(grid, this.status);
+    if (Number.isFinite(nextChange) && !this.closed)
+      this.albumAgeTimer = setTimeout(() => this.renderAlbums(), Math.max(0, nextChange - Date.now()));
   }
   private selectedCopy(): OwnedCopy | undefined {
     if (!this.copiesResolved) return undefined;
@@ -1985,15 +2019,17 @@ export class Popup {
   }
   private renderSell() {
     const copy = this.selectedCopy();
+    const canResolve = this.canResolveCopy();
     this.sellButton.disabled =
-      !copy ||
-      copy.state !== "available" ||
+      (!canResolve && copy?.state !== "available") ||
       this.pending ||
       this.openingCopyAction;
     const loading =
       !this.copiesResolved && (!!this.copyRequest || !this.details);
     this.sellButton.title = loading
       ? "Loading owned copies…"
+      : canResolve
+        ? "Verify your copy and open the sell form"
       : !this.ownedCopies
         ? "Open this card in Kosmora to verify ownership."
         : !this.ownedCopies.length
@@ -2009,6 +2045,8 @@ export class Popup {
     ] as const) {
       const problem = loading
         ? "Loading owned copies…"
+        : canResolve
+          ? undefined
         : !this.ownedCopies
           ? "Open this card in Kosmora to verify ownership."
           : !this.ownedCopies.length
@@ -2021,10 +2059,14 @@ export class Popup {
       control.title = problem ?? `Open the ${action} form for this owned copy`;
     }
   }
+  private canResolveCopy() {
+    return !!this.account && this.settings.pinnedAlbumsEnabled && this.pinned.length > 0 &&
+      this.copiesResolved && !this.albumCopiesResolved && !this.selectedCopy() && !this.ownedCopies?.length;
+  }
   private async openCopyAction(action: "sell" | TransferAction) {
     if (!this.context) return;
-    const copy = this.selectedCopy();
-    if (!copy || !this.account || this.openingCopyAction || this.pending)
+    let copy = this.selectedCopy();
+    if ((!copy && !this.canResolveCopy()) || !this.account || this.openingCopyAction || this.pending)
       return;
     const accountKey = this.account.key;
     const sourceUrl = location.href;
@@ -2034,6 +2076,15 @@ export class Popup {
     if (!this.status.isConnected) this.albumArea.append(this.status);
     this.renderSell();
     try {
+      if (!copy) {
+        await this.loadCopies(true, true);
+        if (location.href !== sourceUrl || this.account?.key !== accountKey) return;
+        copy = this.selectedCopy();
+        if (!copy) {
+          this.status.textContent = this.copyProblem ?? `Own a copy of this card to ${action} it.`;
+          return;
+        }
+      }
       const owned = await this.client.verifiedCopy(
         this.context.subjectId,
         copy.id,
@@ -2096,24 +2147,34 @@ export class Popup {
   }
   private async add(id: string, copy?: OwnedCopy) {
     if (!this.settings.pinnedAlbumsEnabled || !this.context) return;
-    if (!copy || !this.account || this.pending) return;
+    if (!this.account || this.pending) return;
+    const account = this.account.key;
     this.pending = true;
     this.status.className = "album-status";
     this.status.textContent = "Adding to album…";
     this.renderAlbums();
     try {
-      await this.client.add(id, copy, this.account.key);
+      if (!copy) {
+        await this.loadCopies(true);
+        if (this.closed || this.account?.key !== account || !this.settings.pinnedAlbumsEnabled) return;
+        copy = this.selectedCopy();
+        if (!copy) {
+          this.status.textContent = this.copyProblem ?? "Own a copy of this card to add it to an album.";
+          return;
+        }
+      }
+      const outcome = await this.client.add(id, copy, account);
       // An add may finish after this popup was replaced by another card.
       if (this.closed) return;
       if (
-        this.settings.closeTooltipWhenAddedToAlbum &&
+        outcome === "added" && this.settings.closeTooltipWhenAddedToAlbum &&
         (!this.isPinned || this.settings.applyCloseBehaviorToPinnedTooltips)
       ) {
         this.onClose();
         return;
       }
       this.albums = await this.client.albums(this.context.subjectId);
-      this.status.textContent = "Added to album.";
+      this.status.textContent = outcome === "added" ? "Added to album." : "Already added.";
     } catch (error) {
       this.status.className = "album-status error";
       this.status.textContent = messageOf(error);

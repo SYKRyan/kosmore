@@ -114,6 +114,7 @@ function backupSettings(value: unknown): Settings {
       key === "collectSaleRateData" ||
       key === "friendTooltipUiScale" ||
       key === "showPackSpreeButton" ||
+      key === "fusionWarningOmitMythic" ||
       /^fusion(?:Enabled|NextBatchEnabled|RespectFamilyImpact|RespectBlacklist|RespectPriceThreshold|ExcludeFullArts|ExcludeShiny|ExcludeNumberOnes|PriceThreshold)$/.test(
         key,
       )
