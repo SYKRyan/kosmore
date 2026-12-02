@@ -52,7 +52,7 @@ Connect your Kosmora account in **Settings → Connected Account** to load share
 - **Card tooltips:** view market analytics, your listing history, matching friends, and private notes while browsing, including pack reveals, trade pickers, and Market Activity.
 - **Mobile-friendly controls:** open tooltips with a Kosmora overlay button, optionally center them at full size, and dismiss them without activating the control underneath.
 - **Pinned albums:** add owned copies to your favourite albums or remove cards from them through ordered tooltip shortcuts.
-  The tooltip selects the first owned copy in the list. If the hovered card identifies an exact copy, KosMore lists it first. You can choose another copy before using an album shortcut or a card action.
+  The tooltip automatically selects your only known copy, including a locked or listed copy. With multiple copies, it shows them newest acquired first. Add defaults to the newest available copy on a general card. On a specific pack or viewer card, it selects the exact copy or opens the picker if it cannot find a match. Expand the selected row to see each copy’s ID, finish, and availability or choose another copy.
 - **Customizable statistics:** choose and reorder price, auction, sales, and local sale-rate boxes.
 - **Card overlays:** spot active auctions, recent sales, your listed cards, quest cards, and matches for friends' saved family preferences.
 - **Friend tooltip:** expand matching friends' saved families and notes in a separate popup with Social and Profile links.
@@ -127,7 +127,7 @@ Choose the albums that appear as shortcuts in the card tooltip. Keep a Kosmora t
 - Search **Your albums**, then pin or unpin entries.
 - Reorder **Pinned shortcuts** with the move controls; the tooltip follows this order and displays three compact shortcuts per row, aligned with the stat boxes. Long album names use ellipses.
 - Record or clear an album hotkey in its **Pinned shortcuts** row. With a card tooltip open, press the saved hotkey to use the album button for the selected copy. Save the group to store the pins, order, and hotkeys for that account.
-- In a card tooltip, choose the owned copy when necessary and click an album shortcut to add it. Existing membership is shown, with a remove control for removing the card from that album.
+- Click an album shortcut to add the selected copy. Viewing one of your albums confirms membership for its cards, so the matching shortcut shows **Already added** and a remove button. Other tabs can use that confirmation for five minutes.
 - Album shortcuts support capacity upgrades from the Astra Shop. If Kosmora rejects an add with a 409 conflict, the tooltip displays “This album may be full (409).” in red.
 
 Album actions use your signed-in Kosmora account. Unpinning a shortcut only removes the shortcut from KosMore.

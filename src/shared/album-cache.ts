@@ -98,6 +98,15 @@ export class AlbumCache {
     confirmedAt: number,
     observedAt = confirmedAt,
   ) {
+    await this.updateMembership(account, [[subject, facts]], confirmedAt, observedAt);
+  }
+  async confirmPage(account: string, album: string, subjects: string[], observedAt: number) {
+    const present = { [album]: true };
+    await this.updateMembership(account, subjects.map(subject => [subject, present]), observedAt, observedAt);
+  }
+  private async updateMembership(
+    account: string, updates: [string, Record<string, boolean>][], confirmedAt: number, observedAt: number,
+  ) {
     const key = albumMembershipKey(account);
     await this.lock(key, async () => {
       const entries = (await this.read<Membership>(key)) ?? {};
@@ -107,16 +116,18 @@ export class AlbumCache {
             delete albums[album];
         if (!Object.keys(albums).length) delete entries[id];
       }
-      const subjectAlbums = (entries[subject] ??= {});
-      for (const [album, contains] of Object.entries(facts)) {
-        const previous = subjectAlbums[album];
-        if (
-          !previous ||
-          (previous.observedAt ?? previous.confirmedAt) < observedAt ||
-          ((previous.observedAt ?? previous.confirmedAt) === observedAt &&
-            previous.confirmedAt <= confirmedAt)
-        )
-          subjectAlbums[album] = { contains, confirmedAt, observedAt };
+      for (const [subject, facts] of updates) {
+        const subjectAlbums = (entries[subject] ??= {});
+        for (const [album, contains] of Object.entries(facts)) {
+          const previous = subjectAlbums[album];
+          if (
+            !previous ||
+            (previous.observedAt ?? previous.confirmedAt) < observedAt ||
+            ((previous.observedAt ?? previous.confirmedAt) === observedAt &&
+              previous.confirmedAt <= confirmedAt)
+          )
+            subjectAlbums[album] = { contains, confirmedAt, observedAt };
+        }
       }
       await this.save(key, entries);
     });

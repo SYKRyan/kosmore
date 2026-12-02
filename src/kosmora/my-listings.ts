@@ -63,7 +63,6 @@ export interface ListingMetadata {
   copyId?: string;
   outcome?: ListingOutcome;
 }
-export const LISTING_REFRESH_LABEL = "Refresh my listing history";
 export function listingCopyId(value: unknown): string | undefined {
   if (typeof value !== "string") return;
   try {

@@ -83,6 +83,21 @@ function fixture(mode: "summary" | "reveal" | "page" = "summary", count = 6) {
   return `<!doctype html><html><head><title>Kosmora fixture · KosMore verification</title><style>body{background:radial-gradient(ellipse at top,#2f2050,#0c081d 65%);color:#f9e6b6;font:14px system-ui;margin:0;padding:40px 24px;min-height:100vh}h1{font:36px Georgia;text-align:center;margin:0 0 25px}.ko-summary{max-width:1150px;margin:auto}.ko-grid{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;max-width:790px;margin:auto}.ko-grid>li{position:relative}.kc-article{border:2px solid #a8b1cd;border-radius:12px;background:#243147;padding:8px;box-shadow:0 0 0 4px #b8d0e21c;color:#f4f0dd}.kc-name{font:600 16px Georgia;margin:8px}.kc-img{width:100%;height:190px;object-fit:cover;border-radius:6px}.kc footer{font-size:10px;color:#c4b6d5;margin:10px}.ko-grid-open{position:absolute;inset:0;border:0;background:transparent;cursor:pointer}.new{display:block;text-align:center;color:#d8b574;font-size:10px;margin-top:14px}.op-actions{text-align:center;margin:35px}.op-actions button{background:linear-gradient(#fff0b5,#d5ac60);border:0;border-radius:10px;color:#261a24;padding:18px 35px;font-weight:650}.ko-card{width:300px;margin:40px auto;cursor:pointer}.ko-tray{display:flex;justify-content:center;list-style:none;gap:10px}.ko-tray li{width:8px;height:8px;border-radius:50%;background:#55466d}.ko-tray li.on{background:#f3dda8}.ko-viewer-sheet{background:#110d23;color:white}.ko-viewer-sheet::backdrop{background:#100a23bb}</style></head><body data-advances="0" data-opens="0"><main id="main">${mode === "summary" ? `<div class="ko-summary"><h1>Nice pull</h1><ul class="ko-grid">${cards}</ul><div class="op-actions"><button onclick="document.body.dataset.advances='1'">OPEN THE NEXT PACK</button></div></div>` : mode === "reveal" ? `<h1>Your pack</h1><div class="ko-card ko-beat-shown" role="button" tabindex="0" onclick="document.body.dataset.advances=String(Number(document.body.dataset.advances)+1)"><div class="ko-face-front">${face()}</div><div class="ko-face-back" hidden><div class="kc kc-back" aria-hidden="true"></div></div></div><ol class="ko-tray"><li class="on"></li><li></li></ol>` : `<h1>Collection</h1><a href="/card/42" style="display:block;width:270px;margin:30px">${face()}</a>`}</main></body></html>`;
 }
 const bundle = resolve(process.env.KOSMORE_TEST_BUNDLE ?? "dist");
+async function loadGameCopies(pack = false) {
+  await page.evaluate(async opening => {
+    await (await fetch("/api/me")).json();
+    if (opening) await (await fetch("/api/openings/" + opening)).json();
+    await (await fetch("/api/collection/42")).json();
+  }, pack ? OPENING : "");
+}
+async function refreshTooltip(popup: Locator) {
+  await popup.getByRole("button", { name: "Close KosMore popup", exact: true }).press("r");
+}
+async function chooseCopy(popup: Locator, id: string) {
+  const picker = popup.getByRole("combobox", { name: "Owned copy" });
+  if (await picker.getAttribute("aria-expanded") !== "true") await picker.click();
+  await popup.locator(`[role="option"][data-copy-id="${id}"]`).click();
+}
 
 test.beforeAll(async () => {
   profile = await mkdtemp(resolve(tmpdir(), "kosmore-test-"));
@@ -824,6 +839,7 @@ test("overlay button: setting defaults off, cancels drafts, saves independently,
 test("overlay button: hover and focus wait for a press, recap copies stay exact, and native controls remain independent", async () => {
   await enableTooltipButtons();
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  await loadGameCopies(true);
   await expect(tooltipButton()).toHaveCount(2);
   await expect(tooltipButton().first()).toBeVisible();
   await page.locator(".ko-grid-open").nth(1).hover();
@@ -833,7 +849,7 @@ test("overlay button: hover and focus wait for a press, recap copies stay exact,
   await tooltipButton().nth(1).press("Enter");
   const popup = page.locator("#kosmore-root");
   await expect(popup).toContainText("Northern Lights");
-  await expect(popup.locator("select")).toHaveValue(COPY_B);
+  await expect(popup.getByRole("combobox", { name: "Owned copy" })).toHaveAttribute("data-copy-id", COPY_B);
   await page.mouse.move(1400, 950);
   await page.waitForTimeout(300);
   await expect(popup).toBeVisible();
@@ -1737,13 +1753,183 @@ test("two tabs share a pending album list and serialize competing adds for the s
   }
 });
 
+test("album picker orders copies by acquisition and uses the newest available copy on first Add", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
+  const escrow = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const undated = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const inventory = [
+    { id: undated, state: "available", acquired_at: "unknown", inAlbum: true },
+    { id: COPY_A, state: "available", acquired_at: "2026-10-01", fullArt: "art" },
+    { id: escrow, state: "escrow", acquired_at: "2026-12-01" },
+    { id: COPY_B, state: "available", acquired_at: "2026-11-01", veil: true, numberOne: true },
+  ];
+  await page.route("**/api/collection/42", route => route.fulfill({
+    json: { ...card(), copies: inventory.map(copy => ({ ...card().copies[0], ...copy })) },
+  }));
+  await pulsarSettings({ popupWidth: 320 });
+  await page.goto("https://kosmora.io/collection");
+  await page.locator(".kc-article").hover();
+  const popup = page.locator("#kosmore-root");
+  const picker = popup.getByRole("combobox", { name: "Owned copy" });
+  const added = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/items"));
+  await popup.locator(".album-add").first().click();
+  expect((await added).postDataJSON().copyId).toBe(COPY_B);
+  await expect(picker).toHaveAttribute("data-copy-id", COPY_B);
+  const requests: string[] = [];
+  const count = (r: import("@playwright/test").Request) => {
+    if (/\/api\/(albums|collection)/.test(r.url())) requests.push(r.url());
+  };
+  page.on("request", count);
+  try {
+    await picker.press("ArrowDown");
+    const rows = popup.getByRole("option");
+    expect(await rows.evaluateAll(items => items.map(el => el.getAttribute("data-copy-id")))).toEqual([escrow, COPY_B, COPY_A, undated]);
+    await expect(rows.nth(0).getByText("Escrow", { exact: true })).toBeVisible();
+    await expect(rows.nth(0).getByText("Standard", { exact: true })).toBeVisible();
+    await expect(rows.nth(1).getByText("Shiny", { exact: true })).toBeVisible();
+    await expect(rows.nth(1)).toContainText("#1");
+    await expect(rows.nth(2).getByText("Full art", { exact: true })).toBeVisible();
+    await expect(rows.nth(3).getByTitle("Locked in an album or tome")).toHaveText("Locked");
+    for (const control of [picker, ...await rows.all()]) {
+      const layout = await control.evaluate(element => {
+        const id = element.querySelector(".copy-id")!;
+        const text = document.createRange();
+        text.selectNodeContents(id);
+        const suffix = id.getBoundingClientRect();
+        const bounds = element.getBoundingClientRect();
+        return {
+          offset: Math.abs((suffix.left + suffix.right - bounds.left - bounds.right) / 2),
+          extraWidth: Math.abs(suffix.width - text.getBoundingClientRect().width),
+          clippedLabels: [...element.querySelectorAll(".copy-symbol > span")]
+            .filter(label => label.scrollWidth > label.clientWidth).map(label => label.textContent),
+        };
+      });
+      expect(layout.offset).toBeLessThan(1);
+      expect(layout.extraWidth).toBeLessThan(1);
+      expect(layout.clippedLabels).toEqual([]);
+    }
+    for (const copyRow of [rows.nth(1), picker]) {
+      await expect(copyRow.locator(".copy-id")).toHaveText("bbbbbbbbbbbb");
+      await expect(copyRow.locator(".copy-id")).toHaveCSS("font-weight", "700");
+      await expect(copyRow.locator(".copy-id")).toHaveCSS("color", "rgb(255, 220, 102)");
+      await expect(copyRow).not.toContainText(COPY_B);
+      await expect(copyRow).not.toContainText("Northern Lights");
+      await expect(copyRow.locator(".copy-row > :first-child")).toHaveText("Shiny#1");
+      await expect(copyRow.locator(".copy-row > :last-child")).toHaveText("Available");
+      expect(await copyRow.locator(".copy-row").evaluate(row => {
+        const status = row.lastElementChild!;
+        const label = status.querySelector("span")!.getBoundingClientRect();
+        const icon = status.querySelector("svg")!.getBoundingClientRect();
+        const bounds = [...row.querySelectorAll("strong, small, .copy-symbol > span, .copy-first")]
+          .map(el => el.getBoundingClientRect());
+        return label.right <= icon.left && row.scrollWidth <= row.clientWidth + 1 &&
+          Math.max(...bounds.map(rect => rect.top)) < Math.min(...bounds.map(rect => rect.bottom));
+      })).toBe(true);
+    }
+    await picker.press("Escape");
+    await expect(picker).toBeFocused();
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await picker.press("ArrowDown");
+    await picker.press("ArrowDown");
+    await picker.press("Enter");
+    await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+    expect(requests).toEqual([]);
+    await refreshTooltip(popup);
+    await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+    // A native detail response rebuilds the open tooltip for the same card.
+    const original = await popup.elementHandle();
+    await page.evaluate(() => fetch("/api/collection/42").then(response => response.json()));
+    await expect.poll(() => original!.evaluate(el => el.isConnected)).toBe(false);
+    await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+  } finally {
+    page.off("request", count);
+    await page.unroute("**/api/collection/42");
+  }
+});
+
+test("album binder confirms only its displayed members across tabs without membership lookups", async () => {
+  const url = "https://kosmora.io/albums/" + ALBUM_A;
+  const item = (id: string) => `<li><a href="/card/${id}">${face(id)}</a></li>`;
+  const other = await context.newPage();
+  const lookups: string[] = [];
+  const count = (r: import("@playwright/test").Request) => {
+    if (r.url().includes("/api/albums?contains=")) lookups.push(r.url());
+  };
+  context.on("request", count);
+  const facts = () => worker.evaluate(async () =>
+    (await chrome.storage.local.get("kosmore.albumMembership.fixtureplayer"))["kosmore.albumMembership.fixtureplayer"] as Record<string, Record<string, {contains: boolean; confirmedAt: number}>>);
+  await page.route(url, route => route.fulfill({ contentType: "text/html", body:
+    `<main><header class="alb-hero"><button data-testid="album-profile">Show on profile</button></header>
+    <ul class="binder-grid col-grid-select">${item("42")}</ul>
+    <dialog><ul class="pick-grid">${item("91")}</ul></dialog><aside>${item("92")}</aside></main>` }));
+  try {
+    await page.goto(url);
+    await expect.poll(async () => (await facts())?.["42"]?.[ALBUM_A]?.contains).toBe(true);
+    const first = await facts();
+    expect(first["91"]).toBeUndefined();
+    expect(first["92"]).toBeUndefined();
+    expect(first["42"][ALBUM_B]).toBeUndefined();
+    await page.locator(".binder-grid .kc-article").hover();
+    await expect(page.getByRole("button", { name: "Remove from Space & discovery" })).toBeVisible();
+    await other.goto("https://kosmora.io/collection");
+    await other.locator(".kc-article").hover();
+    await expect(other.getByRole("button", { name: "Remove from Space & discovery" })).toBeVisible();
+    await page.locator(".binder-grid").evaluate((grid, html) => grid.insertAdjacentHTML("beforeend", html), item("43"));
+    await expect.poll(async () => (await facts())?.["43"]?.[ALBUM_A]?.contains).toBe(true);
+    expect((await facts())["42"]).toEqual(first["42"]);
+    expect(lookups).toEqual([]);
+    membership = true;
+    await other.getByRole("button", { name: "Remove from Space & discovery" }).click();
+    await expect.poll(async () => (await facts())?.["42"]?.[ALBUM_A]?.contains).toBe(false);
+    await page.locator(".binder-grid").evaluate((grid, html) => { grid.innerHTML = html; }, item("42") + item("44"));
+    await expect.poll(async () => (await facts())?.["44"]?.[ALBUM_A]?.contains).toBe(true);
+    expect((await facts())["42"][ALBUM_A].contains).toBe(false);
+    expect((await facts())["43"][ALBUM_A].contains).toBe(true);
+    const priorB = (await facts())["42"][ALBUM_B];
+    // During client-side navigation the old binder can remain on screen briefly.
+    await page.evaluate(id => history.pushState({}, "", "/albums/" + id), ALBUM_B);
+    await page.locator(".binder-grid").evaluate((grid, html) => {
+      const replacement = grid.cloneNode(false) as Element;
+      replacement.innerHTML = html;
+      grid.replaceWith(replacement);
+    }, item("45"));
+    await expect.poll(async () => (await facts())?.["45"]?.[ALBUM_B]?.contains).toBe(true);
+    expect((await facts())["42"][ALBUM_B]).toEqual(priorB);
+    await page.route("**/api/albums/" + ALBUM_B, route => route.fulfill({ json: {
+      id: ALBUM_B, items: [{ card: { subjectId: "46" } }],
+    } }));
+    await page.evaluate(id => fetch("/api/albums/" + id).then(r => r.json()), ALBUM_B);
+    await expect.poll(async () => (await facts())?.["46"]?.[ALBUM_B]?.contains).toBe(true);
+
+    account = "OtherPlayer";
+    await page.evaluate(() => fetch("/api/me").then(r => r.json()));
+    const owners = () => worker.evaluate(async () => (await chrome.storage.local.get("kosmore.gameAccountHint"))["kosmore.gameAccountHint"]);
+    await expect.poll(owners).toBe("otherplayer");
+    await page.locator(".binder-grid").evaluate((grid, html) => {
+      const replacement = grid.cloneNode(false) as Element;
+      replacement.innerHTML = html;
+      grid.replaceWith(replacement);
+    }, item("47"));
+    const otherFacts = () => worker.evaluate(async () =>
+      (await chrome.storage.local.get("kosmore.albumMembership.otherplayer"))["kosmore.albumMembership.otherplayer"] as Record<string, Record<string, {contains: boolean}>>);
+    await expect.poll(async () => (await otherFacts())?.["47"]?.[ALBUM_B]?.contains).toBe(true);
+    expect((await otherFacts())["45"]).toBeUndefined();
+    expect((await facts())["47"]).toBeUndefined();
+  } finally {
+    context.off("request", count);
+    await page.unroute("**/api/albums/" + ALBUM_B);
+    await other.close();
+    await page.unroute(url);
+  }
+});
+
 test("recap overlay resolves repeated subjects to their exact copies and adds to an album above 2,000 cards on an explicit click", async () => {
   albumItems = 2100;
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
   await page.locator(".ko-grid-open").nth(1).hover();
   const popup = page.locator("#kosmore-root");
   await expect(popup).toBeVisible();
-  await expect(popup.getByLabel("Owned copy")).toHaveCount(0);
+  await expect(popup.getByLabel("Owned copy")).toHaveText("Load owned copies");
   expect(writeRequests).toBe(0);
   const added = page.waitForRequest(
     (req) =>
@@ -1757,8 +1943,10 @@ test("recap overlay resolves repeated subjects to their exact copies and adds to
     subjectIds: ["42"],
     copyId: COPY_B,
   });
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
-  await expect(popup.getByLabel("Owned copy").locator("option").first()).toHaveAttribute("value", COPY_B);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
+  await popup.getByRole("combobox", { name: "Owned copy" }).click();
+  await expect(popup.locator('[role="option"]').first()).toHaveAttribute("data-copy-id", COPY_A);
+  await popup.getByRole("combobox", { name: "Owned copy" }).press("Escape");
   await expect(
     popup.getByRole("button", { name: /Space & discovery.*Already added/ }),
   ).toBeDisabled();
@@ -1779,10 +1967,11 @@ test("a missing pack opening lets the player choose an owned copy in the tooltip
     const add = popup.locator(".album-add").first();
     await expect(add).toBeEnabled();
     await add.click();
-    await expect(choice).toHaveValue("");
+    await expect(choice).toHaveAttribute("data-copy-id", "");
     expect(writeRequests).toBe(0);
-    await choice.selectOption(COPY_B);
-    await expect(choice).toHaveValue(COPY_B);
+    await expect(choice).toHaveAttribute("aria-expanded", "true");
+    await chooseCopy(popup, COPY_B);
+    await expect(choice).toHaveAttribute("data-copy-id", COPY_B);
     await expect(add).toBeEnabled();
     expect(writeRequests).toBe(0);
   } finally {
@@ -1951,18 +2140,36 @@ test("album removal keeps the default owned copy selected", async () => {
   const popup = page.locator("#kosmore-root");
   await expect(popup.locator(".album-remove")).toBeEnabled();
   await page.evaluate(() => fetch("/api/collection/42"));
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
   await popup
     .getByRole("button", { name: "Remove from Space & discovery", exact: true })
     .click();
   await expect(popup.locator(".album-status")).toHaveText(
     "Removed from album.",
   );
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
   await expect(
     popup.getByRole("button", { name: "Space & discovery", exact: true }),
   ).toBeEnabled();
   expect(writeRequests).toBe(1);
+});
+test("opening the copy selector selects the only owned copy", async () => {
+  await page.route("**/api/collection/42", route => route.fulfill({
+    json: { ...card(), copies: [{ ...card().copies[0], id: COPY_A }] },
+  }));
+  try {
+    await page.goto("https://kosmora.io/collection");
+    await page.locator(".kc-article").hover();
+    const popup = page.locator("#kosmore-root");
+    const picker = popup.getByRole("combobox", { name: "Owned copy" });
+    await picker.click();
+    await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+    await expect(popup.getByRole("option")).toHaveCount(1);
+    await expect(popup.getByRole("option")).toHaveAttribute("aria-selected", "true");
+    expect(writeRequests).toBe(0);
+  } finally {
+    await page.unroute("**/api/collection/42");
+  }
 });
 test("pending removal disables album actions, failure stays visible, and keyboard retry removes membership", async () => {
   membership = true;
@@ -1997,6 +2204,15 @@ test("pending removal disables album actions, failure stays visible, and keyboar
         name: "Remove from Space & discovery",
         exact: true,
       });
+    await expect(remove).toBeEnabled();
+    const status = popup.locator(".album-status");
+    const statusLayout = () => status.evaluate(el => ({
+      height: el.getBoundingClientRect().height,
+      sectionHeight: el.parentElement!.getBoundingClientRect().height,
+    }));
+    await expect(status).toBeHidden();
+    const reserved = await statusLayout();
+    expect(reserved.height).toBeGreaterThan(0);
     await remove.click();
     await ready;
     await expect(remove).toBeDisabled();
@@ -2006,8 +2222,11 @@ test("pending removal disables album actions, failure stays visible, and keyboar
     await expect(popup.locator(".album-status")).toHaveText(
       "Removing from album…",
     );
+    await expect(status).toHaveCSS("text-align", "center");
+    expect(await statusLayout()).toEqual(reserved);
     release();
     await expect(popup.locator(".album-status.error")).toContainText("503");
+    expect(await statusLayout()).toEqual(reserved);
     await expect(remove).toBeEnabled();
     expect(writeRequests).toBe(1);
     failed = false;
@@ -2260,19 +2479,21 @@ test("an earlier album addition cannot close a newer card tooltip", async () => 
   }
 });
 test("reveal popup controls do not advance a card; a repeated subject changes copy after the tray advances", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}`);
+  await loadGameCopies(true);
   await page.locator(".kc-article").hover();
   let popup = page.locator("#kosmore-root");
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
-  await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
+  await refreshTooltip(popup);
   await expect(page.locator("body")).toHaveAttribute("data-advances", "0");
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
   await page.locator(".kc-article").hover();
   await page.evaluate(() => {
     document.querySelectorAll(".ko-tray li")[1].classList.add("on");
   });
   popup = page.locator("#kosmore-root");
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
   expect(writeRequests).toBe(0);
 });
 test("late responses never replace the currently hovered card", async () => {
@@ -2317,7 +2538,7 @@ test("popup stays inside a narrow viewport and works above an open native dialog
   await expect(popup).toBeVisible();
   await expect(
     popup.getByRole("button", { name: "Refresh", exact: true }),
-  ).toBeEnabled();
+  ).toHaveCount(0);
   // Async sections resize the popup; allow its ResizeObserver to reposition it.
   await expect
     .poll(async () => {
@@ -2571,7 +2792,7 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
       await page.goto(collection);
       await tooltipButton().click();
       const copy = popup.getByLabel("Owned copy");
-      await copy.selectOption(COPY_A);
+      await chooseCopy(popup, COPY_A);
       await copy.blur();
     };
     await openCard();
@@ -3006,14 +3227,9 @@ test("album hotkeys work on collection tooltips before the page handles the key"
   await page.locator(".kc-article").hover();
   const popup = page.locator("#kosmore-root");
   await expect(popup.locator(".album-add").first()).toBeEnabled();
+  const added = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/items"));
   await page.keyboard.press("j");
-  expect(writeRequests).toBe(0);
-  await popup.getByLabel("Owned copy").selectOption(COPY_A);
-  await popup.getByRole("tab", { name: "Market", exact: true }).focus();
-  await expect(
-    popup.getByRole("button", { name: "Space & discovery", exact: true }),
-  ).toBeEnabled();
-  await page.keyboard.press("j");
+  expect((await added).postDataJSON().copyId).toBe(COPY_A);
   await expect(
     popup.getByRole("button", { name: /Space & discovery.*Already added/ }),
   ).toBeDisabled();
@@ -3102,7 +3318,7 @@ test("Tooltip takes focus clears the active control on hover, including pinned u
   await cards.nth(1).hover();
   await expect(page.locator("body")).toBeFocused();
   await expect(popup).toHaveAttribute("data-pinned", "");
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
 });
 
 async function mockScrollableFusionHistory() {
@@ -3701,12 +3917,12 @@ test("a pinned tooltip follows card reveals and focuses the first summary card a
   await expect(popup.locator("h2")).toHaveText("Northern Lights");
 
   await cards.nth(1).hover({ position: { x: 220, y: 40 } });
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
   await showLateDrop();
   await expect(prompt).toBeFocused();
   await prompt.click();
   await expect(prompt).toHaveCount(0);
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
   await expect(cards.first()).not.toBeFocused();
 
   await cards.nth(1).focus();
@@ -3909,6 +4125,7 @@ test("pinning a keyboard-opened tooltip preserves card focus and uses the saved 
     });
   });
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  await loadGameCopies(true);
   await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
   const cards = page.locator(".ko-grid-open");
   const popup = page.locator("#kosmore-root");
@@ -3926,11 +4143,9 @@ test("pinning a keyboard-opened tooltip preserves card focus and uses the saved 
   await expect(cards.first()).toBeFocused();
 
   const copyPicker = popup.getByLabel("Owned copy", { exact: true });
-  await expect(copyPicker).toHaveValue(COPY_A);
-  await copyPicker.dispatchEvent("mousedown", { button: 0, composed: true });
-  await copyPicker.focus();
-  await copyPicker.selectOption(COPY_B);
-  await expect(copyPicker).toHaveValue(COPY_B);
+  await expect(copyPicker).toHaveAttribute("data-copy-id", COPY_A);
+  await chooseCopy(popup, COPY_B);
+  await expect(copyPicker).toHaveAttribute("data-copy-id", COPY_B);
   await expect(cards.first()).toBeFocused();
 
   await popup
@@ -4616,7 +4831,7 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
     page.locator("[data-kosmore-card-overlays] .sale"),
   ).toBeVisible();
   await expect(popup.locator(".header-prices .sale")).toBeVisible();
-  await popup.getByLabel("Owned copy").selectOption(COPY_A);
+  await chooseCopy(popup, COPY_A);
   const original = await worker.evaluate(
     async () =>
       (await chrome.storage.local.get("kosmore.settings"))[
@@ -4646,7 +4861,7 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
     await expect(
       popup.getByRole("heading", { name: "Pinned albums", exact: true }),
     ).toHaveCount(0);
-    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
     await expect(
       popup.getByRole("button", { name: "Sell card", exact: true }),
     ).toBeEnabled();
@@ -4693,7 +4908,7 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
     await expect(popup.locator(".header-signals .sale")).toHaveCount(0);
     await set("Enable pinned albums", "album shortcuts", true);
     await expect(popup.locator(".album-add")).toHaveCount(2);
-    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
     await set("Enable navigation hotkey", "Hotkeys", true);
     await page.locator("h1").click();
     await page.keyboard.press("Alt+Shift+H");
@@ -4820,6 +5035,7 @@ test("disabling hover tooltips immediately closes an existing popup in an alread
   expect(writeRequests).toBe(0);
 });
 test("Active Auctions counts exact-card listings, refreshes and keeps failures distinct from zero", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   await worker.evaluate(async () => {
     const saved = (await chrome.storage.local.get("kosmore.settings"))[
       "kosmore.settings"
@@ -4872,18 +5088,18 @@ test("Active Auctions counts exact-card listings, refreshes and keeps failures d
     expect(reads).toBe(1);
     const before = await popup.boundingBox();
     mode = "empty";
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(metric.locator("strong")).toHaveText("0");
     await expect(popup.locator(".header-signals .auction")).toHaveCount(0);
     mode = "failed";
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(metric.locator("strong")).toHaveText("—");
     await expect(metric).toHaveAttribute("title", /503/);
     await expect(popup.locator('[data-stat-id="interest"] strong')).toHaveText(
       "18",
     );
     mode = "listed";
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(metric.locator("strong")).toHaveText("2");
     expect(await popup.boundingBox()).toEqual(before);
     expect(reads).toBe(4);
@@ -5016,7 +5232,7 @@ test("popup dimensions stay fixed while data loads, filters hide content, and a 
     expect(initial!.width).toBeCloseTo(440, 2);
     expect(initial!.height).toBeCloseTo(900, 2);
     release();
-    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
     await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     const dimensions = async () => {
       return popup.evaluate((element) => ({
@@ -5084,9 +5300,10 @@ test("the Sell shortcut opens the native form for the exact recap copy without s
     hoverTooltipHotkeys: shortcutBindings({ sell: "KeyS" }),
   });
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  await loadGameCopies(true);
   await page.locator(".ko-grid-open").nth(1).hover();
   const popup = page.locator("#kosmore-root");
-  await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
   const sell = popup.getByRole("button", { name: "Sell card", exact: true });
   await expect(sell).toBeEnabled();
   await page.bringToFront();
@@ -5115,8 +5332,9 @@ test("Gift and Trade open native flows for the exact copy without submitting", a
   const popup = page.locator("#kosmore-root");
   const openCopy = async () => {
     await page.goto(recap);
+    await loadGameCopies(true);
     await page.locator(".ko-grid-open").nth(1).hover();
-    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_B);
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
   };
   try {
     await openCopy();
@@ -5153,7 +5371,9 @@ test("Gift and Trade open native flows for the exact copy without submitting", a
 test("Gift and Trade explain copy locks and recheck ownership before opening", async () => {
   const inventory = "**/api/collection/42";
   let mode: "locked" | "available" | "missing" = "locked";
+  let ownershipReads = 0;
   await page.route(inventory, (route) => {
+    ownershipReads++;
     const source = card("42");
     return route.fulfill({
       json: {
@@ -5178,10 +5398,17 @@ test("Gift and Trade explain copy locks and recheck ownership before opening", a
     });
     const collection = "https://kosmora.io/collection";
     await page.goto(collection);
+    await loadGameCopies();
     await page.locator(".kc-article").hover();
     const popup = page.locator("#kosmore-root");
     const gift = popup.getByRole("button", { name: "Gift card" });
     const trade = popup.getByRole("button", { name: "Trade card" });
+    const picker = popup.getByRole("combobox", { name: "Owned copy" });
+    await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+    await expect(picker).toContainText("Locked");
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await expect(popup.locator(".pinned-albums .error")).toHaveCount(0);
+    expect(ownershipReads).toBe(1); // The game's inventory response supplied the copy.
     for (const action of [gift, trade]) {
       await expect(action).toBeDisabled();
       await expect(action).toHaveAttribute("title", /Remove this copy/);
@@ -5192,9 +5419,12 @@ test("Gift and Trade explain copy locks and recheck ownership before opening", a
 
     mode = "available";
     await page.reload();
+    await loadGameCopies();
     await page.locator(".kc-article").hover();
     await expect(gift).toBeEnabled();
     await expect(trade).toBeEnabled();
+    await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+    expect(ownershipReads).toBe(2);
     mode = "missing";
     await page.keyboard.press("t");
     await expect(popup.getByText("You no longer own this copy.")).toBeVisible();
@@ -5243,7 +5473,7 @@ test("the gavel uses the first observed owned copy by default without pinned alb
     });
     await page.locator(".kc-article").hover();
     const popup = page.locator("#kosmore-root");
-    await expect(popup.getByLabel("Owned copy")).toHaveValue(COPY_A);
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
     await popup.getByRole("button", { name: "Sell card", exact: true }).click();
     await expect(page).toHaveURL(
       `https://kosmora.io/market/sell?subject=42&instance=${COPY_A}`,
@@ -5722,6 +5952,7 @@ test("Market is selected by default and Trade matches only current friends' save
   expect(writeRequests).toBe(0);
 });
 test("my listing history loads only on demand, keeps native newest order, refreshes and remembers its tab", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   let reads = 0,
     latest = "17000000";
   await page.route("**/api/me/auctions?**", (route) => {
@@ -5770,9 +6001,7 @@ test("my listing history loads only on demand, keeps native newest order, refres
       popup.getByText("No saved listings for this card."),
     ).toBeVisible();
     expect(reads).toBe(0);
-    await popup
-      .getByRole("button", { name: "Refresh my listing history" })
-      .click();
+    await refreshTooltip(popup);
     await expect(list.locator("b")).toHaveText(["$17", "$11"]);
     await expect(list.locator("time").first()).toHaveAttribute(
       "datetime",
@@ -5780,9 +6009,7 @@ test("my listing history loads only on demand, keeps native newest order, refres
     );
     expect(reads).toBe(1);
     latest = "19000000";
-    await popup
-      .getByRole("button", { name: "Refresh my listing history", exact: true })
-      .click();
+    await refreshTooltip(popup);
     await expect(list.locator("b").first()).toHaveText("$19");
     expect(reads).toBe(2);
     await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
@@ -5831,6 +6058,7 @@ test("my listing history loads only on demand, keeps native newest order, refres
 });
 
 test("listing performance: history fetches one batch only while selected and loads older matches on demand", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   const limits: number[] = [];
   const all = Array.from({ length: 151 }, (_, i) =>
     myListing(1000 + i, i === 100 ? "42" : "46"),
@@ -5854,7 +6082,7 @@ test("listing performance: history fetches one batch only while selected and loa
         exact: true,
       });
     await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     expect(limits).toEqual([]);
     await history.click();
     const more = popup.getByRole("button", { name: "Load more", exact: true });
@@ -5874,7 +6102,7 @@ test("listing performance: history fetches one batch only while selected and loa
     await expect(more).toBeEnabled();
     expect(limits).toEqual([50, 100]);
     await popup.getByRole("tab", { name: "Market", exact: true }).click();
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await history.click();
     await expect(more).toBeEnabled();
     expect(limits).toEqual([50, 100]);
@@ -5959,6 +6187,7 @@ test("listing performance: leaving History cancels its fetch and preserves alrea
 });
 
 test("listing performance: concurrent game tabs share their in-flight history request", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   let reads = 0,
     release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -5985,9 +6214,7 @@ test("listing performance: concurrent game tabs share their in-flight history re
         .getByRole("tab", { name: "My listing history", exact: true })
         .click();
       await popup.getByText("No saved listings for this card.").waitFor();
-      await popup
-        .getByRole("button", { name: "Refresh my listing history" })
-        .click();
+      await refreshTooltip(popup);
     }
     await expect.poll(() => reads).toBe(1);
     await page
@@ -6007,6 +6234,7 @@ test("listing performance: concurrent game tabs share their in-flight history re
 });
 
 test("my listing history keeps unavailable and empty states distinct and retries without exposing partial results", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   let fail = true;
   await page.route("**/api/me/auctions?**", (route) =>
     fail
@@ -6021,9 +6249,7 @@ test("my listing history keeps unavailable and empty states distinct and retries
       .getByRole("tab", { name: "My listing history", exact: true })
       .click();
     await popup.getByText("No saved listings for this card.").waitFor();
-    await popup
-      .getByRole("button", { name: "Refresh my listing history" })
-      .click();
+    await refreshTooltip(popup);
     await expect(
       popup.getByRole("button", { name: "Retry listing history", exact: true }),
     ).toBeVisible();
@@ -6769,6 +6995,7 @@ test("the configured dismiss delay starts after leaving and cancels on reentry",
   expect(writeRequests).toBe(0);
 });
 test("a pinned popup drags, stays visible, and updates cards without moving or accepting stale results", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   await mkdir("test-results/screenshots", { recursive: true });
   holdSlow = true;
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
@@ -6803,7 +7030,7 @@ test("a pinned popup drags, stays visible, and updates cards without moving or a
   const updated = (await popup.boundingBox())!;
   expect(updated).toEqual(moved);
   await popup.getByRole("tab", { name: "Market", exact: true }).click();
-  await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+  await refreshTooltip(popup);
   await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
   expect(await popup.boundingBox()).toEqual(moved);
   await page.screenshot({ path: "test-results/screenshots/pinned-popup.png" });
@@ -7602,6 +7829,7 @@ test("family badge links open your collection's family page by mouse and keyboar
 });
 
 test("tooltip header shows family badges and matching inline market prices independently of overlay and stat settings", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   await worker.evaluate(async () => {
     const saved = (await chrome.storage.local.get("kosmore.settings"))[
       "kosmore.settings"
@@ -7711,19 +7939,19 @@ test("tooltip header shows family badges and matching inline market prices indep
       });
     }
     price = "6000000";
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(listed).toHaveText("Listed For: $6");
     mode = "failed";
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(listed).toHaveText("Listed For: $6");
     await expect(listed).toHaveAttribute("data-stale-price", "");
     await expect(listed).toHaveAttribute("title", /Last known/);
     mode = "none";
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(listed).toHaveText("Listed For: -");
     await expect(last).toBeVisible();
     mode = "listed";
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(listed).toBeVisible();
     await expect(listed).toHaveText("Listed For: $6");
     await page.evaluate(
@@ -7741,6 +7969,7 @@ test("tooltip header shows family badges and matching inline market prices indep
   }
 });
 test("tooltip price badges keep their positions as history and listings change", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   let hasHistory = false,
     hasListings = false;
   await page.route("**/api/cards/*/prices?**", (route) =>
@@ -7760,8 +7989,7 @@ test("tooltip price badges keep their positions as history and listings change",
     const popup = page.locator("#kosmore-root"),
       last = popup.locator(".last-sold"),
       listed = popup.locator(".listed-for"),
-      row = popup.locator(".header-prices"),
-      refresh = popup.getByRole("button", { name: "Refresh", exact: true });
+      row = popup.locator(".header-prices");
     await expect(last).toHaveText("Last Sale: -");
     await expect(listed).toHaveText("Listed For: -");
     await expect(row).toBeVisible();
@@ -7770,25 +7998,25 @@ test("tooltip price badges keep their positions as history and listings change",
       path: "test-results/screenshots/tooltip-empty-prices.png",
     });
     hasListings = true;
-    await refresh.click();
+    await refreshTooltip(popup);
     await expect(listed).toBeVisible();
     await expect(listed).toHaveText("Listed For: $8");
     await expect(last).toHaveText("Last Sale: -");
     await expect(row).toBeVisible();
     hasHistory = true;
     hasListings = false;
-    await refresh.click();
+    await refreshTooltip(popup);
     await expect(last).toBeVisible();
     await expect(last).toHaveText("Last Sale: $12.00");
     await expect(listed).toHaveText("Listed For: -");
     await expect(row).toBeVisible();
     hasListings = true;
-    await refresh.click();
+    await refreshTooltip(popup);
     await expect(last).toBeVisible();
     await expect(listed).toBeVisible();
     hasHistory = false;
     hasListings = false;
-    await refresh.click();
+    await refreshTooltip(popup);
     await expect(last).toHaveText("Last Sale: -");
     await expect(listed).toHaveText("Listed For: -");
     await expect(row).toBeVisible();
@@ -7799,6 +8027,7 @@ test("tooltip price badges keep their positions as history and listings change",
   }
 });
 test("empty market history is a centered bold message while pending and failed histories remain distinct", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   let release!: () => void,
     started!: () => void,
     fail = false;
@@ -7855,7 +8084,7 @@ test("empty market history is a centered bold message while pending and failed h
     await popup.getByRole("tab", { name: "Market", exact: true }).click();
     await expect(empty).toBeVisible();
     fail = true;
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(market).toContainText("503");
     await expect(popup.locator(".last-sold")).toBeVisible();
     await expect(popup.locator(".last-sold")).toHaveText(
@@ -8126,6 +8355,7 @@ test("market activity detection follows replaced rows and leaves action controls
   expect(writeRequests).toBe(0);
 });
 test("long-press multi-select supports popup hover, focus and pinning while preserving selection", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   await mkdir("test-results/screenshots", { recursive: true });
   await page.route("https://kosmora.io/collection?multi-select", (route) =>
     route.fulfill({
@@ -8148,7 +8378,7 @@ test("long-press multi-select supports popup hover, focus and pinning while pres
     await picks.nth(index).hover();
     await expect(popup.locator("h2")).toHaveText(name);
     await expect(popup.locator(".subtitle")).toContainText(finish);
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     await page.keyboard.press("Escape");
     await picks.nth(index).focus();
@@ -8179,6 +8409,7 @@ test("long-press multi-select supports popup hover, focus and pinning while pres
   expect(writeRequests).toBe(0);
 });
 test("Sell Many picker supports hover and focus without selecting cards or closing its dialog", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   await mkdir("test-results/screenshots", { recursive: true });
   sellMany = true;
   await page.goto("https://kosmora.io/market");
@@ -8199,7 +8430,7 @@ test("Sell Many picker supports hover and focus without selecting cards or closi
     );
     await expect(pick).toHaveAttribute("aria-pressed", "false");
     await expect(popup.locator(".last-sold")).toContainText("Last Sale: $");
-    await popup.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refreshTooltip(popup);
     await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(6);
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
@@ -10211,6 +10442,7 @@ test("performance: quest badges appear before slow market results and survive a 
 });
 
 test("sale rate: relays the page's own auction reads and settles them per finish from fresh histories", async () => {
+  await pulsarSettings({ hoverTooltipHotkeys: shortcutBindings({ refresh: "KeyR" }) });
   // Start from an empty observation log.
   await worker.evaluate(async () => {
     const keys = Object.keys(await chrome.storage.local.get(null)).filter((k) =>
@@ -10273,7 +10505,7 @@ test("sale rate: relays the page's own auction reads and settles them per finish
       )
       .toEqual(expect.arrayContaining(listings.items.map((item) => item.id)));
     // Fresh histories settle the ended listings after both pages are observed.
-    await popup.getByRole("button", { name: "Refresh" }).click();
+    await refreshTooltip(popup);
     const rows = popup.locator(".stats tbody tr");
     await expect(
       rows.filter({ hasText: "Standard" }).locator(".sale-rate"),

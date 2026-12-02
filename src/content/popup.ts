@@ -1,6 +1,5 @@
 import { hasFriendInterests } from "../shared/trade-matches";
 import { ALBUM_FRESH_MS, ALBUM_RETAIN_MS, membershipAge } from "../shared/album-cache";
-import { LISTING_REFRESH_LABEL } from "../kosmora/my-listings";
 import { setRequestPriority } from "../shared/request-scheduler";
 import { headerIcon, pinIcon, tooltipIcon } from "./icons";
 import css from "./popup.css?inline";
@@ -46,6 +45,7 @@ import {
 import { formatKosmo } from "../kosmora/contracts";
 import { HOST_ID, topDialog } from "../kosmora/dom";
 import { el, button, note } from "./ui";
+import { CopyPicker, availableCopy, newestCopies } from "./copy-picker";
 import { sellPath } from "../kosmora/selling";
 import {
   tradePath,
@@ -94,8 +94,6 @@ export class Popup {
   private tradeArea = el("section", "trade-panel");
   private listingArea = el("section", "listing-history-panel");
   private listingHistory?: ListingHistory;
-  private historyRefreshBusy = false;
-  private refreshButton!: HTMLButtonElement;
   private tradeFriends = new FriendList();
   private notesArea = el("section", "card-notes-panel");
   private notes?: CardNotes;
@@ -126,6 +124,27 @@ export class Popup {
   private tradeRequest?: AbortController;
   private tradePending = false;
   private albumArea = el("section", "pinned-albums");
+  private albumHeading = this.heading("Pinned albums");
+  private albumTiles = el("div");
+  manualCopy?: { account: string; id: string };
+  private copyPicker = new CopyPicker(copy => {
+    if (!this.account) return;
+    this.manualCopy = { account: this.account.key, id: copy.id };
+    this.chosen = copy;
+    this.copyProblem = undefined;
+    this.renderAlbums();
+  }, async () => {
+    if (this.pending || this.openingCopyAction) return;
+    this.pending = true;
+    this.renderAlbums();
+    try {
+      if (!this.account) await this.loadPrivateAccount();
+      await this.loadCopies(true);
+    } finally {
+      this.pending = false;
+      if (!this.closed) this.renderAlbums();
+    }
+  });
   private filterStatus = el("p", "note error filter-status");
   private sellButton = button(
     "",
@@ -196,7 +215,7 @@ export class Popup {
   constructor(
     readonly context: CardContext | null,
     private client: KosmoraClient,
-    onRefresh: () => void,
+    private onRefresh: () => void,
     private onClose: (reason: "user" | "album") => void,
     private openSettings: (section?: "stat-boxes") => void,
     finishes: Finish[] = FINISHES,
@@ -220,10 +239,6 @@ export class Popup {
         this.listingArea,
         context.subjectId,
         client,
-        (busy) => {
-          this.historyRefreshBusy = busy;
-          this.updateRefreshButton();
-        },
       );
     this.hidden = new Set(FINISHES.filter((f) => !finishes.includes(f)));
     this.host.id = HOST_ID;
@@ -240,35 +255,15 @@ export class Popup {
     this.shadow.append(style);
     const top = el("header", "top"),
       actions = el("div", "actions");
-    actions.append(
-      button(
-        "",
-        () =>
-          this.selectedTab === "trade"
-            ? this.refreshTradeFromCache()
-            : this.selectedTab === "history"
-              ? this.listingHistory?.refresh()
-              : this.selectedTab === "notes"
-                ? this.notes?.refresh()
-                : onRefresh(),
-        "icon refresh-button",
-      ),
-      this.pinButton,
-      (this.closeButton = button("", () => onClose("user"), "icon")),
-    );
-    const refreshButton = (this.refreshButton =
-      actions.firstElementChild as HTMLButtonElement);
-    refreshButton.append(headerIcon("refresh"));
-    refreshButton.setAttribute("aria-label", "Refresh");
-    refreshButton.title = "Refresh";
-    actions.lastElementChild!.append(headerIcon("close"));
-    (actions.lastElementChild as HTMLButtonElement).title =
-      "Close KosMore popup";
+    this.closeButton = button("", () => onClose("user"), "icon");
+    this.closeButton.append(headerIcon("close"));
+    this.closeButton.title = "Close KosMore popup";
+    this.closeButton.setAttribute("aria-label", this.closeButton.title);
+    actions.append(this.pinButton, this.closeButton);
     this.pinButton.append(pinIcon());
     this.renderPin();
     this.enableDragging(top);
     this.applySize();
-    actions.lastElementChild!.setAttribute("aria-label", "Close KosMore popup");
     const titleRow = el("div", "title-row");
     titleRow.append(el("h2", "", context?.name ?? ""), actions);
     this.sellButton.setAttribute("aria-label", "Sell card");
@@ -365,6 +360,7 @@ export class Popup {
     );
     const tabWorkspace = el("div", "tab-workspace");
     tabWorkspace.append(tabs, tabContent);
+    this.albumArea.append(this.albumHeading, this.copyPicker.element, this.albumTiles, this.status);
     body.append(this.albumArea, this.statArea, tabWorkspace);
     const footer = el("footer", "footer");
     const settingsButton = (this.settingsButton = button(
@@ -428,6 +424,7 @@ export class Popup {
     this.position();
   }
   dispose() {
+    this.copyPicker.close();
     clearTimeout(this.albumAgeTimer);
     this.copyRequest?.abort();
     this.albumVisibility.disconnect();
@@ -507,10 +504,19 @@ export class Popup {
     return !!this.placement;
   }
   activateShortcut(action: HoverTooltipId): boolean {
+    if (action === "refresh") {
+      if (!this.context) return false;
+      switch (this.selectedTab) {
+        case "history": return this.listingHistory?.refresh() ?? false;
+        case "trade": this.refreshTradeFromCache(); break;
+        case "notes": this.notes?.refresh(); break;
+        case "market": this.onRefresh(); break;
+      }
+      return true;
+    }
     const controls = {
       close: this.closeButton,
       pin: this.pinButton,
-      refresh: this.refreshButton,
       sell: this.sellButton,
       gift: this.giftButton,
       trade: this.tradeButton,
@@ -1041,13 +1047,6 @@ export class Popup {
     this.hidden = new Set(FINISHES.filter((f) => !finishes.includes(f)));
     this.renderMarket();
   }
-  private updateRefreshButton() {
-    const history = this.selectedTab === "history";
-    const label = history ? LISTING_REFRESH_LABEL : "Refresh";
-    this.refreshButton.title = label;
-    this.refreshButton.setAttribute("aria-label", label);
-    this.refreshButton.disabled = history && this.historyRefreshBusy;
-  }
   setAccount(account: Account, pinned: string[], fresh = false) {
     if (this.account?.key !== account.key) {
       this.cachedTradeFriends = undefined;
@@ -1127,7 +1126,6 @@ export class Popup {
     if (tab === "trade") void this.loadTrade();
     if (tab === "notes") this.notes?.activate();
     this.listingHistory?.setActive(tab === "history");
-    this.updateRefreshButton();
   }
   private async loadTrade(fresh = false) {
     this.renderTrade();
@@ -1237,6 +1235,7 @@ export class Popup {
     if (!this.context || !this.account || this.closed) return;
     const scope = this.account.key;
     if (scope === this.copyScope && (!forAction || this.albumCopiesResolved)) return;
+    if (this.manualCopy?.account !== scope) this.manualCopy = undefined;
     this.albumCopiesResolved = forAction;
     this.copyScope = scope;
     this.copyRequest?.abort();
@@ -1256,12 +1255,14 @@ export class Popup {
       );
       if (request.signal.aborted && !(finishOnClose && this.closed)) return;
       const { copies, chosen: matched } = result;
-      this.ownedCopies = matched && copies && copies[0]?.id !== matched.id
-        ? [matched, ...copies.filter(copy => copy.id !== matched.id)]
-        : copies;
-      const defaultCopy = !result.problem && (!forAction || copies?.length === 1);
-      this.chosen = matched ?? (defaultCopy ? copies?.[0] : undefined);
-      this.copyProblem = result.problem ?? (forAction && copies?.length && !this.chosen ? "Choose an owned copy." : undefined);
+      this.ownedCopies = copies && newestCopies(copies);
+      const manual = this.ownedCopies?.find(copy => copy.id === this.manualCopy?.id);
+      if (copies && !manual) this.manualCopy = undefined;
+      this.chosen = manual ??
+        matched ?? (!result.problem ? this.ownedCopies?.find(availableCopy) : undefined);
+      this.copyProblem = !this.chosen && copies?.length
+        ? result.problem ?? "No available copy. Choose an owned copy."
+        : undefined;
     } catch (error) {
       if (request.signal.aborted) return;
       this.albumCopiesResolved = false;
@@ -1270,6 +1271,7 @@ export class Popup {
     this.copiesResolved = true;
     if (!this.closed) {
       this.renderAlbums();
+      if (this.copyProblem && this.ownedCopies?.length) this.copyPicker.open();
       void this.loadAlbums();
     }
   }
@@ -1851,12 +1853,13 @@ export class Popup {
   }
   private renderAlbums() {
     clearTimeout(this.albumAgeTimer);
-    const area = this.albumArea;
+    const area = this.albumTiles;
     const showAlbums = this.settings.pinnedAlbumsEnabled;
-    area.hidden = !showAlbums;
-    area.replaceChildren(
-      ...(showAlbums ? [this.heading("Pinned albums")] : []),
-    );
+    const copies = this.ownedCopies ?? [];
+    this.copyPicker.update(this.ownedCopies, this.chosen);
+    this.albumArea.hidden = !this.context;
+    this.albumHeading.hidden = !showAlbums;
+    area.replaceChildren();
     this.renderSell();
     if (!this.account) {
       if (showAlbums)
@@ -1869,7 +1872,6 @@ export class Popup {
         );
       return;
     }
-    const copies = this.ownedCopies ?? [];
     if (this.copyProblem && !this.chosen)
       area.append(note(this.copyProblem, true));
     if (!copies.length && (!this.pinned.length || this.albumCopiesResolved)) {
@@ -1883,33 +1885,6 @@ export class Popup {
                 : "Open this card in Kosmora to verify your copies.",
           ),
         );
-    }
-    if (copies.length && (copies.length > 1 || this.copyProblem)) {
-      area.hidden = false;
-      const label = el("label", "copy-label", "Choose an owned copy");
-      const select = el("select");
-      select.setAttribute("aria-label", "Owned copy");
-      if (!this.chosen) {
-        const placeholder = el("option", "", "Choose an owned copy");
-        placeholder.value = "";
-        select.append(placeholder);
-      }
-      for (const c of copies) {
-        const o = el(
-          "option",
-          "",
-          `${c.variant.fullArt ? "Full art" : c.variant.veil ? "Shiny" : "Standard"}${c.serial ? ` #${c.serial}` : ""} · ${c.id.slice(0, 8)} · ${c.state}`,
-        );
-        o.value = c.id;
-        select.append(o);
-      }
-      select.value = this.chosen?.id ?? "";
-      select.addEventListener("change", () => {
-        this.chosen = copies.find((c) => c.id === select.value);
-        this.renderAlbums();
-      });
-      label.append(select);
-      area.append(label);
     }
     if (!showAlbums) return;
     const selected = this.selectedCopy();
@@ -1997,17 +1972,17 @@ export class Popup {
       }
       grid.append(tile);
     }
-    area.append(grid, this.status);
+    area.append(grid);
     if (Number.isFinite(nextChange) && !this.closed)
       this.albumAgeTimer = setTimeout(() => this.renderAlbums(), Math.max(0, nextChange - Date.now()));
   }
   private selectedCopy(): OwnedCopy | undefined {
-    if (!this.copiesResolved) return undefined;
-    const copies = this.ownedCopies ?? [];
-    return (
-      this.chosen ??
-      (!this.copyProblem && copies.length === 1 ? copies[0] : undefined)
-    );
+    return this.copiesResolved ? this.chosen : undefined;
+  }
+  closeCopyPicker() {
+    if (!this.copyPicker.close()) return false;
+    this.copyPicker.focus();
+    return true;
   }
   private renderSell() {
     const copy = this.selectedCopy();
@@ -2065,7 +2040,6 @@ export class Popup {
     this.openingCopyAction = true;
     this.status.className = "album-status";
     this.status.textContent = `Opening ${action} form…`;
-    if (!this.status.isConnected) this.albumArea.append(this.status);
     this.renderSell();
     try {
       if (!copy) {

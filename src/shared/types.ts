@@ -299,6 +299,7 @@ export interface KosmoraClient {
     subject: string,
     copyId: string,
     expectedAccount: string,
+    signal?: AbortSignal,
   ): Promise<OwnedCopy>;
   account(signal?: AbortSignal, fresh?: boolean): Promise<Account>;
   friends(signal?: AbortSignal, fresh?: boolean): Promise<Friend[]>;

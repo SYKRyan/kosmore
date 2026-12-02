@@ -243,12 +243,12 @@ export class GameClient implements KosmoraClient {
     return this.inventory.ids;
   }
 
-  async verifiedCopy(subject: string, copyId: string, expectedAccount: string) {
-    if ((await this.account(undefined, true)).key !== expectedAccount)
+  async verifiedCopy(subject: string, copyId: string, expectedAccount: string, signal?: AbortSignal) {
+    if ((await this.account(signal, true)).key !== expectedAccount)
       throw new Error("Your Kosmora account changed. Reopen the tooltip.");
     const version = this.accountVersion;
     const card = parseInsights(
-      await this.read("/collection/" + subjectId(subject)),
+      await this.read("/collection/" + subjectId(subject), signal),
     );
     if (card.subjectId !== subject || version !== this.accountVersion)
       throw new Error("Could not verify this card for the current account.");
@@ -1276,6 +1276,22 @@ export class GameClient implements KosmoraClient {
     return ids;
   }
 
+  private albumPageWrite: Promise<void> = Promise.resolve();
+  async observeAlbumDetail(album: string, raw: unknown, at: number) {
+    if (!this.lastAccount || !Number.isSafeInteger(at) || at < this.verifiedSince || at > Date.now() ||
+        !Array.isArray(raw)) return;
+    const ids = [...new Set(raw.map(subjectId))];
+    if (ids.length) await this.observeAlbumPage(uuid(album), ids, at, () => location.pathname === "/albums/" + album);
+  }
+  observeAlbumPage(album: string, subjects: string[], at: number, current: () => boolean) {
+    const account = this.lastAccount ? Promise.resolve(this.lastAccount) : this.account(undefined, false);
+    const write = Promise.all([account, this.albumPageWrite]).then(async ([owner]) => {
+      if (current() && this.lastAccount?.key === owner.key)
+        await this.albumCache.confirmPage(owner.key, album, subjects, at);
+    });
+    this.albumPageWrite = write.catch(() => {});
+    return write;
+  }
   async albums(
     id?: string,
     signal?: AbortSignal,
@@ -1288,6 +1304,7 @@ export class GameClient implements KosmoraClient {
       this.checkAlbumAccount(account, version);
       return rows;
     });
+    if (id) await this.albumPageWrite;
     const evidence = id ? await this.albumCache.forSubject(account, subjectId(id)) : {};
     signal?.throwIfAborted();
     this.checkAlbumAccount(account, version);
@@ -1336,6 +1353,11 @@ export class GameClient implements KosmoraClient {
       this.observedOwners.get(id) === account
         ? this.observedCards.get(id)?.copies
         : undefined;
+    if (!copies) {
+      const cached = this.ownedReads.peek<OwnedCopy[]>(account + ":" + id);
+      if (cached && !cached.stale) copies = cached.value;
+    }
+    if (copies?.length === 1) return { copies, chosen: copies[0] };
     if (!pinnedAlbums && !copies?.length) return { copies };
     let target = context.copyId;
     if (!target && context.surface !== "page") {
@@ -1376,7 +1398,7 @@ export class GameClient implements KosmoraClient {
     signal?.throwIfAborted();
     if (version !== this.accountVersion)
       throw new Error("Your Kosmora account changed.");
-    const chosen = copies?.find(matches);
+    const chosen = copies?.length === 1 ? copies[0] : copies?.find(matches);
     const problem =
       copies?.length &&
       !chosen &&

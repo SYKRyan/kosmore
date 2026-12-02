@@ -19,7 +19,6 @@ export class ListingHistory {
     private area: HTMLElement,
     private subject: string,
     private client: KosmoraClient,
-    private busy: (busy: boolean) => void,
   ) {}
   setAccount(account: Account) {
     if (this.account === account.key) return;
@@ -36,7 +35,9 @@ export class ListingHistory {
     else void this.load();
   }
   refresh() {
+    if (this.request) return false;
     void this.load(true);
+    return true;
   }
   invalidate() {
     if (!this.active) return;
@@ -47,7 +48,6 @@ export class ListingHistory {
     this.request?.abort();
     this.request = undefined;
     this.dirty = false;
-    this.busy(false);
   }
   dispose() {
     this.closed = true;
@@ -57,7 +57,6 @@ export class ListingHistory {
     if (!this.account || this.request || this.closed || !this.active) return;
     const request = new AbortController();
     this.request = request;
-    this.busy(true);
     this.error = undefined;
     const valid = () =>
       !this.closed &&
@@ -78,7 +77,6 @@ export class ListingHistory {
     } finally {
       if (valid()) {
         this.request = undefined;
-        this.busy(false);
         this.render();
         if (this.dirty) {
           this.dirty = false;

@@ -59,12 +59,7 @@ export function startGiftHandoff(client: KosmoraClient) {
         throw new Error(
           "The Gift shortcut expired. Use Send on this card page.",
         );
-      const account = await client.account(signal, true);
-      if (account.key !== intent.accountKey)
-        throw new Error("Your Kosmora account changed.");
-      const card = await client.insights(subjectId(intent.id), signal, true);
-      const copy = card.copies.find((item) => item.id === intent.instance);
-      if (!copy) throw new Error("You no longer own this copy.");
+      const copy = await client.verifiedCopy(subjectId(intent.id), uuid(intent.instance), intent.accountKey, signal);
       const problem = transferProblem(copy, "gift");
       if (problem) throw new Error(problem);
       if (!stillHere()) return;

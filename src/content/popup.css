@@ -67,8 +67,7 @@
 :host([data-empty]) .footer,
 :host([data-empty]) .title-row h2,
 :host([data-empty]) .header-details,
-:host([data-empty]) .header-prices,
-:host([data-empty]) .refresh-button {
+:host([data-empty]) .header-prices {
   display: none;
 }
 :host([data-empty]) .empty-state {
@@ -516,7 +515,7 @@ h3 {
   flex: 0 0 auto;
   min-height: 50px;
   border-bottom: 1px solid #ffffff0b;
-  padding-bottom: 14px;
+  padding-bottom: 4px;
 }
 .tab-content {
   flex: 1;
@@ -729,20 +728,39 @@ h3 {
   background: #512334;
   border-color: #b54d61;
 }
-.copy-label {
-  display: block;
-  color: #bbadd0;
-  font-size: 11px;
-  margin-bottom: 6px;
-}
+.copy-picker { margin: 4px 0 8px; }
+.pinned-albums .section-heading[hidden] { display: none; }
+.copy-trigger, .copy-option { width: 100%; box-sizing: border-box; padding: 6px 8px; text-align: left; }
+.copy-trigger { display: flex; position: relative; align-items: center; }
+.copy-trigger::after { content: ""; position: absolute; right: 8px; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.copy-trigger .copy-symbol:last-child { padding-right: 13px; }
+.copy-trigger[aria-expanded=true]::after { transform: rotate(225deg); }
+.copy-options { overflow-y: auto; max-height: 160px; overscroll-behavior: contain; border: 1px solid #514363; border-radius: 5px; background: #211a2c; }
+.copy-option { cursor: pointer; border-inline: 3px solid transparent; }
+.copy-option + .copy-option { border-top: 1px solid #ffffff16; }
+.copy-option[aria-selected=true] { border-inline-start-color: #d5af6a; }
+.copy-option:hover, .copy-option[data-active] { background: #42334f; }
+.copy-row { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+.copy-id { font-size: 11px; font-weight: 700; color: #ffdc66; }
+.copy-serial { font-size: 11px; font-weight: 400; color: #c4b6cf; }
+.copy-symbol { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; font-weight: 500; color: #c9b9df; }
+.copy-symbol:last-child { flex-direction: row-reverse; }
+.copy-symbol > span { overflow: hidden; text-overflow: ellipsis; }
+.copy-symbol svg { flex: none; }
+.copy-first { border: 1px solid #907142; border-radius: 3px; padding: 0 3px; color: #ffdb99; font-weight: bold; }
 .album-status {
   font-size: 11px;
-  min-height: 0;
+  line-height: 15px;
+  height: 18px;
+  padding-top: 3px;
+  box-sizing: border-box;
+  text-align: center;
+  overflow-y: auto;
   color: #b4e3c6;
   overflow-wrap: anywhere;
 }
 .album-status:empty {
-  display: none;
+  visibility: hidden;
 }
 .footer {
   flex: 0 0 auto;

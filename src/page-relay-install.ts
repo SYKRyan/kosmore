@@ -178,6 +178,17 @@ export function installPageRelay(win: Window = window) {
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
       const copySubject = CARD_DETAILS_PATH.exec(url.pathname)?.[1];
+      const album = /^\/api\/albums\/([a-f0-9-]{36})$/i.exec(url.pathname)?.[1];
+      if (album && method === "GET" && url.origin === win.location.origin &&
+          win.location.pathname === "/albums/" + album) {
+        void response.then(async res => {
+          if (!res.ok) return;
+          const view = await res.clone().json();
+          if (view?.id !== album || !Array.isArray(view.items)) return;
+          const ids = view.items.map((item: { card?: { subjectId?: unknown } } | null) => item?.card?.subjectId);
+          relay({ type: RELAY_ALBUMS, album, data: ids, startedAt: submittedAt, confirmedAt: Date.now() });
+        }).catch(() => {});
+      }
       if (method === "GET" && url.origin === win.location.origin && url.pathname === "/api/albums" &&
           (!url.search || /^\?contains=\d+$/.test(url.search))) {
         void response.then(async res => {

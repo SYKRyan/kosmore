@@ -489,7 +489,7 @@ it("resolves repeated subjects by verified opening slot plus identity", async ()
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
 });
 
-it("loads missing opening and ownership once for pinned albums and leaves an unowned pack slot unselected", async () => {
+it("reuses the only owned copy across pack slots without another ownership or opening request", async () => {
   const h = harness();
   await h.client.account();
   const ctx: CardContext = {
@@ -511,10 +511,10 @@ it("loads missing opening and ownership once for pinned albums and leaves an uno
   const other = await h.client.tooltipCopies(
     { ...ctx, entryIndex: 1 },
     "fixtureplayer",
-    true,
+    false,
   );
-  expect(other.chosen).toBeUndefined();
-  expect(other.problem).toBeTruthy();
+  expect(other.chosen?.id).toBe(COPY_A);
+  expect(other.problem).toBeUndefined();
   expect(other.copies?.map((copy) => copy.id)).toEqual([COPY_A]);
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual([
     "/api/me",

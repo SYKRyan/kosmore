@@ -47,6 +47,7 @@ import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
 import { singleSaleCard } from "../kosmora/sales";
 import { observePage } from "./page-changes";
+import { AlbumPageMembership } from "./album-page-membership";
 import { FriendTooltip } from "./friend-tooltip";
 import { ProfileReminders } from "./profile-reminders";
 import { TradeInterest } from "./trade-interest";
@@ -92,6 +93,7 @@ const client = new GameClient(
   new AlbumCache(chrome.storage.local),
 );
 startGiftHandoff(client);
+const albumPage = new AlbumPageMembership(client);
 const friendTooltip = new FriendTooltip(client, () => {
   if (popup && !popup.isPinned) laterHide();
 });
@@ -120,6 +122,11 @@ window.addEventListener("message", (event) => {
     return;
   void preferencesReady.then(() => {
     if (event.data.type === RELAY_ALBUMS) {
+      if (event.data.album !== undefined) {
+        if (settings.pinnedAlbumsEnabled && location.pathname === "/albums/" + event.data.album)
+          void client.observeAlbumDetail(event.data.album, event.data.data, event.data.startedAt).catch(() => {});
+        return;
+      }
       if (settings.pinnedAlbumsEnabled && (!event.data.subject || validCardId(event.data.subject)))
         void client.observeAlbums(event.data.data, event.data.startedAt, event.data.subject, event.data.confirmedAt).catch(() => {});
       return;
@@ -362,6 +369,7 @@ const preferencesReady = Promise.all([
   settings = savedSettings;
   pinnedState = state;
   preferencesLoaded = true;
+  albumPage.scan(settings.pinnedAlbumsEnabled);
   syncFusionReview();
   marketOutcomes.start();
   listenToPageRelay(saleObservations, window, false);
@@ -488,6 +496,7 @@ function checkUrl() {
   const previousUrl = new URL(lastUrl);
   const previous = settingsForPage(settings, previousUrl.pathname);
   lastUrl = location.href;
+  albumPage.scan(settings.pinnedAlbumsEnabled);
   overlays.reviewRouteChanged();
   syncRelayPreferences();
   const reviewChanged = syncFusionReview();
@@ -545,6 +554,8 @@ async function show(
     return;
   activeRequest?.abort();
   const placement = popup?.pinnedPlacement();
+  const manualCopy = popup?.context && contextKey(popup.context) === contextKey(context)
+    ? popup.manualCopy : undefined;
   popup?.dispose();
   current = context;
   const abort = new AbortController();
@@ -552,6 +563,7 @@ async function show(
   activeRequest = abort;
   updateTooltipHistory = undefined;
   const view = createView(context, placement);
+  view.manualCopy = manualCopy;
   if (
     fromHover &&
     settings.tooltipTakesFocus &&
@@ -1179,7 +1191,7 @@ document.addEventListener(
     if (event.key === "Escape" && popup) {
       event.stopImmediatePropagation();
       event.preventDefault();
-      dismiss();
+      if (!popup.closeCopyPicker()) dismiss();
     }
   },
   true,
@@ -1217,11 +1229,12 @@ window.addEventListener("pageshow", async (event) => {
   pinnedState = await request<PopupState>({ op: "popupState" }).then(parsePopupState).catch(() => pinnedState);
   if (!syncFusionReview()) navigationAway();
 });
-observePage(() => {
+observePage(changes => {
   if (lastUrl !== location.href) {
     checkUrl();
     return;
   }
+  if (preferencesLoaded) albumPage.scan(settings.pinnedAlbumsEnabled, changes);
   if (syncFusionReview()) return;
   if (popup && topDialog() !== dialog) {
     if (popup.isPinned) {
@@ -1303,6 +1316,7 @@ client.onVerifiedAccount = (account) => {
     }).catch(() => {});
 };
 client.onAccountChange(() => {
+  albumPage.accountChanged();
   tradeInterest.refresh();
   friendTooltip.reset();
   navigationAway();
@@ -1331,6 +1345,7 @@ document.addEventListener("visibilitychange", () => {
 function applySettings(next: Settings) {
   const previous = settings;
   settings = next;
+  if (previous.pinnedAlbumsEnabled !== next.pinnedAlbumsEnabled) albumPage.scan(next.pinnedAlbumsEnabled);
   // Stat preferences only change what the tooltip draws from its local snapshot.
   if (
     JSON.stringify({

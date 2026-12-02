@@ -20,6 +20,7 @@ export const RELAY_PACK = "kosmore.packData";
 export const RELAY_ALBUMS = "kosmore.albumData";
 export interface AlbumRelayMessage {
   type: typeof RELAY_ALBUMS;
+  album?: string;
   subject?: string;
   startedAt: number;
   confirmedAt: number;
