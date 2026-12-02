@@ -358,6 +358,7 @@ function V(e) {
 	].includes(t.op) && "accountKey" in t && "subjectId" in t && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && typeof t.subjectId == "string" && /^\d+$/.test(t.subjectId) && (t.op !== "listingRecord" || Array.isArray(t.records) && t.records.length <= 500 && t.records.every(E) && (t.changes === void 0 || Array.isArray(t.changes) && t.changes.length <= 500 && t.changes.every(R)) && (t.receipts === void 0 || Array.isArray(t.receipts) && t.receipts.length <= 500 && t.receipts.every(T))) && (t.op !== "listingMetadata" || Array.isArray(t.metadata) && t.metadata.length <= 100 && t.metadata.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] == "string" && m(e[0]) === e[0] && v(e[1]))) && (t.op !== "listingHistory" || ["more", "refresh"].includes(t.mode) && (t.limits === void 0 || S(t.limits))) || t.op === "listingCancel" && B(t.target) || t.op === "openOptions" && (t.section === void 0 || t.section === "stat-boxes") || [
 		"sessions",
 		"popupState",
+		"popupActive",
 		"friendPopupState",
 		"browserZoom"
 	].includes(t.op) || t.op === "popupLayout" && P(t.change) || t.op === "friendPopupLayout" && P(t.change, {
@@ -2400,7 +2401,7 @@ chrome.tabs.onZoomChange.addListener(({ tabId: e, newZoomFactor: t }) => {
 		zoom: t
 	}).catch(() => {});
 }), chrome.tabs.onRemoved.addListener((e) => {
-	chrome.storage.session.remove([`${k}${e}`, `${j}${e}`]);
+	Xe = Xe.then(() => chrome.storage.session.remove([`${k}${e}`, `${j}${e}`])).catch(() => {});
 }), chrome.action.onClicked.addListener(() => {
 	chrome.runtime.openOptionsPage();
 }), chrome.runtime.onMessage.addListener((e, t, n) => {
@@ -2415,20 +2416,29 @@ chrome.tabs.onZoomChange.addListener(({ tabId: e, newZoomFactor: t }) => {
 		ok: !1,
 		error: l(t)
 	})), !0;
-	if ((e.op === "popupState" || e.op === "popupLayout" || e.op === "friendPopupState" || e.op === "friendPopupLayout") && i && t.tab?.id !== void 0 && t.frameId === 0) {
+	if ((e.op === "popupState" || e.op === "popupActive" || e.op === "popupLayout" || e.op === "friendPopupState" || e.op === "friendPopupLayout") && i && t.tab?.id !== void 0 && t.frameId === 0) {
 		let r = e.op === "friendPopupState" || e.op === "friendPopupLayout", i = `${r ? j : k}${t.tab.id}`, a = Xe.then(async () => {
-			let t = N((await chrome.storage.session.get(i))[i]), n = r ? t : {
-				...N((await chrome.storage.local.get(A))[A]),
-				tab: t.tab
-			};
+			let t = (await chrome.storage.session.get(i))[i], n = N(t), a = t && typeof t == "object" && "pinned" in t && typeof t.pinned == "boolean";
+			if (!r && !a) {
+				let e = N((await chrome.storage.local.get(A))[A]);
+				n = {
+					...n,
+					pinned: e.pinned,
+					position: e.position
+				}, await chrome.storage.session.set({ [i]: n });
+			}
 			if (e.op === "popupState" || e.op === "friendPopupState") return n;
-			let a = e.change;
-			if (a.tab !== void 0 && (n.tab = a.tab), a.pinned !== void 0 && (n.pinned = a.pinned), a.position && (n.position = M(a.position)), (r || a.tab !== void 0) && await chrome.storage.session.set({ [i]: r ? n : { tab: n.tab } }), !r && (a.pinned !== void 0 || a.position) && await chrome.storage.local.set({ [A]: {
+			if (e.op === "popupActive") return await chrome.storage.local.set({ [A]: {
 				pinned: n.pinned,
 				position: n.position
-			} }), a.position || a.width !== void 0 || a.height !== void 0) {
+			} }), n;
+			let o = e.change;
+			if (o.tab !== void 0 && (n.tab = o.tab), o.pinned !== void 0 && (n.pinned = o.pinned), o.position && (n.position = M(o.position)), await chrome.storage.session.set({ [i]: n }), !r && (o.pinned !== void 0 || o.position) && await chrome.storage.local.set({ [A]: {
+				pinned: n.pinned,
+				position: n.position
+			} }), o.position || o.width !== void 0 || o.height !== void 0) {
 				let e = await Ee();
-				a.position && (e[r ? "friendTooltipPosition" : "popupPosition"] = M(a.position)), a.width !== void 0 && (e[r ? "friendTooltipWidth" : "popupWidth"] = Math.round(a.width)), a.height !== void 0 && (e[r ? "friendTooltipHeight" : "popupHeight"] = Math.round(a.height)), await De(e);
+				o.position && (e[r ? "friendTooltipPosition" : "popupPosition"] = M(o.position)), o.width !== void 0 && (e[r ? "friendTooltipWidth" : "popupWidth"] = Math.round(o.width)), o.height !== void 0 && (e[r ? "friendTooltipHeight" : "popupHeight"] = Math.round(o.height)), await De(e);
 			}
 			return n;
 		});

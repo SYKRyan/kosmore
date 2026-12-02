@@ -17,10 +17,10 @@ chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
     .catch(() => {}); // Only a loaded game tab has a receiver.
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
-  void chrome.storage.session.remove([
+  layoutWrites = layoutWrites.then(() => chrome.storage.session.remove([
     `${POPUP_SESSION_PREFIX}${tabId}`,
     `${FRIEND_POPUP_SESSION_PREFIX}${tabId}`,
-  ]);
+  ])).catch(() => {});
 });
 chrome.action.onClicked.addListener(() => {
   void chrome.runtime.openOptionsPage();
@@ -38,7 +38,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return true;
   }
   if (
-    (message.op === "popupState" ||
+    (message.op === "popupState" || message.op === "popupActive" ||
       message.op === "popupLayout" ||
       message.op === "friendPopupState" ||
       message.op === "friendPopupLayout") &&
@@ -50,25 +50,29 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       message.op === "friendPopupState" || message.op === "friendPopupLayout";
     const key = `${friendPopup ? FRIEND_POPUP_SESSION_PREFIX : POPUP_SESSION_PREFIX}${sender.tab.id}`;
     const result = layoutWrites.then(async () => {
-      const tabState = parsePopupState(
-        (await chrome.storage.session.get(key))[key],
-      );
-      const state = friendPopup
-        ? tabState
-        : {
-            ...parsePopupState((await chrome.storage.local.get(POPUP_PIN_KEY))[POPUP_PIN_KEY]),
-            tab: tabState.tab,
-          };
+      const saved = (await chrome.storage.session.get(key))[key];
+      let state = parsePopupState(saved);
+      // Older tab records contain only the selected panel. Seed those once too.
+      const hasSavedPin = saved && typeof saved === "object" &&
+        "pinned" in saved && typeof saved.pinned === "boolean";
+      if (!friendPopup && !hasSavedPin) {
+        const initial = parsePopupState((await chrome.storage.local.get(POPUP_PIN_KEY))[POPUP_PIN_KEY]);
+        state = { ...state, pinned: initial.pinned, position: initial.position };
+        await chrome.storage.session.set({ [key]: state });
+      }
       if (message.op === "popupState" || message.op === "friendPopupState")
         return state;
+      if (message.op === "popupActive") {
+        await chrome.storage.local.set({
+          [POPUP_PIN_KEY]: { pinned: state.pinned, position: state.position },
+        });
+        return state;
+      }
       const change = message.change;
       if (change.tab !== undefined) state.tab = change.tab;
       if (change.pinned !== undefined) state.pinned = change.pinned;
       if (change.position) state.position = parsePopupPosition(change.position);
-      if (friendPopup || change.tab !== undefined)
-        await chrome.storage.session.set({
-          [key]: friendPopup ? state : { tab: state.tab },
-        });
+      await chrome.storage.session.set({ [key]: state });
       if (!friendPopup && (change.pinned !== undefined || change.position))
         await chrome.storage.local.set({
           [POPUP_PIN_KEY]: { pinned: state.pinned, position: state.position },

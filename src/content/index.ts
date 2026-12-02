@@ -16,8 +16,8 @@ import {
 import { isTabRequest, request } from "../shared/messages";
 import {
   parsePopupState,
-  tooltipScale,
   POPUP_PIN_KEY,
+  tooltipScale,
   type PopupState,
   type PopupLayoutChange,
 } from "../shared/popup-layout";
@@ -324,6 +324,9 @@ let preferencesLoaded = false;
 function visiblePin() {
   return fusionReview?.pin ?? pinnedState;
 }
+function popupSettings() {
+  return { ...pageSettings(), popupPosition: visiblePin().position ?? settings.popupPosition };
+}
 const navigationHotkeys = new NavigationHotkeys(
   () => settings,
   client,
@@ -378,6 +381,24 @@ const preferencesReady = Promise.all([
   packOpeningHotkeys.start();
   remainingPacks.start();
 });
+// Returning to a tab makes its saved layout the starting point for new tabs.
+// Another tab can become the source even when the browser doesn't blur this page.
+let reportedActive = false;
+function reportActive() {
+  if (document.hidden) return;
+  reportedActive = true;
+  void request({ op: "popupActive" }).catch(() => { reportedActive = false; });
+}
+window.addEventListener("focus", reportActive);
+window.addEventListener("blur", () => { reportedActive = false; });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && document.hasFocus()) reportActive();
+});
+for (const type of ["pointermove", "pointerdown", "keydown"] as const)
+  window.addEventListener(type, (event) => {
+    if (!reportedActive && event.isTrusted) reportActive();
+  }, true);
+if (document.hasFocus()) reportActive();
 let current: CardContext | null = null,
   popup: Popup | undefined;
 let activeRequest: AbortController | undefined,
@@ -405,8 +426,9 @@ function hide() {
   popup = undefined;
   current = null;
 }
-function dismiss() {
+function dismiss(reason: "user" | "album" = "user") {
   const source = buttonOpened ? current : null;
+  if (reason === "user" && popup?.isPinned) saveLayout(popup, { pinned: false });
   hide();
   if (source) tooltipButtons.focus(source);
 }
@@ -671,7 +693,7 @@ function createView(
         pendingFilterWrites--;
       }
     },
-    pageSettings(),
+    popupSettings(),
     placement,
     () => {
       cancelClose();
@@ -1189,8 +1211,11 @@ window.addEventListener("hashchange", checkUrl);
 const navigation = (window as Window & { navigation?: EventTarget }).navigation;
 navigation?.addEventListener("navigatesuccess", checkUrl);
 window.addEventListener("pagehide", hide);
-window.addEventListener("pageshow", (event) => {
-  if (event.persisted && !syncFusionReview()) navigationAway();
+window.addEventListener("pageshow", async (event) => {
+  if (!event.persisted) return;
+  // Another document in this tab may have changed the pin while this one was frozen.
+  pinnedState = await request<PopupState>({ op: "popupState" }).then(parsePopupState).catch(() => pinnedState);
+  if (!syncFusionReview()) navigationAway();
 });
 observePage(() => {
   if (lastUrl !== location.href) {
@@ -1340,7 +1365,7 @@ function applySettings(next: Settings) {
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();
   else if (popup) {
-    popup.setSettings(pageSettings());
+    popup.setSettings(popupSettings());
     updateTooltipHistory?.(marketFinishes);
     if (current && activeRequest)
       loadHeaderSignals(popup, current, activeRequest.signal);
@@ -1351,19 +1376,10 @@ function applySettings(next: Settings) {
   remainingPacks.refresh();
 }
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[POPUP_PIN_KEY]) reportedActive = false;
   if (area === "local" && client.displayAccount &&
       (changes[albumMembershipKey(client.displayAccount.key)] || changes[albumCatalogKey(client.displayAccount.key)]))
     popup?.refreshAlbumMembership();
-  if (area === "local" && changes[POPUP_PIN_KEY]) {
-    const { pinned, position } = parsePopupState(changes[POPUP_PIN_KEY].newValue);
-    void preferencesReady.then(() => {
-      const wasPinned = pinnedState.pinned;
-      pinnedState = { ...pinnedState, pinned, position };
-      if (fusionReview || !pageSettings().enabled) return;
-      if (popup) popup.setPinnedPlacement(pinned ? pinPosition() : undefined);
-      if (pinned && !wasPinned) restorePinnedView();
-    });
-  }
   if (area === "local" && client.displayAccount) {
     const sale = changes[saleStatusKey(client.displayAccount.key)];
     if (sale)

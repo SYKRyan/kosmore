@@ -104,7 +104,7 @@ Hover a supported card, or press its overlay button when enabled, to open KosMor
 
 Click a family badge to view that family in your collection. The footer's **Sell**, **Trade**, and **Gift** buttons open the corresponding Kosmora flow for an eligible owned copy. Complete the action in Kosmora.
 
-Pin the card tooltip once to keep it in the same position across Kosmora tabs and browser restarts. Drag its header to move it in all tabs, or resize it from an edge or corner. On a new page, the pinned tooltip shows **No Card Selected** until you hover a card or press its overlay button. Close or Escape dismisses it for now. Choose **Unpin popup** to return to opening beside cards in every tab.
+Each Kosmora tab remembers whether its card tooltip is pinned and where you placed it. Drag the header to move it. **Unpin popup**, **Close**, or Escape returns that tab to opening the tooltip beside cards. New tabs inherit the pin and position from the Kosmora tab you last used, and that default survives a browser restart. A pinned tooltip shows **No Card Selected** after navigation until you inspect a card.
 
 Configurable options:
 

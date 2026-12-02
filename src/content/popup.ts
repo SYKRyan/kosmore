@@ -63,7 +63,6 @@ import {
   POPUP_TABS,
   type PopupBounds,
   type PopupLayoutChange,
-  type PopupPosition,
   type PopupTab,
 } from "../shared/popup-layout";
 import { salePriceSummary } from "../shared/last-sale";
@@ -198,7 +197,7 @@ export class Popup {
     readonly context: CardContext | null,
     private client: KosmoraClient,
     onRefresh: () => void,
-    private onClose: () => void,
+    private onClose: (reason: "user" | "album") => void,
     private openSettings: (section?: "stat-boxes") => void,
     finishes: Finish[] = FINISHES,
     private onFinishesChange: (
@@ -255,7 +254,7 @@ export class Popup {
         "icon refresh-button",
       ),
       this.pinButton,
-      (this.closeButton = button("", onClose, "icon")),
+      (this.closeButton = button("", () => onClose("user"), "icon")),
     );
     const refreshButton = (this.refreshButton =
       actions.firstElementChild as HTMLButtonElement);
@@ -421,7 +420,7 @@ export class Popup {
     this.host.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onClose("user");
       }
     });
     this.reposition = new ResizeObserver(() => this.position());
@@ -577,13 +576,6 @@ export class Popup {
     return this.placement
       ? { ...this.placement, tab: this.selectedTab }
       : undefined;
-  }
-  setPinnedPlacement(position: PopupPosition | undefined) {
-    const wasPinned = this.isPinned;
-    this.placement = position ? { ...position, tab: this.selectedTab } : undefined;
-    this.renderPin();
-    this.position();
-    if (this.isPinned !== wasPinned) this.onPinChange();
   }
   private togglePin() {
     const bounds = this.host.getBoundingClientRect();
@@ -2170,7 +2162,7 @@ export class Popup {
         outcome === "added" && this.settings.closeTooltipWhenAddedToAlbum &&
         (!this.isPinned || this.settings.applyCloseBehaviorToPinnedTooltips)
       ) {
-        this.onClose();
+        this.onClose("album");
         return;
       }
       this.albums = await this.client.albums(this.context.subjectId);

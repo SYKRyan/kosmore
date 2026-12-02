@@ -7286,7 +7286,7 @@ test("My Profile uses the current account and a delayed lookup cannot override l
   }
   expect(writeRequests).toBe(0);
 });
-test("pinning shares position across tabs and page loads until explicitly unpinned", async () => {
+test("new tabs inherit the last interacted tab’s pin and position while open tabs keep their own", async () => {
   await mkdir("test-results/screenshots", { recursive: true });
   await worker.evaluate(async () => {
     const settings = (await chrome.storage.local.get("kosmore.settings"))[
@@ -7346,14 +7346,49 @@ test("pinning shares position across tabs and page loads until explicitly unpinn
     expect(await otherPopup.boundingBox()).toEqual(pinned);
     await other.locator(".kc-article").hover();
     await expect(otherPopup.locator("h2")).toHaveText("Northern Lights");
+    const otherHeader = (await otherPopup.locator(".top").boundingBox())!;
+    await other.mouse.move(otherHeader.x + 25, otherHeader.y + 20);
+    await other.mouse.down();
+    await other.mouse.move(otherHeader.x - 75, otherHeader.y + 20, { steps: 4 });
+    await other.mouse.up();
+    expect((await otherPopup.boundingBox())!.x).toBe(pinned.x - 100);
+    expect(await popup.boundingBox()).toEqual(pinned);
     await otherPopup.getByRole("button", { name: "Close KosMore popup", exact: true }).click();
     await expect(otherPopup).toHaveCount(0);
     await expect(popup).toHaveAttribute("data-pinned", "");
+    const latestPin = () => worker.evaluate(async () =>
+      (await chrome.storage.local.get("kosmore.popupPin"))["kosmore.popupPin"],
+    );
+    await expect.poll(latestPin).toMatchObject({ pinned: false });
     await other.reload();
-    await otherPopup.getByRole("button", { name: "Unpin popup", exact: true }).click();
-    await expect(popup).toHaveCount(0);
+    await other.locator(".kc-article").hover();
+    await expect(otherPopup.getByRole("button", { name: "Pin popup", exact: true })).toBeVisible();
+    const next = await context.newPage();
+    try {
+      await next.goto("https://kosmora.io/collection");
+      await next.locator(".kc-article").hover();
+      await expect(next.getByRole("button", { name: "Pin popup", exact: true })).toBeVisible();
+      await page.bringToFront();
+      await page.keyboard.press("Shift");
+      await expect.poll(latestPin).toMatchObject({ pinned: true });
+      const fromPinned = await context.newPage();
+      try {
+        await fromPinned.goto("https://kosmora.io/collection");
+        await expect(fromPinned.locator("#kosmore-root")).toHaveAttribute("data-pinned", "");
+        expect(await fromPinned.locator("#kosmore-root").boundingBox()).toEqual(pinned);
+      } finally {
+        await fromPinned.close();
+      }
+      await next.reload();
+      await next.locator(".kc-article").hover();
+      await expect(next.getByRole("button", { name: "Pin popup", exact: true })).toBeVisible();
+    } finally {
+      await next.close();
+    }
     await other.locator(".kc-article").hover();
     await otherPopup.getByRole("button", { name: "Pin popup", exact: true }).click();
+    await otherPopup.getByRole("button", { name: "Unpin popup", exact: true }).click();
+    await expect.poll(latestPin).toMatchObject({ pinned: false });
     await expect(popup).toHaveAttribute("data-pinned", "");
     expect(await popup.boundingBox()).toEqual(pinned);
   } finally {
@@ -8273,10 +8308,10 @@ test("Sell Single loads the pinned card on entry and keeps it while editing in b
   await expect(popup).toBeVisible();
   await expect(popup).not.toContainText("Northern Lights");
 });
-test("Sell Single picks up a shared pin and a card rendered after navigation", async () => {
+test("Sell Single inherits the new-tab pin and follows a card rendered after navigation", async () => {
+  await worker.evaluate(() => chrome.storage.local.set({ "kosmore.popupPin": { pinned: true } }));
   await page.goto("https://kosmora.io/market/sell?subject=42");
   const popup = page.locator("#kosmore-root[data-pinned]");
-  await worker.evaluate(() => chrome.storage.local.set({ "kosmore.popupPin": { pinned: true } }));
   await expect(popup.locator("h2")).toHaveText("Northern Lights");
   await page.evaluate(() => history.pushState({}, "", "/market/sell?subject=46"));
   await expect(popup).not.toContainText("Northern Lights");
