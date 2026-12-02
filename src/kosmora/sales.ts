@@ -1,6 +1,6 @@
 import { contextKey, resolveCard } from "./dom";
 import type { CardContext } from "../shared/types";
-import { SALE_MINIMUMS, type SaleRarity } from "../shared/sales-prices";
+import type { SaleRarity } from "../shared/sales-prices";
 import { listingCopyId } from "./my-listings";
 
 export interface SalesTarget {
@@ -11,7 +11,6 @@ export interface SalesTarget {
   rarity?: SaleRarity;
   copyId?: string;
 }
-const RARITIES = Object.keys(SALE_MINIMUMS) as SaleRarity[];
 const BATCH_INPUT =
   ".bsell-prices .bsell-input input,.bsell-prices label input";
 const SELL_INPUT = 'form.sell-form input[data-testid="sell-start"]';
@@ -52,35 +51,12 @@ export function salesTarget(
     card = context?.anchor ?? null;
   }
   if (!after || !card || !context) return;
-  const article = card.matches(".kc-article")
-    ? card
-    : card.querySelector(".kc-article");
-  const face = card.querySelector(".kc");
-  const metadata = card
-    .querySelector(".bsell-meta")
-    ?.textContent?.split("·")[0]
-    ?.trim();
-  const label = article
-    ?.getAttribute("aria-label")
-    ?.split(",")
-    .map((part) => part.trim());
-  const rarity =
-    RARITIES.find((name) =>
-      face?.classList.contains(`kc-${name.toLowerCase()}`),
-    ) ??
-    RARITIES.find(
-      (name) =>
-        metadata?.toLowerCase() === name.toLowerCase() ||
-        label
-          ?.slice(1)
-          .some((part) => part.toLowerCase() === name.toLowerCase()),
-    );
   const copyId = listingCopyId(
     url.pathname === "/market/sell"
       ? (url.searchParams.get("instance") ?? context.copyId)
       : card.closest(".bsell-row")?.getAttribute("data-instance-id"),
   );
-  return { input, after, context, key: contextKey(context), rarity, copyId };
+  return { input, after, context, key: contextKey(context), rarity: context.rarity, copyId };
 }
 
 export function salesSubmitButton(): HTMLButtonElement | undefined {

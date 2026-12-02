@@ -1,5 +1,6 @@
 import { setRequestPriority } from "../shared/request-scheduler";
 import { NativeReadCache } from "../shared/native-read-cache";
+import { AlbumCache, albumCatalogKey, albumMembershipKey } from "../shared/album-cache";
 import { GameClient } from "../kosmora/client";
 import {
   contextKey,
@@ -58,6 +59,7 @@ import { FAMILY_IMPACT_AVAILABLE } from "../shared/feature-availability";
 import { TooltipButtons } from "./tooltip-buttons";
 import {
   RELAY_LISTED,
+  RELAY_ALBUMS,
   RELAY_CARDS,
   RELAY_FUSION_RESULTS,
   CARD_FEED_PATH,
@@ -87,6 +89,7 @@ function pageSettings() {
 const client = new GameClient(
   undefined,
   new NativeReadCache(chrome.storage.local),
+  new AlbumCache(chrome.storage.local),
 );
 startGiftHandoff(client);
 const friendTooltip = new FriendTooltip(client, () => {
@@ -116,11 +119,16 @@ window.addEventListener("message", (event) => {
   )
     return;
   void preferencesReady.then(() => {
+    if (event.data.type === RELAY_ALBUMS) {
+      if (settings.pinnedAlbumsEnabled && (!event.data.subject || validCardId(event.data.subject)))
+        void client.observeAlbums(event.data.data, event.data.startedAt, event.data.subject, event.data.confirmedAt).catch(() => {});
+      return;
+    }
     if (event.data.type === RELAY_FUSION_RESULTS) {
       const { ids } = event.data;
       if (isFusionPage() && gridNeedsCards() &&
           Array.isArray(ids) && ids.length <= 500 && ids.every(validCardId))
-        client.observeCardIds(ids, true);
+        void client.observeCardIds(ids, true);
       return;
     }
     if (event.data.type === RELAY_CARDS) {
@@ -140,7 +148,10 @@ window.addEventListener("message", (event) => {
       if (url.origin !== location.origin || !CARD_FEED_PATH.test(url.pathname))
         return;
       const gridFeed = url.pathname === "/api/collection" || url.pathname === "/api/fusion/cards";
-      if (!isCollectionPage()) client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
+      if (url.pathname === "/api/fusion/cards" && isFusionPage() && gridNeedsCards() &&
+          new URL(location.href).searchParams.get("mode") !== "one")
+        overlays.prepareFusion(event.data.ids.filter(validCardId));
+      else if (!isCollectionPage()) void client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
       const detail = CARD_DETAILS_PATH.exec(url.pathname);
       if (detail) {
         const at = event.data.startedAt;
@@ -455,6 +466,7 @@ function checkUrl() {
   const previousUrl = new URL(lastUrl);
   const previous = settingsForPage(settings, previousUrl.pathname);
   lastUrl = location.href;
+  overlays.reviewRouteChanged();
   syncRelayPreferences();
   const reviewChanged = syncFusionReview();
   if (packOpeningHotkeys.keepFocusOnRecap(previousUrl, current)) {
@@ -506,7 +518,7 @@ async function show(
   if (
     !pageSettings().enabled ||
     current !== context ||
-    (!restorePinned && !buttonOpened && !keyboardOpened && tooltipButtons.showing(context))
+    (!restorePinned && !buttonOpened && !keyboardOpened && tooltipButtons.blocksHover(context))
   )
     return;
   activeRequest?.abort();
@@ -807,7 +819,7 @@ function enter(target: Element, pointer?: PointerEvent) {
     hovered = false;
     return;
   }
-  if (buttonOpened || tooltipButtons.showing(context)) {
+  if (buttonOpened || tooltipButtons.blocksHover(context)) {
     clearTimeout(openTimer);
     return;
   }
@@ -1339,6 +1351,9 @@ function applySettings(next: Settings) {
   remainingPacks.refresh();
 }
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && client.displayAccount &&
+      (changes[albumMembershipKey(client.displayAccount.key)] || changes[albumCatalogKey(client.displayAccount.key)]))
+    popup?.refreshAlbumMembership();
   if (area === "local" && changes[POPUP_PIN_KEY]) {
     const { pinned, position } = parsePopupState(changes[POPUP_PIN_KEY].newValue);
     void preferencesReady.then(() => {

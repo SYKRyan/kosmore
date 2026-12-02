@@ -1,5 +1,6 @@
 import { afterEach, it, expect, vi } from "vitest";
 import { GameClient } from "../../src/kosmora/client";
+import { ALBUM_FRESH_MS, ALBUM_RETAIN_MS, membershipAge } from "../../src/shared/album-cache";
 import {
   ALBUM_A,
   COPY_A,
@@ -101,7 +102,7 @@ it("bounds concurrent network reads and stops queued fetches after a server cool
   });
   const client = new GameClient(fetcher as typeof fetch);
   const tasks = Promise.allSettled(
-    Array.from({ length: 10 }, (_, i) => client.albums(String(i + 1))),
+    Array.from({ length: 10 }, (_, i) => client["read"]("/collection/" + (i + 1))),
   );
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
   for (const release of releases) release();
@@ -110,7 +111,7 @@ it("bounds concurrent network reads and stops queued fetches after a server cool
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(peak).toBe(3);
 });
-it("album updates retain unrelated price history while refreshing membership before writes", async () => {
+it("an added count of one confirms membership with one POST and no membership GET", async () => {
   const h = harness();
   serviceMessages();
   const client = h.client;
@@ -130,11 +131,13 @@ it("album updates retain unrelated price history while refreshing membership bef
   expect(await client.history("42", "plain")).toEqual(history);
   expect((await client.albums("42"))[0].contains).toBe(true);
   expect(h.posts()).toBe(1);
+  expect(h.membershipReads()).toBe(0);
 });
 function harness({
   contains = false,
   timeout = false,
   full = false,
+  denied = false,
   other = false,
   missingAlbum = false,
   unknownMembership = false,
@@ -160,10 +163,12 @@ function harness({
       }
       if (init?.method === "POST") {
         posts++;
+        if (denied) return Response.json({}, { status: 403 });
         if (full) return Response.json({}, { status: 409 });
+        const count = added ? 0 : 1;
         added = true;
         if (timeout) throw new TypeError("network failed after commit");
-        return Response.json({ added: 1 });
+        return Response.json({ added: count });
       }
       if (path === "/api/me")
         return Response.json({
@@ -187,6 +192,7 @@ function harness({
     fetcher,
     posts: () => posts,
     deletes: () => deletes,
+    membershipReads: () => fetcher.mock.calls.filter(([path]) => String(path).startsWith("/api/albums?contains=")).length,
   };
 }
 it("removes the exact album subject without requiring a selected or currently owned copy", async () => {
@@ -287,10 +293,10 @@ it("serializes removals and additions for the same album subject", async () => {
     fetcher.mock.calls.filter(([, init]) => init?.method === "DELETE"),
   ).toHaveLength(1);
 });
-it("checks membership and never toggles or rewrites an existing album", async () => {
+it("a duplicate add confirms membership with one POST and no membership GET", async () => {
   const h = harness({ contains: true });
   await h.client.observeCardDetails(card());
-  await h.client.add(
+  const result = await h.client.add(
     ALBUM_A,
     {
       id: COPY_A,
@@ -300,7 +306,93 @@ it("checks membership and never toggles or rewrites an existing album", async ()
     },
     "fixtureplayer",
   );
-  expect(h.posts()).toBe(0);
+  expect(result).toBe("present");
+  expect(h.posts()).toBe(1);
+  expect((await h.client.albums("42"))[0].contains).toBe(true);
+  expect(h.membershipReads()).toBe(0);
+});
+it("ages membership at both exact boundaries without extending either window on reads", async () => {
+  vi.useFakeTimers();
+  try {
+    const at = Date.now();
+    const h = harness();
+    await h.client.account();
+    await h.client.observeAlbums(albums(true), at, "42");
+    for (const [elapsed, age] of [
+      [0, "fresh"], [ALBUM_FRESH_MS - 1, "fresh"], [ALBUM_FRESH_MS, "stale"],
+      [ALBUM_RETAIN_MS - 1, "stale"], [ALBUM_RETAIN_MS, "unknown"],
+    ] as const) {
+      vi.setSystemTime(at + elapsed);
+      const tile = (await h.client.albums("42"))[0];
+      expect(tile.confirmedAt).toBe(at);
+      expect(membershipAge(tile.confirmedAt)).toBe(age);
+    }
+    expect(h.membershipReads()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("a stale positive removal checks once and skips DELETE when already absent", async () => {
+  vi.useFakeTimers();
+  try {
+    const h = harness();
+    await h.client.account();
+    const at = Date.now();
+    await h.client.observeAlbums(albums(true), at, "42");
+    vi.setSystemTime(at + ALBUM_FRESH_MS);
+    await h.client.remove(ALBUM_A, "42", "fixtureplayer");
+    expect(h.membershipReads()).toBe(1);
+    expect(h.deletes()).toBe(0);
+    expect((await h.client.albums("42"))[0].contains).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("reuses the Settings catalog until five minutes after the list request", async () => {
+  vi.useFakeTimers();
+  try {
+    const at = Date.now();
+    const h = harness();
+    const listReads = () => h.fetcher.mock.calls.filter(([path]) => path === "/api/albums").length;
+    await h.client.albums();
+    vi.setSystemTime(at + ALBUM_FRESH_MS - 1);
+    expect((await h.client.albums("42"))[0].contains).toBeUndefined();
+    expect(listReads()).toBe(1);
+    vi.setSystemTime(at + ALBUM_FRESH_MS);
+    await h.client.albums("43");
+    expect(listReads()).toBe(2);
+    expect(h.membershipReads()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("isolates catalog and evidence on account switch and ignores late observations from the previous session", async () => {
+  vi.useFakeTimers();
+  try {
+    let handle = "A";
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => Response.json(
+      String(url) === "/api/me" ? { ...me, handle } : { albums: [{ id: ALBUM_A, name: handle, items: 3 }] },
+    ));
+    const client = new GameClient(fetcher as typeof fetch);
+    await client.account();
+    const at = Date.now();
+    await client.observeAlbums(albums(true), at, "42");
+    expect((await client.albums("42"))[0]).toMatchObject({ contains: true, name: "Space & discovery" });
+    vi.setSystemTime(at + 100);
+    handle = "B";
+    await client.account();
+    await client.observeAlbums(albums(true), at, "42");
+    const b = (await client.albums("42"))[0];
+    expect(b.name).toBe("B");
+    expect(b.contains).toBeUndefined();
+    vi.setSystemTime(at + 200);
+    handle = "A";
+    await client.account();
+    expect((await client.albums("42"))[0].confirmedAt).toBe(at);
+    expect(fetcher.mock.calls.filter(([url]) => String(url).startsWith("/api/albums"))).toEqual([["/api/albums", expect.anything()]]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 it("uses only the explicit add endpoint and confirms a timeout without repeating the write", async () => {
   const h = harness({ timeout: true });
@@ -318,6 +410,7 @@ it("uses only the explicit add endpoint and confirms a timeout without repeating
   expect(h.posts()).toBe(1);
   const write = h.fetcher.mock.calls.find(([, i]) => i?.method === "POST")!;
   expect(write[0]).toBe(`/api/albums/${ALBUM_A}/items`);
+  expect(h.membershipReads()).toBe(1);
   expect(JSON.parse(write[1]!.body as string)).toEqual({
     subjectIds: ["42"],
     copyId: COPY_A,
@@ -337,6 +430,13 @@ it("reports a server rejection for a full album without repeating the write", as
   });
   expect(h.posts()).toBe(1);
   expect((await h.client.albums("42"))[0].contains).toBe(false);
+});
+it("a definitive rejection uses one POST and no reconciliation read", async () => {
+  const h = harness({ denied: true });
+  const copy = { id: COPY_A, subjectId: "42", state: "available", variant: { veil: false, fullArt: false } };
+  await expect(h.client.add(ALBUM_A, copy, "fixtureplayer")).rejects.toMatchObject({ status: 403 });
+  expect(h.posts()).toBe(1);
+  expect(h.membershipReads()).toBe(0);
 });
 it("rejects unowned copies and account switches before writing", async () => {
   for (const opts of [{ other: true }, {}]) {

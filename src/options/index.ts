@@ -607,6 +607,8 @@ function priceWarningControls(
 ) {
   const enabledKey = `${section}ShowPriceWarning` as const;
   const thresholdKey = `${section}WarningThreshold` as const;
+  const details = el("fieldset", "settings-group-content");
+  details.setAttribute("aria-label", `${name} price warning`);
   const threshold = el("input");
   threshold.type = "number";
   threshold.min = "0";
@@ -615,7 +617,7 @@ function priceWarningControls(
   threshold.addEventListener("input", () => { draft[thresholdKey] = threshold.valueAsNumber; });
   const warning = checkboxSetting(`${section}-price-warning`, `Show in ${name}`, "", checked => {
     draft[enabledKey] = checked;
-    threshold.disabled = !checked;
+    details.disabled = !checked;
     if (!checked && !validWarningThreshold(draft[thresholdKey])) {
       draft[thresholdKey] = saved[thresholdKey];
       threshold.value = String(draft[thresholdKey]);
@@ -631,9 +633,10 @@ function priceWarningControls(
   threshold.setAttribute("aria-describedby", units.id);
   info.append(label, units);
   row.append(info, threshold);
-  host.append(row);
+  details.append(row);
+  host.append(details);
   return {
-    warning, threshold, enabledKey, thresholdKey,
+    section, warning, threshold, details, enabledKey, thresholdKey,
     validate: () => validWarningThreshold(draft[thresholdKey]) ? undefined :
       "Enter a threshold of zero or more Kosmo with up to six decimal places.",
   };
@@ -827,6 +830,14 @@ const warningControls = [
   priceWarningControls(warningLocations, "pack", "Pack Openings"),
   priceWarningControls(warningLocations, "fusion", "Fusion"),
 ];
+const omitMythicControls = warningControls.flatMap(({ section, details }) => {
+  if (section === "fusion") return [];
+  const key = `${section}WarningOmitMythic` as const;
+  const input = checkboxSetting(`${section}-warning-omit-mythic`, "Exclude Mythics", "",
+    checked => { draft[key] = checked; }, details, "checkbox", false);
+  input.closest(".row")!.classList.add("settings-subsetting", "settings-subsetting-text");
+  return [[key, input] as const];
+});
 const reviewSettings = el("fieldset", "settings-subgroup");
 reviewSettings.append(
   el("legend", "", "Show Them All and Keep Some"),
@@ -1139,6 +1150,7 @@ groupControls({
     "showQuestOverlay",
     "showPriceWarning",
     ...warningControls.flatMap(control => [control.enabledKey, control.thresholdKey]),
+    ...omitMythicControls.map(([key]) => key),
   ],
   validate: () => warningControls.map(control => control.validate()).find(Boolean),
   render: renderSettings,
@@ -1321,10 +1333,11 @@ function renderSettings() {
   warningLocations.disabled = !draft.showPriceWarning;
   overlaysEnabled.checked = draft.cardOverlaysEnabled;
   fusionEnabled.checked = draft.fusionSettingsEnabled;
-  for (const { warning, threshold, enabledKey, thresholdKey } of warningControls) {
+  for (const [key, input] of omitMythicControls) input.checked = draft[key];
+  for (const { warning, threshold, details, enabledKey, thresholdKey } of warningControls) {
     warning.checked = draft[enabledKey];
     threshold.value = String(draft[thresholdKey]);
-    threshold.disabled = !draft[enabledKey];
+    details.disabled = !draft[enabledKey];
   }
   reviewControls.button.checked = draft.fusionReviewOverlayButton;
   reviewControls.outside.checked = draft.fusionReviewOutsideClickOnly;
@@ -1777,6 +1790,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     ["showPriceWarning", showPriceWarning],
     ["showAuctionBidCounts", showAuctionBidCounts],
     ...warningControls.map(control => [control.enabledKey, control.warning] as const),
+    ...omitMythicControls,
     ["fusionReviewOverlayButton", reviewControls.button],
     ["fusionReviewOutsideClickOnly", reviewControls.outside],
   ] as const) {
@@ -1787,13 +1801,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
     saved[key] = next[key];
   }
   warningLocations.disabled = !draft.showPriceWarning;
-  for (const { threshold, thresholdKey, enabledKey } of warningControls) {
+  for (const { threshold, thresholdKey, enabledKey, details } of warningControls) {
     if (draft[thresholdKey] === saved[thresholdKey]) {
       draft[thresholdKey] = next[thresholdKey];
       threshold.value = String(next[thresholdKey]);
     }
     saved[thresholdKey] = next[thresholdKey];
-    threshold.disabled = !draft[enabledKey];
+    details.disabled = !draft[enabledKey];
   }
   const scaleKeys = ["tooltipUiScale", "lockTooltipToBrowserZoom", "lockFriendTooltipToBrowserZoom"] as const;
   if (scaleKeys.some(key => saved[key] !== next[key])) {

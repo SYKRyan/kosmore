@@ -24,6 +24,8 @@ import {
  */
 import {
   RELAY_BUFFER,
+  RELAY_ALBUMS,
+  type AlbumRelayMessage,
   RELAY_CARDS,
   RELAY_FUSION_RESULTS,
   type FusionResultsMessage,
@@ -62,6 +64,7 @@ export function installPageRelay(win: Window = window) {
   const original = win.fetch;
   const buffer: (
     | RelayMessage
+    | AlbumRelayMessage
     | ListingChangedMessage
     | SaleBatchMessage
     | CardFeedMessage
@@ -92,6 +95,7 @@ export function installPageRelay(win: Window = window) {
   const send = (
     message:
       | RelayMessage
+      | AlbumRelayMessage
       | ListingChangedMessage
       | SaleBatchMessage
       | CardFeedMessage
@@ -101,6 +105,7 @@ export function installPageRelay(win: Window = window) {
   const relay = (
     message:
       | RelayMessage
+      | AlbumRelayMessage
       | ListingChangedMessage
       | SaleBatchMessage
       | CardFeedMessage
@@ -173,6 +178,13 @@ export function installPageRelay(win: Window = window) {
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
       const copySubject = CARD_DETAILS_PATH.exec(url.pathname)?.[1];
+      if (method === "GET" && url.origin === win.location.origin && url.pathname === "/api/albums" &&
+          (!url.search || /^\?contains=\d+$/.test(url.search))) {
+        void response.then(async res => {
+          if (res.ok) relay({ type: RELAY_ALBUMS, data: await res.clone().json(),
+            subject: url.searchParams.get("contains") ?? undefined, startedAt: submittedAt, confirmedAt: Date.now() });
+        }).catch(() => {});
+      }
       const trackCopies = copySubject && preferences?.listingPrices !== false;
       if (
         method === "POST" &&

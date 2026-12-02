@@ -1,4 +1,6 @@
 import type { CardContext } from "../shared/types";
+import { SALE_MINIMUMS, type SaleRarity } from "../shared/sales-prices";
+const RARITIES = Object.keys(SALE_MINIMUMS) as SaleRarity[];
 export const HOST_ID = "kosmore-root";
 export const FRIEND_TOOLTIP_ID = "kosmore-friend-tooltip";
 export const OVERLAY_ATTR = "data-kosmore-card-overlays";
@@ -77,6 +79,14 @@ export function cardOverlayTargets(doc = document, scope: Document | Element = d
 }
 function normalize(s: string | null | undefined): string | undefined {
   return s && /^\d{1,18}$/.test(s) ? BigInt(s).toString() : undefined;
+}
+function cardRarity(face: Element, batchRow: Element | null): SaleRarity | undefined {
+  const fromClass = RARITIES.find(name => face.classList.contains(`kc-${name.toLowerCase()}`));
+  if (fromClass) return fromClass;
+  const metadata = batchRow?.querySelector(".bsell-meta")?.textContent?.split("·")[0]?.trim().toLowerCase();
+  const label = face.closest(".kc-article")?.getAttribute("aria-label")?.toLowerCase()
+    .split(",").slice(1).map(part => part.trim());
+  return RARITIES.find(name => metadata === name.toLowerCase() || label?.includes(name.toLowerCase()));
 }
 export function resolveCard(
   target: Element,
@@ -188,6 +198,7 @@ export function resolveCard(
   const anchor = (summary ?? reveal ?? root) as HTMLElement;
   return {
     subjectId: id,
+    rarity: cardRarity(face, batchRow),
     numberOne: !!face.querySelector(".kc-no1"),
     name:
       (batchRow?.querySelector(".bsell-name")?.textContent?.trim() ||
