@@ -8778,6 +8778,9 @@ test("Every Card retains distinct missing sources when a later quick price succe
     const row = page.locator(".bsell-row").nth(1);
     const list = row.getByRole("list", { name: "Unavailable quick prices" });
     await expect(row.locator("input")).toHaveValue("20");
+    const success = row.locator("[data-kosmore-price-source]");
+    await expect(success).toHaveText("Lowest Listed · 20 Kosmo");
+    await expect(success).toHaveCSS("color", "rgb(130, 223, 162)");
     await expect(list.getByRole("listitem")).toHaveText(["No Last Sale available", "No Median available"]);
     await expect(list.locator("li > svg")).toHaveCount(2);
     const close = (await row.locator(".bsell-x").boundingBox())!;
@@ -8787,6 +8790,19 @@ test("Every Card retains distinct missing sources when a later quick price succe
     const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
     const summary = (await panel.getByRole("status").boundingBox())!;
     expect(summary.y).toBeGreaterThanOrEqual(custom.y + custom.height);
+    await panel.getByRole("button", { name: "Median", exact: true }).click();
+    await expect(success).toHaveText("Lowest Listed · 20 Kosmo");
+    await row.getByRole("button", { name: "Suggested price for Andromeda" }).click();
+    await expect(success).toHaveText("Suggested · 18.00 Kosmo");
+    await row.getByRole("button", { name: /^Lowest Listed:/ }).click();
+    await expect(success).toHaveText("Lowest Listed · 20 Kosmo");
+    await page.locator(".bsell-all").getByRole("button", { name: "Suggested prices" }).click();
+    await expect(success).toHaveText("Suggested prices · 18.00 Kosmo");
+    const other = page.locator(".bsell-row").first().locator("[data-kosmore-price-source]");
+    await expect(other).toHaveText("Suggested prices · 18.00 Kosmo");
+    await row.locator("input").fill("21");
+    await expect(success).toHaveCount(0);
+    await expect(other).toHaveCount(1);
   } finally {
     await fixture.evaluate(remove => remove());
   }
@@ -9359,6 +9375,7 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     const offset = await controlsOffset();
     await prices.first().click();
     await expect(start).toHaveValue("20");
+    await expect(row.locator("[data-kosmore-price-source]")).toHaveText("Quick Price $2.25 · 20 Kosmo");
     await expect(rowWarning).toHaveText("Below Epic minimum of 40");
     await expect(rowWarning).toHaveCSS("color", "rgb(255, 130, 139)");
     expect(await controlsOffset()).toBeCloseTo(offset, 1);
@@ -9381,6 +9398,7 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     expect(summaryBox.y - submitBox.y - submitBox.height).toBeCloseTo(4, 0);
     await prices.last().click();
     await expect(start).toHaveValue("50");
+    await expect(row.locator("[data-kosmore-price-source]")).toHaveText("Quick Price $50 · 50 Kosmo");
     await expect(rowWarning).toHaveCount(0);
     await expect(summary).toHaveCount(0);
     await start.fill("30");

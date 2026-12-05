@@ -3,7 +3,7 @@ export function sellPickerTile(id: string, name: string, variant = ""): string {
   return `<li data-subject="${id}"><div class="pick">${face(id, name, variant)}<button type="button" class="pick-hit" aria-label="Pick ${name}" aria-pressed="false" onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed')==='true'?'false':'true')"></button></div></li>`;
 }
 export function batchSellRow(id: string, name: string, variant = ""): string {
-  return `<li class="bsell-row"><div class="bsell-head"><div class="bsell-thumb" aria-hidden="true">${face(id, name, variant)}</div><div class="bsell-id"><b class="bsell-name ui-line">${name}</b><span class="bsell-meta">Rare · 2 copies</span><button class="bsell-copy" data-testid="bsell-copy" onclick="document.body.dataset.copyClicks=String(Number(document.body.dataset.copyClicks)+1)">Choose copy of ${name}</button></div><button class="bsell-x" aria-label="Remove ${name}" onclick="this.closest('li').remove()">×</button></div><div class="bsell-prices"><label>Starting price<input aria-label="Starting price for ${name}" value="12.00" inputmode="decimal"></label><button class="suggested" onclick="this.previousElementSibling.querySelector('input').value='18.00'">Suggested price for ${name}</button></div></li>`;
+  return `<li class="bsell-row"><div class="bsell-head"><div class="bsell-thumb" aria-hidden="true">${face(id, name, variant)}</div><div class="bsell-id"><b class="bsell-name ui-line">${name}</b><span class="bsell-meta">Rare · 2 copies</span><button class="bsell-copy" data-testid="bsell-copy" onclick="document.body.dataset.copyClicks=String(Number(document.body.dataset.copyClicks)+1)">Choose copy of ${name}</button></div><button class="bsell-x" aria-label="Remove ${name}" onclick="this.closest('li').remove()">×</button></div><div class="bsell-prices"><label>Starting price<input aria-label="Starting price for ${name}" value="12.00" inputmode="decimal"></label><div class="bsell-tools"><button class="suggested" aria-label="Suggested price for ${name}" onclick="this.closest('.bsell-prices').querySelector('input').value='18.00'">Suggested</button></div></div></li>`;
 }
 // Mirrors controlled-input tracking: direct instance assignments do not count as edits.
 export const controlledPriceScript = `<script>
@@ -24,7 +24,7 @@ const batchGlobals = `<section class="bsell-globals" aria-label="Every card">
     <button type="button">1h</button><button type="button">6h</button><button type="button">12h</button>
   </div></div>
   <div class="fld"><span>Every card</span><div class="bsell-all">
-    <button type="button">−10%</button><button type="button">Suggested prices</button><button type="button">+10%</button>
+    <button type="button">−10%</button><button type="button" onclick="for(const input of document.querySelectorAll('.bsell-prices input')) input.value='18.00'">Suggested prices</button><button type="button">+10%</button>
   </div></div>
   <p class="bsell-dur-note">The longer the listing, the higher the fee.</p>
 </section>`;

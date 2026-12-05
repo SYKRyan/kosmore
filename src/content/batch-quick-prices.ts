@@ -65,7 +65,7 @@ export class BatchQuickPrices {
   private run?: AbortController;
   private pending = Promise.resolve();
 
-  constructor(private apply: (source: PriceSource, signal: AbortSignal) => Promise<void>) {
+  constructor(private prepare: (source: PriceSource) => (signal: AbortSignal) => Promise<void>) {
     this.host.setAttribute("data-kosmore-batch-prices", "");
     const shadow = this.host.attachShadow({ mode: "open" });
     this.warning.setAttribute("role", "status");
@@ -107,9 +107,10 @@ export class BatchQuickPrices {
       button.append(name);
       button.onclick = () => {
         const run = this.run ??= new AbortController();
+        const applyPrice = this.prepare(name);
         // Finish each source for every row, even if the next button is clicked while prices load.
         const apply = async () => {
-          if (!run.signal.aborted) await this.apply(name, run.signal);
+          if (!run.signal.aborted) await applyPrice(run.signal);
         };
         this.pending = this.pending.then(apply, apply);
       };
