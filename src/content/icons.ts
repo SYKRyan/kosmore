@@ -73,7 +73,7 @@ export function headerIcon(
 }
 
 export function cardIcon(
-  kind: "auction" | "verified" | "sale" | "history" | "friend" | "quest" | "trade" | "gift" | "lock" | "unknown" | "card" | "art" | "check",
+  kind: "auction" | "verified" | "sale" | "history" | "friend" | "quest" | "trade" | "gift" | "lock" | "unknown" | "warning" | "card" | "art" | "check",
   size = 14,
 ): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -106,6 +106,7 @@ export function cardIcon(
       gift: "M4 10h16v11H4zM3 7h18v3H3zM12 7v14M12 7H8.5A2.5 2.5 0 1 1 11 4.5zM12 7h3.5A2.5 2.5 0 1 0 13 4.5z",
       lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3",
       unknown: "M9 8a3 3 0 1 1 5 2c-1 1-2 1-2 4 M12 18h.01",
+      warning: "M12 3 22 21H2L12 3Z M12 9v5 M12 17h.01",
       card: "M5 2h14v20H5z M8 16h8",
       art: "M3 4h18v16H3z M3 16l5-5 4 4 3-4 6 7 M16 8h.01",
       check: "M3 12l6 6L21 6",

@@ -8659,6 +8659,139 @@ test("sales badges fill only their own controlled batch price fields with indepe
     await page.unroute("**/api/auctions?**");
   }
 });
+test("Every Card quick prices fill shared rows, cap single buttons at half width, and center Duration in the wide layout", async () => {
+  await pulsarSettings({ showSalesMedian: true, salesDiscountEnabled: true });
+  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+  const globals = page.locator(".bsell-globals");
+  const panel = globals.locator("[data-kosmore-batch-prices]");
+  const buttons = panel.locator(".buttons button");
+  await expect(panel.getByText("Quick Prices", { exact: true })).toBeVisible();
+  await expect(buttons).toHaveCount(5);
+  const originalViewport = page.viewportSize()!;
+  try {
+    for (const width of [1100, 585, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const duration = (await globals.locator(".fld").first().boundingBox())!;
+      const every = (await globals.locator(".fld").last().boundingBox())!;
+      if (width >= 900) {
+        expect(every.x).toBeGreaterThan(duration.x + duration.width);
+        expect(Math.abs(duration.y + duration.height / 2 - every.y - every.height / 2)).toBeLessThan(1);
+      } else {
+        expect(every.y).toBeGreaterThan(duration.y + duration.height);
+      }
+      const rows = new Map<number, DOMRect[]>();
+      for (const box of await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) {
+        const row = rows.get(box.y) ?? [];
+        row.push(box);
+        rows.set(box.y, row);
+      }
+      if (width === 1100) expect([...rows.values()].map(row => row.length)).toEqual([3, 2]);
+      if (width === 585) expect([...rows.values()].map(row => row.length)).toEqual([4, 1]);
+      for (const row of rows.values()) {
+        expect(Math.abs(row[0].left - every.x)).toBeLessThan(1);
+        const expectedWidth = row.length === 1 ? every.width / 2 : every.width;
+        expect(Math.abs(row.at(-1)!.right - every.x - expectedWidth)).toBeLessThan(1);
+        for (let i = 1; i < row.length; i++)
+          expect(row[i].left - row[i - 1].right).toBeCloseTo(8, 0);
+      }
+      const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
+      expect(custom.width).toBeCloseTo(every.width, 0);
+    }
+  } finally {
+    await page.setViewportSize(originalViewport);
+  }
+});
+
+test("Every Card quick prices include filtered and offscreen cards and flag missing values", async () => {
+  await pulsarSettings({ showSalesMedian: true, salesMedianAdjustment: -1, salesLastSaleSetsPrice: false });
+  const details = serviceDetails("46");
+  const fixture = await mockServiceCard(worker, parseServicesCard({
+    ...details,
+    sales: {
+      ...details.sales,
+      fullart: { ...details.sales.plain, last30Days: { count: 3, median: "18000000" } },
+    },
+    auctions: [{ ...details.auctions[0], finish: "fullart", price: "20000000" }],
+  }, "46"));
+  try {
+    await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+    const panel = page.locator(".bsell-globals .bsell-all + [data-kosmore-batch-prices]");
+    const custom = panel.getByRole("button", { name: "Use Custom Pricing" });
+    await expect(custom).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Last Sale", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Discount", exact: true })).toHaveCount(0);
+    await custom.click();
+    await expect(custom).toHaveAttribute("aria-pressed", "true");
+    await expect(custom.locator(".kosmore-star")).toHaveCSS("animation-name", "spin");
+    await custom.click();
+    await expect(custom.locator(".kosmore-star")).toHaveCSS("animation-name", "none");
+    const rows = page.locator(".bsell-row");
+    await page.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(".bsell-row:last-child")!;
+      const list = row.parentElement!;
+      row.remove();
+      row.style.marginTop = "200vh";
+      const notice = document.createElement("p");
+      notice.className = "bsell-shown";
+      const showAll = document.createElement("button");
+      showAll.className = "link-btn";
+      showAll.onclick = () => { list.append(row); notice.remove(); };
+      notice.append(showAll);
+      list.before(notice);
+    });
+    await panel.getByRole("button", { name: "Median", exact: true }).click();
+    await expect(rows.nth(1).locator("input")).toHaveValue("17");
+    await expect(rows.first().locator("input")).toHaveValue("12.00");
+    const warnings = rows.first().getByRole("list", { name: "Unavailable quick prices" });
+    await expect(warnings.getByRole("listitem")).toHaveText(["No Median available"]);
+    await expect(panel.getByRole("status")).toContainText("Some cards did not have an available value");
+    await rows.first().locator("input").fill("7");
+    await expect(panel.getByRole("status")).toBeHidden();
+    await expect(warnings).toHaveCount(0);
+    await panel.getByRole("button", { name: "Lowest Listed", exact: true }).click();
+    await expect(rows.nth(1).locator("input")).toHaveValue("20");
+    await pulsarSettings({ salesLastSaleSetsPrice: true });
+    await panel.getByRole("button", { name: "Last Sale", exact: true }).click();
+    await expect(rows.nth(1).locator("input")).toHaveValue("6.5");
+    await expect(page.locator("body")).not.toHaveAttribute("data-submitted", "true");
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
+});
+
+test("Every Card retains distinct missing sources when a later quick price succeeds", async () => {
+  await pulsarSettings({ showSalesMedian: true });
+  const details = serviceDetails("46");
+  const fixture = await mockServiceCard(worker, parseServicesCard({
+    ...details,
+    auctions: [{ ...details.auctions[0], finish: "fullart", price: "20000000" }],
+  }, "46"));
+  try {
+    await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+    const panel = page.locator("[data-kosmore-batch-prices]");
+    await expect(panel.getByRole("button", { name: "Median", exact: true })).toBeVisible();
+    await panel.evaluate(host => {
+      const buttons = [...host.shadowRoot!.querySelectorAll<HTMLButtonElement>(".buttons button")];
+      for (const label of ["Last Sale", "Median", "Last Sale", "Lowest Listed"])
+        buttons.find(button => button.textContent === label)!.click();
+    });
+    const row = page.locator(".bsell-row").nth(1);
+    const list = row.getByRole("list", { name: "Unavailable quick prices" });
+    await expect(row.locator("input")).toHaveValue("20");
+    await expect(list.getByRole("listitem")).toHaveText(["No Last Sale available", "No Median available"]);
+    await expect(list.locator("li > svg")).toHaveCount(2);
+    const close = (await row.locator(".bsell-x").boundingBox())!;
+    const warnings = (await list.boundingBox())!;
+    expect(warnings.y).toBeGreaterThanOrEqual(close.y + close.height);
+    expect(warnings.x + warnings.width).toBeCloseTo(close.x + close.width, 0);
+    const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
+    const summary = (await panel.getByRole("status").boundingBox())!;
+    expect(summary.y).toBeGreaterThanOrEqual(custom.y + custom.height);
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
+});
+
 test("my last listing fills only its card, shares sale settings, and uses starting prices on both sale screens", async () => {
   let reads = 0;
   await page.route("**/api/me/auctions?**", (route) => {
@@ -8742,6 +8875,8 @@ test("my last listing fills only its card, shares sale settings, and uses starti
     await group.getByRole("button", { name: "Save", exact: true }).click();
     await first.getByRole("button", { name: /^My Last Listing: \$17/ }).click();
     await expect(first.locator("input")).toHaveValue("17");
+    await page.getByRole("button", { name: "My Last Listing", exact: true }).click();
+    await expect(second.locator("input")).toHaveValue("22.876544");
     const click = group.getByRole("switch", {
       name: "Set price when My Last Listing is clicked",
       exact: true,
@@ -8779,7 +8914,7 @@ test("my last listing fills only its card, shares sale settings, and uses starti
     expect(writeRequests).toBe(0);
     account = "OtherPlayer";
     await page.evaluate(() => fetch("/api/me").then((r) => r.json()));
-    await expect(page.locator(".price-badge.history")).toContainText("—");
+    await expect(page.locator(".price-badge.history")).toHaveText(/^My Last Listing: (?:—|No recorded listing)$/);
     expect(reads).toBe(0);
     await group
       .getByLabel("Show My Last Listing price", { exact: true })
@@ -9340,6 +9475,9 @@ test("Discount uses saved unsold listings on both sell screens without refreshin
     );
     const first = page.locator(".bsell-row").first();
     await expect(first.locator(historyButtons)).toBeVisible();
+    await page.getByRole("button", { name: "Discount", exact: true }).click();
+    await expect(first.locator("input")).toHaveValue("76.5");
+    await expect(page.locator(".bsell-row").nth(1).getByText("No Discount available", { exact: true })).toBeVisible();
     await first
       .getByRole("button", { name: "Discount: $76.5", exact: true })
       .click();

@@ -32,6 +32,7 @@ import { auctionIcon, cardIcon } from "./icons";
 import { MARKET_BADGE_CSS, numberOneIcon, auctionBidSuffix, highlightOwnPrice } from "./signal-badges";
 import { el } from "./ui";
 import { observePage, affected, type PageChanges } from "./page-changes";
+import { BatchQuickPrices, ROW_PRICE_WARNINGS, SALE_BADGES, updateRowPriceWarning, type PriceSource } from "./batch-quick-prices";
 
 const STYLE = `:host{display:block;margin:6px 0 10px;font:12px/1.4 system-ui,sans-serif;color:#ece7f3}:host([hidden]){display:none}.badges{display:flex;flex-wrap:wrap;gap:6px}.price-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;box-sizing:border-box;padding:4px 8px;border:1px solid;border-radius:6px;font:inherit;box-shadow:0 1px 5px #0005}button{cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:3px}button:disabled{cursor:default;opacity:.65}svg{display:block;flex-shrink:0}.history-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.history-check{padding:4px;color:#ead6ab;background:#211831;border-color:#584869}.amount{overflow-wrap:anywhere}[data-kosmore-sales-warning="row"]{display:block;font-weight:600;margin-bottom:6px}.quick-prices{margin-top:6px}.badges:empty+.quick-prices{margin-top:0}.quick-prices-label{display:block;margin-bottom:4px;color:#d4c6e4}.discount,.quick-price{color:#ffe3af;background:#2c2039;border-color:#796143}.status{font-size:11px;color:#b9dcbc;margin-top:4px}.status:empty{display:none}.status.loading{color:#c3b2d4}.status.error{color:#f3a6b1}${MARKET_BADGE_CSS}`;
 interface OverlaySize {
@@ -50,6 +51,10 @@ interface Entry {
   visible: boolean;
   loading: boolean;
   marketRequest?: AbortController;
+  marketJob?: Promise<void>;
+  mineJob?: Promise<void>;
+  actions: Map<PriceSource, () => void>;
+  priceWarnings?: HTMLUListElement;
   editable: boolean;
   quickHeading?: HTMLElement;
   quickSection?: HTMLElement;
@@ -91,6 +96,7 @@ const KEYS = [
 ] as const;
 
 export class SalesOverlays {
+  private batchPrices = new BatchQuickPrices((source, signal) => this.applyBatchPrice(source, signal));
   private provider: CardSignalProvider;
   private settings?: Settings;
   private entries = new Map<HTMLInputElement, Entry>();
@@ -154,6 +160,7 @@ export class SalesOverlays {
   }
   start() {
     window.addEventListener("pagehide", () => {
+      this.batchPrices.cancel();
       this.generation++;
       this.provider.reset();
       for (const entry of this.entries.values()) entry.mineRequest?.abort();
@@ -188,6 +195,15 @@ export class SalesOverlays {
     };
     for (const event of ["input", "change", "click"])
       document.addEventListener(event, updateWarnings, true);
+    document.addEventListener("input", (event) => {
+      if (!event.isTrusted || !(event.target instanceof HTMLInputElement)) return;
+      const entry = this.entries.get(event.target);
+      if (entry?.priceWarnings) {
+        entry.priceWarnings.remove();
+        entry.priceWarnings = undefined;
+        this.updateBatchWarning();
+      }
+    });
     observePage((changes) => {
       if (this.enabled() || this.entries.size || this.refreshTimer)
         this.scan(changes);
@@ -227,6 +243,7 @@ export class SalesOverlays {
           if (entry.signals?.lowestListing?.bids) this.render(entry);
       return;
     }
+    this.batchPrices.cancel();
     if (quickChanged)
       for (const entry of this.entries.values()) this.mountQuickPrices(entry);
     this.invalidate(false);
@@ -235,7 +252,7 @@ export class SalesOverlays {
     return (
       /^\/market\/sell(?:\/batch)?$/.test(location.pathname) &&
       this.settings?.salesOverlaysEnabled &&
-      (this.showsMarketPrices() ||
+      (location.pathname === "/market/sell/batch" || this.showsMarketPrices() ||
         this.settings.showSalesMyLastListing ||
         this.settings.salesDiscountEnabled ||
         this.settings.salesCustomMinimumsEnabled ||
@@ -244,6 +261,7 @@ export class SalesOverlays {
     );
   }
   invalidate(clear = true) {
+    if (clear) this.batchPrices.cancel();
     this.generation++;
     this.provider.reset();
     this.notBefore = 0;
@@ -304,6 +322,7 @@ export class SalesOverlays {
   }
   private remove(entry: Entry) {
     if (entry.batchRow) {
+      entry.priceWarnings?.remove();
       this.batchSizes.unobserve(entry.host);
       this.batchHosts.delete(entry.host);
     }
@@ -359,6 +378,7 @@ export class SalesOverlays {
         continue;
       }
       entry.target = target;
+      this.mountRowPriceWarnings(entry);
       const copyId = this.selectedCopy(target);
       if (entry.copyId !== copyId) {
         entry.copyId = copyId;
@@ -401,9 +421,18 @@ export class SalesOverlays {
       if (!this.saleSpacing) {
         this.saleSpacing = el("style");
         this.saleSpacing.textContent = `
+          @media (min-width:900px) {
+            .bsell-globals:has([data-kosmore-batch-prices]) > .fld:has(> [data-testid="bsell-durations"]){align-self:center}
+          }
           .bsell-row [data-kosmore-sales-overlay]:not([hidden]):has(+ [data-kosmore-fusion-family]:not([hidden])){margin-bottom:2px}
           .bsell-row [data-kosmore-sales-overlay]:not([hidden]) + [data-kosmore-fusion-family]{margin-top:2px}
           [data-kosmore-sales-warning]{display:block;font:600 12px/1.4 system-ui,sans-serif;margin:2px 0 0;grid-column:1/-1}
+          .bsell-head:has(> ${ROW_PRICE_WARNINGS}){grid-template-rows:auto 1fr;row-gap:4px}
+          .bsell-head:has(> ${ROW_PRICE_WARNINGS}) > :is(.bsell-thumb,.bsell-id){grid-row:1/span 2}
+          .bsell-head:has(> ${ROW_PRICE_WARNINGS}) > .bsell-x{grid-area:1/3;justify-self:end}
+          .bsell-head > ${ROW_PRICE_WARNINGS}{grid-area:2/3;justify-self:end;display:grid;gap:3px;margin:0;padding:0;list-style:none;color:#ff828b;max-inline-size:clamp(7rem,38cqi,13rem)}
+          ${ROW_PRICE_WARNINGS} > li{display:flex;align-items:baseline;justify-content:flex-end;gap:4px;text-align:right}
+          ${ROW_PRICE_WARNINGS} svg{align-self:flex-start;flex:none;margin-top:1px}
           ${SALES_SUMMARY_WARNING}{margin:0;text-align:center;flex:0 0 100%}
           .bsell ${SALES_SUMMARY_WARNING},.bsell-bar > ${SALES_SUMMARY_WARNING}{text-align:end}
           .bsell-bar:has(> ${SALES_SUMMARY_WARNING}){row-gap:4px}
@@ -429,11 +458,14 @@ export class SalesOverlays {
         status,
         copyId: this.selectedCopy(target),
         quickPrices: [],
+        actions: new Map(),
+        priceWarnings: previous?.target.key === target.key ? previous.priceWarnings : batchRow?.querySelector<HTMLUListElement>(ROW_PRICE_WARNINGS) ?? undefined,
         visible: false,
         loading: this.showsMarketPrices(),
         editable: editableSalesInput(input),
       };
       this.entries.set(input, entry);
+      this.mountRowPriceWarnings(entry);
       this.mountQuickPrices(entry);
       this.reserveBatchSpace(entry);
       target.after.after(host);
@@ -447,6 +479,8 @@ export class SalesOverlays {
     if (discovered.size && this.showsMarketPrices())
       this.client.observeCardIds?.([...discovered]);
     this.refreshWarnings();
+    this.batchPrices.update(this.settings);
+    this.updateBatchWarning();
     this.updateHistoryNotice();
     this.pump();
   }
@@ -503,9 +537,17 @@ export class SalesOverlays {
       this.pump();
       return;
     }
+    this.running++;
+    void this.loadMarket(entry).finally(() => {
+      this.running--;
+      this.pump();
+    });
+    this.pump();
+  }
+  private loadMarket(entry: Entry) {
+    if (entry.marketRequest && entry.marketJob) return entry.marketJob;
     const generation = this.generation,
       context = entry.target.context;
-    this.running++;
     const request = new AbortController();
     entry.marketRequest = request;
     const valid = () =>
@@ -549,7 +591,7 @@ export class SalesOverlays {
               },
             )
         : Promise.resolve();
-    void marketJob.finally(() => {
+    return entry.marketJob = marketJob.finally(() => {
       if (entry.marketRequest === request) {
         entry.marketRequest = undefined;
         if (valid()) {
@@ -566,10 +608,7 @@ export class SalesOverlays {
           this.queue.add(entry);
         }
       }
-      this.running--;
-      this.pump();
     });
-    this.pump();
   }
   invalidateListings() {
     for (const entry of this.entries.values()) {
@@ -578,7 +617,11 @@ export class SalesOverlays {
       else if (entry.visible) void this.loadMyPrice(entry);
     }
   }
-  private async loadMyPrice(entry: Entry, verifyAccount = false) {
+  private loadMyPrice(entry: Entry, verifyAccount = false, batch = false): Promise<void> {
+    if (entry.mineRequest && entry.mineJob) return entry.mineJob;
+    return entry.mineJob = this.readMyPrice(entry, verifyAccount, batch);
+  }
+  private async readMyPrice(entry: Entry, verifyAccount: boolean, batch: boolean) {
     if (
       !(
         this.settings?.showSalesMyLastListing ||
@@ -586,7 +629,7 @@ export class SalesOverlays {
       ) ||
       this.listingContextLost ||
       document.hidden ||
-      !entry.visible ||
+      (!entry.visible && !batch) ||
       entry.mineRequest ||
       (entry.mineResolved && !verifyAccount) ||
       (verifyAccount && !!entry.myAccount) ||
@@ -706,6 +749,7 @@ export class SalesOverlays {
     if (anchor.previousElementSibling !== notice) anchor.before(notice);
   }
   private render(entry: Entry) {
+    entry.actions.clear();
     entry.editable = editableSalesInput(entry.target.input);
     for (const button of entry.quickPrices) button.disabled = !entry.editable;
     entry.body.replaceChildren();
@@ -725,40 +769,14 @@ export class SalesOverlays {
     }
     const s = this.settings!;
     let historyBadge: HTMLElement | undefined;
-    for (const [kind, label, showKey, clickKey, adjustmentKey, price] of [
-      [
-        "sale",
-        "Last Sale:",
-        "showSalesLastSale",
-        "salesLastSaleSetsPrice",
-        "salesLastSaleAdjustment",
-        entry.signals?.lastSale?.price,
-      ],
-      [
-        "sale",
-        "Median:",
-        "showSalesMedian",
-        "salesMedianSetsPrice",
-        "salesMedianAdjustment",
-        entry.signals?.medianPrice,
-      ],
-      [
-        "auction",
-        "Lowest Listed:",
-        "showSalesLowestListing",
-        "salesLowestListingSetsPrice",
-        "salesLowestListingAdjustment",
-        entry.signals?.lowestListing?.price,
-      ],
-      [
-        "history",
-        "My Last Listing:",
-        "showSalesMyLastListing",
-        "salesMyLastListingSetsPrice",
-        "salesMyLastListingAdjustment",
-        entry.myPrice,
-      ],
-    ] as const) {
+    const prices = {
+      "Last Sale": entry.signals?.lastSale?.price,
+      Median: entry.signals?.medianPrice,
+      "Lowest Listed": entry.signals?.lowestListing?.price,
+      "My Last Listing": entry.myPrice,
+    };
+    for (const [kind, source, showKey, clickKey, adjustmentKey] of SALE_BADGES) {
+      const label = source + ":", price = prices[source];
       const hasData =
         kind === "sale"
           ? entry.signals?.saleHistory
@@ -816,31 +834,8 @@ export class SalesOverlays {
       if (badge instanceof HTMLButtonElement) {
         badge.type = "button";
         badge.disabled = !entry.editable;
-        badge.addEventListener("click", async (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!this.valid(entry) || !editableSalesInput(entry.target.input))
-            return;
-          const current = this.settings!;
-          if (!current[showKey] || !current[clickKey]) return;
-          try {
-            if (kind === "history") {
-              const account = await this.client.account();
-              if (
-                !this.valid(entry) ||
-                account.key !== entry.myAccount ||
-                !editableSalesInput(entry.target.input)
-              )
-                return;
-            }
-            this.setPrice(
-              entry,
-              adjustedSalePrice(price!, current[adjustmentKey], this.minimum(entry)),
-            );
-          } catch (error) {
-            entry.status.className = "status error";
-            entry.status.textContent = messageOf(error);
-          }
+        this.bindPriceAction(entry, badge, source, () => {
+          this.setPrice(entry, adjustedSalePrice(price!, this.settings![adjustmentKey], this.minimum(entry)));
         });
       } else badge.setAttribute("role", "img");
       if (kind === "history") historyBadge = badge;
@@ -879,8 +874,7 @@ export class SalesOverlays {
     entry.status.textContent = `Starting price set to ${value} Kosmo.`;
   }
   private discountButton(entry: Entry, price: string) {
-    const settings = this.settings!,
-      copyId = entry.copyId;
+    const settings = this.settings!;
     const minimum = this.minimum(entry);
     const value = discountedSalePrice(
       price,
@@ -893,28 +887,91 @@ export class SalesOverlays {
     button.type = "button";
     button.disabled = !entry.editable;
     button.title = `Set starting price to ${value} Kosmo.`;
+    this.bindPriceAction(entry, button, "Discount", () => {
+      this.setPrice(entry, value);
+    });
+    return button;
+  }
+  private bindPriceAction(entry: Entry, button: HTMLButtonElement, source: PriceSource, set: () => void) {
+    const privatePrice = source === "Discount" || source === "My Last Listing";
+    entry.actions.set(source, set);
     button.addEventListener("click", async (event) => {
       event.stopPropagation();
       if (!this.valid(entry) || !editableSalesInput(entry.target.input)) return;
+      const copy = entry.copyId, discount = entry.discountPrice;
       try {
-        const account = await this.client.account();
-        const target = salesTarget(entry.target.input);
-        if (
-          target &&
-          this.valid(entry) &&
-          this.settings!.salesDiscountEnabled &&
-          entry.myAccount === account.key &&
-          this.selectedCopy(target) === copyId &&
-          entry.discountPrice === price &&
-          editableSalesInput(entry.target.input)
-        )
-          this.setPrice(entry, value);
+        const account = privatePrice ? (await this.client.account()).key : undefined;
+        if (source === "Discount" && (entry.copyId !== copy || entry.discountPrice !== discount)) return;
+        this.applyRowPrice(entry, source, account);
       } catch (error) {
         entry.status.className = "status error";
         entry.status.textContent = messageOf(error);
       }
     });
-    return button;
+  }
+  private applyRowPrice(entry: Entry, source: PriceSource, account?: string) {
+    if (!this.valid(entry) || !editableSalesInput(entry.target.input)) return false;
+    if ((source === "My Last Listing" || source === "Discount") && (!account || entry.myAccount !== account)) return false;
+    if (source === "Discount" && this.selectedCopy(salesTarget(entry.target.input)!) !== entry.copyId) return false;
+    const set = entry.actions.get(source);
+    if (!set) return false;
+    set();
+    return true;
+  }
+  private mountRowPriceWarnings(entry: Entry) {
+    if (!entry.priceWarnings) return;
+    const close = entry.batchRow?.querySelector(".bsell-head > .bsell-x");
+    if (close && close.nextElementSibling !== entry.priceWarnings) close.after(entry.priceWarnings);
+  }
+  private updateBatchWarning() {
+    this.batchPrices.showWarning(!!document.querySelector(ROW_PRICE_WARNINGS));
+  }
+  private async applyBatchPrice(source: PriceSource, signal: AbortSignal) {
+    const showAll = document.querySelector<HTMLButtonElement>(".bsell-shown button.link-btn");
+    if (showAll) {
+      showAll.click();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }
+    if (signal.aborted) return;
+    // Discover rows revealed by the native filter before taking the batch snapshot.
+    this.scan();
+    const rows = [...document.querySelectorAll<HTMLElement>(".bsell-list .bsell-row")];
+    const entriesByRow = new Map([...this.entries.values()].map(entry => [entry.batchRow, entry]));
+    const pending = rows.map(row => {
+      const entry = entriesByRow.get(row);
+      return { row, entry, initial: entry?.target.input.value, copy: entry?.copyId };
+    });
+    const privatePrice = source === "My Last Listing" || source === "Discount";
+    const account = privatePrice
+      ? await this.client.account(signal).then(value => value.key, () => undefined)
+      : undefined;
+    for (const { row, entry, initial, copy } of pending) {
+      if (signal.aborted) return;
+      let applied = false;
+      if (entry && this.valid(entry)) {
+        try {
+          if (Date.now() >= this.notBefore && editableSalesInput(entry.target.input)) {
+            if (privatePrice && account) {
+              if (entry.mineRequest) await entry.mineJob;
+              await this.loadMyPrice(entry, !entry.myAccount, true);
+            } else if (!privatePrice && entry.loading) await this.loadMarket(entry);
+          }
+          if (signal.aborted) return;
+          // Leave a later manual edit or a different selected copy alone.
+          if (entry.target.input.value !== initial || entry.copyId !== copy) continue;
+          applied = this.applyRowPrice(entry, source, account);
+        } catch (error) {
+          entry.status.className = "status error";
+          entry.status.textContent = messageOf(error);
+        }
+      }
+      if (signal.aborted) return;
+      if (!row.isConnected || (entry && !this.valid(entry))) continue;
+      const warnings = updateRowPriceWarning(row, source, !applied);
+      if (entry) entry.priceWarnings = warnings;
+      if (!applied) this.batchPrices.showWarning(true);
+    }
+    this.updateBatchWarning();
   }
   private mountQuickPrices(entry: Entry) {
     entry.quickHeading?.remove();
