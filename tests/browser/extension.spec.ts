@@ -492,42 +492,47 @@ test("Vortex exclusions: settings follow Pulsar controls and independently save,
 });
 
 test("Vortex exclusions: pinned tooltips stay hidden on entry and reload, and tooltip buttons follow only the hover control", async () => {
-  await pulsarSettings({
-    disableHoverTooltipInVortex: true,
-    disableCardOverlaysInVortex: true,
-    showQuestOverlay: true,
-  });
-  await page.goto("https://kosmora.io/collection");
-  await page.locator(".kc-article").hover();
-  const popup = page.locator("#kosmore-root"),
-    overlay = page.locator("[data-kosmore-card-overlays] .quest");
-  await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
-  await navigatePulsar("/vortex");
-  await expect(popup).toHaveCount(0);
-  await expect(overlay).toHaveCount(0);
-  await page.reload();
-  await expect(popup).toHaveCount(0);
-  await expect(overlay).toHaveCount(0);
-  await navigatePulsar("/collection");
-  await expect(popup).toHaveAttribute("data-pinned", "");
-  await expect(overlay).toBeVisible();
-  await popup
-    .getByRole("button", { name: "Close KosMore popup", exact: true })
-    .click();
-  await pulsarSettings({ useOverlayButtonInsteadOfHover: true });
-  await expect(tooltipButton()).toBeVisible();
-  await navigatePulsar("/vortex");
-  await expect(tooltipButtonLayer()).toHaveCount(0);
-  await expect(overlay).toHaveCount(0);
-  await pulsarSettings({ disableHoverTooltipInVortex: false });
-  await expect(tooltipButton()).toBeVisible();
-  await expect(overlay).toHaveCount(0);
-  await tooltipButton().click();
-  await expect(popup).toBeVisible();
-  await expect(popup.locator(".quest")).toHaveCount(0);
-  await navigatePulsar("/aion");
-  await expect(tooltipButton()).toBeVisible();
-  await expect(overlay).toBeVisible();
+  const fixture = await mockQuestCard();
+  try {
+    await pulsarSettings({
+      disableHoverTooltipInVortex: true,
+      disableCardOverlaysInVortex: true,
+      showQuestOverlay: true,
+    });
+    await page.goto("https://kosmora.io/collection");
+    await page.locator(".kc-article").hover();
+    const popup = page.locator("#kosmore-root"),
+      overlay = page.locator("[data-kosmore-card-overlays] .quest");
+    await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
+    await navigatePulsar("/vortex");
+    await expect(popup).toHaveCount(0);
+    await expect(overlay).toHaveCount(0);
+    await page.reload();
+    await expect(popup).toHaveCount(0);
+    await expect(overlay).toHaveCount(0);
+    await navigatePulsar("/collection");
+    await expect(popup).toHaveAttribute("data-pinned", "");
+    await expect(overlay).toBeVisible();
+    await popup
+      .getByRole("button", { name: "Close KosMore popup", exact: true })
+      .click();
+    await pulsarSettings({ useOverlayButtonInsteadOfHover: true });
+    await expect(tooltipButton()).toBeVisible();
+    await navigatePulsar("/vortex");
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await expect(overlay).toHaveCount(0);
+    await pulsarSettings({ disableHoverTooltipInVortex: false });
+    await expect(tooltipButton()).toBeVisible();
+    await expect(overlay).toHaveCount(0);
+    await tooltipButton().click();
+    await expect(popup).toBeVisible();
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await navigatePulsar("/aion");
+    await expect(tooltipButton()).toBeVisible();
+    await expect(overlay).toBeVisible();
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
 });
 
 test("Pulsar: independent options save, cancel and hide their feature in open tabs", async () => {
@@ -630,37 +635,42 @@ test("Pulsar: pinned tooltips stay hidden on entry and reload and return on exit
 });
 
 test("Pulsar: tooltip buttons follow only the hover exclusion and return on exit", async () => {
-  await enableTooltipButtons();
-  await pulsarSettings({
-    cardOverlaysEnabled: true,
-    disableHoverTooltipInPulsar: true,
-    showQuestOverlay: true,
-  });
-  await page.goto("https://kosmora.io/collection");
-  await expect(tooltipButton()).toBeVisible();
-  await navigatePulsar("/umbra");
-  await expect(tooltipButtonLayer()).toHaveCount(0);
-  await expect(
-    page.locator("[data-kosmore-card-overlays] .quest"),
-  ).toBeVisible();
-  await pulsarSettings({
-    disableHoverTooltipInPulsar: false,
-    disableCardOverlaysInPulsar: true,
-  });
-  await expect(tooltipButton()).toBeVisible();
-  await expect(page.locator("[data-kosmore-card-overlays]")).toHaveCount(0);
-  await tooltipButton().click();
-  const popup = page.locator("#kosmore-root");
-  await expect(popup).toBeVisible();
-  await expect(popup.locator(".quest")).toHaveCount(0);
-  await navigatePulsar("/collection");
-  await expect(tooltipButton()).toBeVisible();
-  await expect(
-    page.locator("[data-kosmore-card-overlays] .quest"),
-  ).toBeVisible();
+  const fixture = await mockQuestCard();
+  try {
+    await enableTooltipButtons();
+    await pulsarSettings({
+      cardOverlaysEnabled: true,
+      disableHoverTooltipInPulsar: true,
+      showQuestOverlay: true,
+    });
+    await page.goto("https://kosmora.io/collection");
+    await expect(tooltipButton()).toBeVisible();
+    await navigatePulsar("/umbra");
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await expect(
+      page.locator("[data-kosmore-card-overlays] .quest"),
+    ).toBeVisible();
+    await pulsarSettings({
+      disableHoverTooltipInPulsar: false,
+      disableCardOverlaysInPulsar: true,
+    });
+    await expect(tooltipButton()).toBeVisible();
+    await expect(page.locator("[data-kosmore-card-overlays]")).toHaveCount(0);
+    await tooltipButton().click();
+    const popup = page.locator("#kosmore-root");
+    await expect(popup).toBeVisible();
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await navigatePulsar("/collection");
+    await expect(tooltipButton()).toBeVisible();
+    await expect(
+      page.locator("[data-kosmore-card-overlays] .quest"),
+    ).toBeVisible();
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
 });
 
-test("Pulsar: exclusions leave Vortex and the hub enabled while disabling the other game routes", async () => {
+function mockQuestCard() {
   // Quest membership on a card comes from its Services view.
   const details = serviceDetails("42");
   const card = parseServicesCard(
@@ -670,7 +680,11 @@ test("Pulsar: exclusions leave Vortex and the hub enabled while disabling the ot
     },
     "42",
   );
-  const fixture = await mockServiceCard(worker, card);
+  return mockServiceCard(worker, card);
+}
+
+test("Pulsar: exclusions leave Vortex and the hub enabled while disabling the other game routes", async () => {
+  const fixture = await mockQuestCard();
   try {
     await pulsarSettings({
       disableHoverTooltipInPulsar: true,
@@ -1008,6 +1022,83 @@ test("overlay button: native multi-select and dialog pickers are not selected by
   await expect(tooltipButton()).toBeFocused();
   await page.unroute("https://kosmora.io/collection");
 });
+
+for (const surface of ["Collection", "What Goes"]) {
+  test(`tooltip button scrolling prioritizes visible cards on ${surface}`, async () => {
+    const fusion = surface === "What Goes";
+    const url = "https://kosmora.io/" + (fusion ? "fusion" : "collection") + "?buttonTiming=1";
+    await pulsarSettings({
+      useOverlayButtonInsteadOfHover: !fusion, fusionReviewOverlayButton: fusion,
+      cardOverlaysEnabled: false, fusionSettingsEnabled: true,
+    });
+    const cards = Array.from({ length: 360 }, (_, i) =>
+      `<li>${face("42", "Card " + i)}</li>`).join("");
+    const body = `<style>*{box-sizing:border-box}body,ul{margin:0;padding:0}
+      dialog{padding:0;width:80vw} ul{display:grid;grid-template-columns:repeat(6,1fr);list-style:none}
+      dialog ul{height:60vh;overflow:auto} li{height:${fusion ? 15 : 25}vh;padding:12px}
+      article{position:relative;height:100%}.kc-img{width:12px;height:12px}</style>
+      <dialog aria-label="What Goes"></dialog><template><ul data-testid="mf-list">${cards}</ul></template>`;
+    await page.route(url, route => route.fulfill({ contentType: "text/html", body }));
+    try {
+      await page.goto(url);
+      await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+      const timing = await page.evaluate(async fusion => {
+        const frame = () => new Promise<number>(requestAnimationFrame);
+        const dialog = document.querySelector("dialog")!;
+        const parent = fusion ? dialog : document.body;
+        let previous = await frame();
+        parent.append(document.querySelector("template")!.content.cloneNode(true));
+        if (fusion) dialog.showModal();
+        const grid = parent.querySelector("ul")!;
+        grid.addEventListener("click", () => grid.dataset.nativeClick = "1");
+        const scroller = fusion ? grid : document.scrollingElement!;
+        const tiles = Array.from(grid.children);
+        const intervals: number[] = [];
+        const tick = async () => {
+          const now = await frame();
+          intervals.push(now - previous);
+          previous = now;
+        };
+        async function measure(row: number) {
+          const start = performance.now();
+          scroller.scrollTop = tiles[0].clientHeight * row;
+          const visible = tiles.slice(row * 6, (row + 4) * 6);
+          for (let frames = 0; performance.now() - start < 5000; frames++) {
+            if (visible.every(tile => {
+              const host = tile.querySelector("[data-kosmore-tooltip-buttons]");
+              const button = host?.shadowRoot?.querySelector("button");
+              if (!button || button.hidden || button.disabled) return false;
+              const rect = button.getBoundingClientRect();
+              return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === host;
+            })) return { frames, ms: Math.round(performance.now() - start) };
+            await tick();
+          }
+          throw new Error("Visible tooltip buttons never became clickable at row " + row);
+        }
+        const opening = await measure(0);
+        await tick();
+        await tick();
+        const scroll = await measure(1);
+        const jump = await measure(48);
+        const reverse = await measure(0);
+        for (let i = 0; i < 18; i++) await tick();
+        intervals.sort((a, b) => a - b);
+        return { opening, scroll, jump, reverse, frameP95: intervals[Math.ceil(intervals.length * .95) - 1] };
+      }, fusion);
+      console.log(surface, "tooltip readiness", JSON.stringify(timing));
+      if (!process.env.KOSMORE_TEST_BUNDLE) {
+        expect(timing.scroll.frames).toBe(0);
+        expect(timing.jump.frames).toBeLessThanOrEqual(2);
+        expect(timing.reverse.frames).toBe(0);
+      }
+      await page.getByRole("button", { name: "Open card tooltip for Card 288", exact: true }).click();
+      await expect(page.locator("#kosmore-root")).toHaveAttribute("aria-label", "KosMore · Card 288");
+      await expect(page.locator("[data-native-click]")).toHaveCount(0);
+    } finally {
+      await page.unroute(url);
+    }
+  });
+}
 
 test("overlay button: follows replaced cards and scroll clipping without changing native layout", async () => {
   await enableTooltipButtons();
