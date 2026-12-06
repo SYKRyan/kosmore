@@ -2510,10 +2510,10 @@ function bt() {
 			for (; s.size;) {
 				for (let [e, t] of s) yt(t) || (s.delete(e), t.resolve());
 				if (!s.size) break;
-				let e = [...s], n = e.filter(([, e]) => !e.background), r = n[0]?.[1].privateDemand ?? !1, o = n.filter(([, e]) => e.privateDemand === r).slice(0, $), c = o.length ? o.some(([, e]) => e.collection) : e[0][1].collection;
+				let e = [...s], n = e.filter(([, e]) => !e.background), r = n[0]?.[1].privateDemand ?? !1, o = n.filter(([, e]) => e.privateDemand === r).slice(0, $), c = o.length ? o.some(([, e]) => e.scoped) : e[0][1].scoped;
 				for (let t of e) {
 					if (o.length === $) break;
-					t[1].background && t[1].collection === c && o.push(t);
+					t[1].background && t[1].scoped === c && o.push(t);
 				}
 				let l = i, u = a.signal, d = t;
 				try {
@@ -2541,9 +2541,9 @@ function bt() {
 	function F(e, t, n = {}) {
 		if (!(!i || i.blocked || i.expiresAt <= Date.now() || p > Date.now() || (m.get(e) ?? 0) > Date.now())) return _.delete(e), de(e, t, n);
 	}
-	function de(e, t, { background: n = !1, collection: r = !1, interest: i } = {}) {
+	function de(e, t, { background: n = !1, scoped: r = !1, interest: i } = {}) {
 		let a = s.get(e);
-		if (a) return a.privateDemand ||= t, a.background &&= n, a.collection ||= r, i ? a.interests?.add(i) : a.interests = void 0, a.promise;
+		if (a) return a.privateDemand ||= t, a.background &&= n, a.scoped ||= r, i ? a.interests?.add(i) : a.interests = void 0, a.promise;
 		let o, c = new Promise((e) => {
 			o = e;
 		});
@@ -2552,7 +2552,7 @@ function bt() {
 			resolve: o,
 			privateDemand: t,
 			background: n,
-			collection: r,
+			scoped: r,
 			interests: i && /* @__PURE__ */ new Set([i])
 		}), !l && f === void 0 && (f = setTimeout(() => {
 			f = void 0, ue().catch(() => {});
@@ -2565,43 +2565,51 @@ function bt() {
 			return !n || Math.min(n.freshUntil, n.fetchedAt + r) <= a;
 		});
 	}
-	async function fe(n, r, c, l = !1, u = !1, d = !1, f = !1) {
+	async function fe(n, r, c, l = !1, u = !1, d = !1, f = !1, h = !1) {
 		if (i && i.expiresAt <= Date.now() && await S(async () => {
 			i && i.expiresAt <= Date.now() && await D(t);
 		}), !t) return {};
-		let h = a.signal;
+		let y = a.signal;
 		if (c || d) {
 			if (!i || i.blocked || d && p > Date.now()) return {};
 			let e = await I([...new Set(n)], t);
-			if (h.throwIfAborted(), d) return await Promise.all(e.map((e) => F(e, !1, { background: !0 }))), {};
+			if (y.throwIfAborted(), d) return await Promise.all(e.map((e) => F(e, !1, { background: !0 }))), {};
 			for (let t of e) s.has(t) || (_.add(t), _.size > 500 && _.delete(_.values().next().value));
 			return !v && _.size && await E(_.values().next().value), {};
 		}
-		let { retention: y } = await C, b = Date.now();
-		if (b - o >= 36e5) {
-			o = b;
-			for (let [e, t] of m) t <= b && m.delete(e);
-			e.prune(b - y).catch(() => {});
+		let { retention: b } = await C, x = Date.now();
+		if (x - o >= 36e5) {
+			o = x;
+			for (let [e, t] of m) t <= x && m.delete(e);
+			e.prune(x - b).catch(() => {});
 		}
-		let x = {};
-		return await Promise.all([...new Set(n)].map(async (e) => {
-			let t = await N(e, r);
-			h.throwIfAborted();
-			let n = u && r !== void 0 && i?.handle?.toLowerCase() === r && !i.blocked && (!i.scopes || i.scopes.includes("listings")) && t.listings === void 0;
-			if (t.stale && !l) {
-				let i = F(e, n && g <= Date.now(), { collection: f });
-				(n || !t.card) && (await i, h.throwIfAborted(), t = await N(e, r));
+		let w = {}, T = [...new Set(n)], O = u && r !== void 0 && i?.handle?.toLowerCase() === r && !i.blocked && (!i.scopes || i.scopes.includes("listings"));
+		if (h) {
+			let e = await Promise.all(T.map((e) => N(e, r)));
+			y.throwIfAborted();
+			let t = T.filter((t, n) => (w[t] = e[n], e[n].stale)), n = !!O && g <= Date.now() && t.some((e) => w[e].listings === void 0);
+			await Promise.all(t.map((e) => F(e, n, { scoped: !0 }))), y.throwIfAborted(), await Promise.all(t.map(async (e) => {
+				w[e] = await N(e, r);
+			}));
+		}
+		return await Promise.all(T.map(async (e) => {
+			let t = w[e] ?? await N(e, r);
+			y.throwIfAborted();
+			let n = O && t.listings === void 0;
+			if (t.stale && !l && !h) {
+				let i = F(e, n && g <= Date.now(), { scoped: f });
+				(n || !t.card) && (await i, y.throwIfAborted(), t = await N(e, r));
 			}
 			if (n && !t.missing && t.listings === void 0) {
 				try {
 					await ce(r);
 				} catch (e) {
-					if (!t.card || h.aborted) throw e;
+					if (!t.card || y.aborted) throw e;
 				}
-				h.throwIfAborted(), t = await N(e, r);
+				y.throwIfAborted(), t = await N(e, r);
 			}
-			x[e] = t;
-		})), h.throwIfAborted(), x;
+			w[e] = t;
+		})), y.throwIfAborted(), w;
 	}
 	return chrome.runtime.onMessage.addListener((o, s, l) => {
 		if (s.id !== chrome.runtime.id || !o || typeof o.requestId != "string") return !1;
@@ -2676,7 +2684,7 @@ function bt() {
 					c.set(t, n);
 					try {
 						await Promise.all([...e].map((e) => F(e, !1, {
-							collection: !0,
+							scoped: !0,
 							background: !0,
 							interest: n.signal
 						})));
@@ -2689,12 +2697,12 @@ function bt() {
 					if (!Array.isArray(o.ids) || o.ids.length > $ || !o.ids.every(G)) throw Error("Invalid collection card request.");
 					let e = [...new Set(o.ids)], n = a.signal, r = new Set(await I(e, t));
 					n.throwIfAborted();
-					for (let e of r) F(e, !1, { collection: !0 });
+					for (let e of r) F(e, !1, { scoped: !0 });
 					return e.filter((e) => !r.has(e));
 				}
 				default:
 					if (!Array.isArray(o.ids) || o.ids.length > 500 || !o.ids.every(G)) throw Error("Invalid card request.");
-					return fe(o.ids, typeof o.account == "string" && /^[a-z0-9_]{1,24}$/.test(o.account) ? o.account : void 0, o.op === "servicesObserve", o.op === "servicesPeek", o.op === "servicesRead" && o.includeMyListings === !0, o.op === "servicesPrefetch", o.collection === !0);
+					return fe(o.ids, typeof o.account == "string" && /^[a-z0-9_]{1,24}$/.test(o.account) ? o.account : void 0, o.op === "servicesObserve", o.op === "servicesPeek", o.op === "servicesRead" && o.includeMyListings === !0, o.op === "servicesPrefetch", o.collection === !0, o.op === "servicesRead" && o.waitForRefresh === !0);
 			}
 		}).then((e) => l({
 			requestId: o.requestId,

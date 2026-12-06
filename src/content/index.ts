@@ -317,6 +317,8 @@ function syncRelayPreferences() {
             settings.showTradeFamilyOverlay ||
             settings.showSalesFamilyOverlay),
         saleFamily,
+        saleMarketPrices: settings.salesOverlaysEnabled &&
+          (settings.showSalesMedian || settings.showSalesLastSale || settings.showSalesLowestListing),
         listingPrices: listingPrices || tracksSaleStatus(),
         listingChanges: listingPrices || saleFamily || tracksSaleStatus(),
       },

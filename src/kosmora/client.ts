@@ -16,6 +16,7 @@ import {
 } from "../shared/sale-status";
 import { request } from "../shared/messages";
 import { summarizeAuctions } from "../shared/auction-summary";
+import { FINISHES } from "../shared/types";
 import { finishOf } from "../shared/sale-observations";
 import { validFinish } from "../shared/sale-status";
 import { validRecordedListing, type ListingReceipt, type RecordedListing } from "./listing-capture";
@@ -60,6 +61,7 @@ import type {
   OwnedCopy,
   Finish,
   MarketHistory,
+  AuctionPrice,
 } from "../shared/types";
 import {
   object,
@@ -81,6 +83,11 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+export interface BatchSalePrices {
+  prices: Map<Finish, { history?: MarketHistory; lowestListing?: AuctionPrice }>;
+  stale: boolean;
+  fetchedAt?: number;
 }
 function definitiveWriteFailure(error: unknown) {
   return error instanceof ApiError && error.status >= 400 && error.status < 500 &&
@@ -685,6 +692,67 @@ export class GameClient implements KosmoraClient {
   }
   async refreshCachedCard(id: string, signal?: AbortSignal) {
     return this.readServiceView(id, "peek", signal);
+  }
+  async readBatchSalePrices(ids: string[], includeAuctions: boolean, signal: AbortSignal,
+    receive: (id: string, prices: BatchSalePrices | Error) => void) {
+    if (includeAuctions && this.identityHint && !this.lastAccount)
+      await this.account(signal).catch(() => {});
+    signal.throwIfAborted();
+    const version = this.accountVersion;
+    const account = includeAuctions ? this.lastAccount?.key : undefined;
+    const load = async (batch: string[]) => {
+      const cached = await request<Record<string, CardView>>({ op: "servicesPeek", ids: batch, account });
+      const refresh: string[] = [];
+      const fresh = new Set<string>();
+      const deliver = (id: string, view?: CardView) => {
+        signal.throwIfAborted();
+        if (version !== this.accountVersion) throw new Error("Your Kosmora account changed.");
+        if (!view?.card && !(view?.missing && !view.stale && !view.accessBlocked)) {
+          receive(id, new Error("Could not load market prices."));
+          return;
+        }
+        const newer = this.cardViews.get(id);
+        if (newer && (newer.fetchedAt ?? 0) > (view.fetchedAt ?? 0)) view = newer;
+        else this.remember(this.cardViews, id, { ...view, listings: undefined });
+        if (account && view.listings && (this.privateViews.get(id)?.listingsAsOf ?? 0) <= (view.listingsAsOf ?? 0))
+          this.remember(this.privateViews, id, view);
+        receive(id, this.salePricesFromView(id, view, includeAuctions));
+      };
+      for (const id of batch) {
+        const view = cached[id];
+        if (view && !view.stale && (view.card || view.missing)) {
+          deliver(id, view);
+          fresh.add(id);
+          if (view.missing || !account || view.listings !== undefined) continue;
+        }
+        refresh.push(id);
+      }
+      if (!refresh.length) return;
+      signal.throwIfAborted();
+      let refreshed: Record<string, CardView> = {};
+      try {
+        refreshed = await request({ op: "servicesRead", ids: refresh, account,
+          includeMyListings: !!account, waitForRefresh: true });
+      } finally {
+        for (const id of refresh) {
+          if (!fresh.has(id) || refreshed[id]?.listings) deliver(id, refreshed[id] ?? cached[id]);
+        }
+      }
+    };
+    const batches: Promise<void>[] = [];
+    for (let i = 0; i < ids.length; i += 100) batches.push(load(ids.slice(i, i + 100)));
+    await Promise.all(batches);
+  }
+  private salePricesFromView(id: string, view: CardView, includeAuctions: boolean): BatchSalePrices {
+    const prices = new Map(FINISHES.map(finish => {
+      const history = view.card?.markets[finish];
+      const observed = this.observedHistory.get(`${id}:${finish}`);
+      return [finish, {
+        history: history && observed ? { ...history, sales: observed.sales } : history,
+        lowestListing: includeAuctions ? this.auctionStats(view, finish)?.lowestListing : undefined,
+      }] as const;
+    }));
+    return { prices, stale: view.stale, fetchedAt: view.fetchedAt };
   }
   async insights(
     id: string,

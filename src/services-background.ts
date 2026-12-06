@@ -46,13 +46,13 @@ interface Job {
   resolve(): void;
   privateDemand: boolean;
   background: boolean;
-  collection: boolean;
+  scoped: boolean;
   interests?: Set<AbortSignal>;
 }
 
 interface QueueOptions {
   background?: boolean;
-  collection?: boolean;
+  scoped?: boolean;
   interest?: AbortSignal;
 }
 
@@ -873,10 +873,10 @@ export function installServicesBackground() {
         const demand = queued.filter(([, job]) => !job.background);
         const includeMyListings = demand[0]?.[1].privateDemand ?? false;
         const selected = demand.filter(([, job]) => job.privateDemand === includeMyListings).slice(0, BATCH_SIZE);
-        const restricted = selected.length ? selected.some(([, job]) => job.collection) : queued[0][1].collection;
+        const restricted = selected.length ? selected.some(([, job]) => job.scoped) : queued[0][1].scoped;
         for (const entry of queued) {
           if (selected.length === BATCH_SIZE) break;
-          if (entry[1].background && entry[1].collection === restricted) selected.push(entry);
+          if (entry[1].background && entry[1].scoped === restricted) selected.push(entry);
         }
         const current = session,
           signal = generation.signal,
@@ -936,12 +936,12 @@ export function installServicesBackground() {
     return addJob(id, privateDemand, options);
   }
 
-  function addJob(id: string, privateDemand: boolean, { background = false, collection = false, interest }: QueueOptions = {}) {
+  function addJob(id: string, privateDemand: boolean, { background = false, scoped = false, interest }: QueueOptions = {}) {
     const existing = jobs.get(id);
     if (existing) {
       existing.privateDemand ||= privateDemand;
       existing.background &&= background;
-      existing.collection ||= collection;
+      existing.scoped ||= scoped;
       if (interest) existing.interests?.add(interest);
       else existing.interests = undefined;
       return existing.promise;
@@ -950,7 +950,7 @@ export function installServicesBackground() {
     const promise = new Promise<void>((done) => {
       resolve = done;
     });
-    jobs.set(id, { promise, resolve, privateDemand, background, collection, interests: interest && new Set([interest]) });
+    jobs.set(id, { promise, resolve, privateDemand, background, scoped, interests: interest && new Set([interest]) });
     if (!flushing && timer === undefined)
       timer = setTimeout(() => {
         timer = undefined;
@@ -977,6 +977,7 @@ export function installServicesBackground() {
     privateDemand = false,
     prefetch = false,
     collection = false,
+    waitForRefresh = false,
   ) {
     if (session && session.expiresAt <= Date.now())
       await serialize(async () => {
@@ -1010,22 +1011,35 @@ export function installServicesBackground() {
       void store.prune(now - retention).catch(() => {});
     }
     const result: Record<string, CardView> = {};
+    const unique = [...new Set(ids)];
+    const privateAllowed = privateDemand && account !== undefined &&
+      session?.handle?.toLowerCase() === account && !session.blocked &&
+      (!session.scopes || session.scopes.includes("listings"));
+    // Stage the whole selection before enqueueing so IDB timing or mixed private
+    // cache hits cannot split a Sell Several haul across card-detail requests.
+    if (waitForRefresh) {
+      const views = await Promise.all(unique.map(id => snapshot(id, account)));
+      signal.throwIfAborted();
+      const stale = unique.filter((id, i) => {
+        result[id] = views[i];
+        return views[i].stale;
+      });
+      const includeMine = !!privateAllowed && listingRetryAt <= Date.now() &&
+        stale.some(id => result[id].listings === undefined);
+      await Promise.all(stale.map(id => enqueue(id, includeMine, { scoped: true })));
+      signal.throwIfAborted();
+      await Promise.all(stale.map(async id => { result[id] = await snapshot(id, account); }));
+    }
     await Promise.all(
-      [...new Set(ids)].map(async (id) => {
-        let view = await snapshot(id, account);
+      unique.map(async (id) => {
+        let view = result[id] ?? await snapshot(id, account);
         signal.throwIfAborted();
-        const wantsMine =
-          privateDemand &&
-          account !== undefined &&
-          session?.handle?.toLowerCase() === account &&
-          !session.blocked &&
-          (!session.scopes || session.scopes.includes("listings")) &&
-          view.listings === undefined;
-        if (view.stale && !cacheOnly) {
+        const wantsMine = privateAllowed && view.listings === undefined;
+        if (view.stale && !cacheOnly && !waitForRefresh) {
           const pending = enqueue(
             id,
             wantsMine && listingRetryAt <= Date.now(),
-            { collection },
+            { scoped: collection },
           );
           if (wantsMine || !view.card) {
             await pending;
@@ -1194,7 +1208,7 @@ export function installServicesBackground() {
             aheadByDocument.set(document, controller);
             try {
               await Promise.all([...ids].map(id => enqueue(id, false, {
-                collection: true, background: true, interest: controller.signal,
+                scoped: true, background: true, interest: controller.signal,
               })));
             } finally {
               if (aheadByDocument.get(document) === controller)
@@ -1209,7 +1223,7 @@ export function installServicesBackground() {
             const signal = generation.signal;
             const misses = new Set(await staleCards(ids, base));
             signal.throwIfAborted();
-            for (const id of misses) enqueue(id, false, { collection: true });
+            for (const id of misses) enqueue(id, false, { scoped: true });
             return ids.filter(id => !misses.has(id));
           }
           default:
@@ -1231,6 +1245,7 @@ export function installServicesBackground() {
                 message.includeMyListings === true,
               message.op === "servicesPrefetch",
               message.collection === true,
+              message.op === "servicesRead" && message.waitForRefresh === true,
             );
         }
       })

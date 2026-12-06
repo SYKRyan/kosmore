@@ -258,6 +258,33 @@ it("shares public batches and loads one independent listing snapshot only on pri
   expect(calls.slice(start).map(batch => batch.ids)).toEqual([["41002", "41003"]]);
   await send(["41002", "41003"], "", 1, "servicesCollectionVisible");
   expect(calls.length).toBe(start + 1);
+
+  // Use the sell page's actual client, worker and backend queue for a full haul.
+  freshness = 300;
+  installServicesBackground();
+  chrome.runtime.sendMessage = vi.fn(message => new Promise(resolve => {
+    listener(message, { id: "fixture", frameId: 0, url: "https://kosmora.io/market/sell/batch", tab: { id: 1 } }, resolve);
+  })) as typeof chrome.runtime.sendMessage;
+  const saleIds = Array.from({ length: 60 }, (_, i) => String(50000 + i));
+  const loadSale = (receive = vi.fn()) => new GameClient().readBatchSalePrices(
+    saleIds, false, new AbortController().signal, receive);
+  calls.length = 0;
+  await loadSale();
+  expect(calls.map(call => call.ids)).toEqual([saleIds]);
+  await loadSale();
+  expect(calls).toHaveLength(1);
+  const staleIds = saleIds.slice(0, 30);
+  for (const id of staleIds) database.cards.get(cardKey(id)).freshUntil = 0;
+  const received = vi.fn();
+  pausedBatch = new Promise(resolve => { release = resolve; });
+  const mixed = loadSale(received);
+  try {
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].ids).toEqual(staleIds);
+    expect(received.mock.calls.map(([id]) => id)).toEqual(saleIds.slice(30));
+  } finally { release(); }
+  await mixed;
+  expect(received).toHaveBeenCalledTimes(60);
 });
 
 it("keeps card-heavy consumers off signed-in game card routes when Services is unavailable", async () => {

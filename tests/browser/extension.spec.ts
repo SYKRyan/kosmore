@@ -1,6 +1,6 @@
 import { FAMILY_IMPACT_AVAILABLE } from "../../src/shared/feature-availability";
 import { questCatalog } from "../fixtures/quests";
-import { mockServiceCard } from "./service-card";
+import { mockServiceCard, mockServiceCards } from "./service-card";
 import { serviceDetails } from "../fixtures/services";
 import { parseServicesCard } from "../../src/shared/services";
 import {
@@ -8885,14 +8885,17 @@ test("Every Card quick prices fill shared rows, cap single buttons at half width
 test("Every Card quick prices include filtered and offscreen cards and flag missing values", async () => {
   await pulsarSettings({ showSalesMedian: true, salesMedianAdjustment: -1, salesLastSaleSetsPrice: false });
   const details = serviceDetails("46");
-  const fixture = await mockServiceCard(worker, parseServicesCard({
+  const fixture = await mockServiceCards(worker, [
+    { card: parseServicesCard(serviceDetails("42"), "42") },
+    { card: parseServicesCard({
     ...details,
     sales: {
       ...details.sales,
       fullart: { ...details.sales.plain, last30Days: { count: 3, median: "18000000" } },
     },
     auctions: [{ ...details.auctions[0], finish: "fullart", price: "20000000" }],
-  }, "46"));
+    }, "46") },
+  ]);
   try {
     await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
     const panel = page.locator(".bsell-globals .bsell-all + [data-kosmore-batch-prices]");

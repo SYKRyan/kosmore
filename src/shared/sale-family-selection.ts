@@ -12,6 +12,9 @@ export interface SaleBatchMessage {
   copies?: [key: string, copyId: string][];
 }
 const KEY = /^(0|[1-9]\d{0,17})(?:\.[vf])?$/;
+export function saleSelectionSubject(key: string) {
+  return KEY.exec(key)?.[1];
+}
 export function saleSelectionKey(card: CardContext): string {
   return `${card.subjectId}${card.variant.veil ? ".v" : card.variant.fullArt ? ".f" : ""}`;
 }

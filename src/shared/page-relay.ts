@@ -13,6 +13,7 @@ export interface RelayPreferences {
   vortex: boolean;
   familyMilestones: boolean;
   saleFamily: boolean;
+  saleMarketPrices?: boolean;
   listingChanges: boolean;
   listingPrices: boolean;
 }

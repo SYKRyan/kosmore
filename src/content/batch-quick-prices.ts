@@ -20,16 +20,19 @@ function rowPriceWarningList() {
   return list;
 }
 
-export function updateRowPriceWarning(row: HTMLElement, source: PriceSource, missing: boolean) {
+export function updateRowPriceWarning(row: HTMLElement, source: PriceSource, missing: boolean, message = `No ${source} available`) {
   const existing = row.querySelector<HTMLUListElement>(ROW_PRICE_WARNINGS);
   const line = existing?.querySelector(`[data-source="${source}"]`);
-  if (missing && !line) {
+  if (missing && line) {
+    const label = line.querySelector("span")!;
+    if (label.textContent !== message) label.textContent = message;
+  } else if (missing) {
     const close = row.querySelector(".bsell-head > .bsell-x");
     if (!close) return;
     const list = existing ?? rowPriceWarningList();
     const item = el("li");
     item.dataset.source = source;
-    item.append(cardIcon("warning"), el("span", "", `No ${source} available`));
+    item.append(cardIcon("warning"), el("span", "", message));
     list.append(item);
     if (!existing) close.after(list);
     return list;
