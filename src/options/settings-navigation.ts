@@ -46,6 +46,8 @@ export function settingsNavigation(
       if (group.host.getBoundingClientRect().top <= 48) current = index;
     });
     if (bottom) current = groups.length - 1;
+    const editingGroup = document.getElementById("app")?.dataset.editingGroup;
+    if (editingGroup) current = groups.findIndex(group => group.id === editingGroup);
     links.forEach((link, index) => {
       groups[index].host.classList.toggle(
         "settings-group-current",
@@ -64,6 +66,10 @@ export function settingsNavigation(
   window.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", schedule);
   window.addEventListener("hashchange", schedule);
+  new MutationObserver(schedule).observe(document.getElementById("app")!, {
+    attributes: true,
+    attributeFilter: ["data-editing-group"],
+  });
   requestAnimationFrame(update);
   return nav;
 }

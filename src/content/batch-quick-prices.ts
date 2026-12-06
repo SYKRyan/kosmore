@@ -13,6 +13,15 @@ export const SALE_BADGES = [
 export type PriceSource = typeof SALE_BADGES[number][1] | "Discount";
 export const ROW_PRICE_WARNINGS = '[data-kosmore-sales-warning="quick-prices"]';
 
+export function customPricingButton() {
+  const button = el("button", "price-badge custom");
+  button.type = "button";
+  button.setAttribute("aria-busy", "false");
+  button.append(loadingStar(), "Custom Pricing");
+  button.addEventListener("click", event => event.stopPropagation());
+  return button;
+}
+
 function rowPriceWarningList() {
   const list = el("ul");
   list.dataset.kosmoreSalesWarning = "quick-prices";
@@ -50,14 +59,12 @@ export function updateRowPriceWarning(row: HTMLElement, source: PriceSource, mis
 const STYLE = `
   :host{display:block;width:100%;min-width:0;margin-top:8px;font:13px/1.4 system-ui,sans-serif;color:#ece7f3}
   strong:not([hidden]){display:block;margin-bottom:8px;color:#d4c6e4}
+  :host([hidden]){display:none}
   .buttons{display:flex;flex-wrap:wrap;gap:8px}
   button{display:inline-flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box;max-width:100%;min-height:32px;padding:5px 8px;border:1px solid;border-radius:6px;font:inherit;cursor:pointer}
   .buttons button{flex:1 1 6rem;max-width:50%;white-space:nowrap}
   button:enabled:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:2px}
   .discount,.custom{color:#ffe3af;background:#2c2039;border-color:#796143}
-  .custom{width:100%;flex-direction:column;gap:1px;padding-block:1px;line-height:15px;color:#c9becf;border-color:#615667;cursor:not-allowed}
-  .custom-label{display:inline-flex;align-items:center;gap:5px}.custom small{font-size:11px;line-height:12px}
-  .buttons:not(:empty)~.custom{margin-top:8px}
   .warning{color:#ff828b;font-weight:600;margin-top:8px}.warning:empty{display:none}
   ${MARKET_BADGE_CSS}${loadingStarCss}`;
 
@@ -73,13 +80,7 @@ export class BatchQuickPrices {
     this.host.setAttribute("data-kosmore-batch-prices", "");
     const shadow = this.host.attachShadow({ mode: "open" });
     this.warning.setAttribute("role", "status");
-    const custom = el("button", "custom");
-    custom.type = "button";
-    custom.disabled = true;
-    const label = el("span", "custom-label");
-    label.append(loadingStar(), "Use Custom Pricing");
-    custom.append(label, el("small", "", "Coming Soon"));
-    shadow.append(el("style", "", STYLE), this.label, this.buttons, custom, this.warning);
+    shadow.append(el("style", "", STYLE), this.label, this.buttons, this.warning);
   }
 
   update(settings?: Settings) {
@@ -96,11 +97,12 @@ export class BatchQuickPrices {
     for (const [kind, name, show, click] of SALE_BADGES)
       if (settings![show] && settings![click]) sources.push([name, kind]);
     if (settings!.salesDiscountEnabled) sources.push(["Discount", "discount"]);
-    const key = sources.map(([name]) => name).join(",");
+    const showCustom = settings!.salesCustomPricingEnabled;
+    const key = [showCustom, ...sources.map(([name]) => name)].join(",");
     if (this.buttons.dataset.sources === key) return;
     this.buttons.dataset.sources = key;
     this.buttons.replaceChildren();
-    this.label.hidden = !sources.length;
+    this.host.hidden = !sources.length && !showCustom;
     for (const [name, kind] of sources) {
       const button = el("button", kind);
       button.type = "button";
@@ -117,6 +119,7 @@ export class BatchQuickPrices {
       };
       this.buttons.append(button);
     }
+    if (showCustom) this.buttons.append(customPricingButton());
   }
 
   cancel() {

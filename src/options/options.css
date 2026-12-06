@@ -553,9 +553,17 @@ input.section-switch:checked::before {
   column-gap: var(--settings-label-gap);
   align-items: center;
 }
-#collection-views .album-count {
+#collection-views .album-count, .pricing-list .album-count {
   white-space: nowrap;
   margin-inline-start: 3px;
+}
+.pricing-list .album-count {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--settings-border);
+  border-radius: 999px;
+  color: var(--settings-highlight-color);
+  font-style: normal;
 }
 /* The shared view editor takes its settings palette here. Its tab preview
    continues to show the tab as it appears on Collection. */
@@ -579,6 +587,36 @@ input.section-switch:checked::before {
 }
 .kmv-dialog::backdrop {
   --kmv-backdrop: #010910bf;
+}
+#app[data-editing-group] > :not(.header, .pricing-policy-page) {
+  display: none;
+}
+.kmv-dialog.pricing-policy-page {
+  width: 100%;
+  max-height: none;
+}
+.kmv-dialog.pricing-rule-dialog {
+  width: min(800px, calc(100vw - 24px));
+}
+.pricing-policy-page .pricing-list {
+  margin-top: 12px;
+}
+.kmv-dialog label.pricing-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--settings-label-gap);
+  min-width: 0;
+  margin: 0;
+}
+.kmv-dialog .pricing-switch input.section-switch {
+  margin: 0;
+  flex-shrink: 0;
+}
+.kmv-dialog .kmv-details .pricing-switch {
+  justify-content: flex-end;
+}
+.kmv-details .pricing-switch > input {
+  order: 1;
 }
 .stat-info {
   display: contents;

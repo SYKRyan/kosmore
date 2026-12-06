@@ -554,13 +554,19 @@ test("captures remembered filters, opt-in search, popup pinning and settings man
     "Mars",
   );
   await dialog.getByLabel("View name").fill("Rare Mars");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  const discard = options.getByRole("alertdialog", { name: "Delete view “Find Mars”?" });
+  await expect(discard.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await discard.press("Escape");
+  await expect(dialog.getByLabel("View name")).toHaveValue("Rare Mars");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await group.getByRole("button", { name: "Move up Rare Mars" }).click();
   await group.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".kmv-pair").first()).toContainText("Rare Mars");
   await page.getByRole("button", { name: "Edit Rare Mars" }).click();
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Delete view “Rare Mars”?" })
+    .getByRole("button", { name: "Delete", exact: true }).click();
   await expect(tab("Rare Mars")).toHaveCount(0);
   await settings({
     collectionViewsCreate: false,

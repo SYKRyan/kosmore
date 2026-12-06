@@ -1,4 +1,5 @@
 import { readCollections } from "./collection-views";
+import { readPricingPolicies } from "./pricing-policies";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
 import {
@@ -97,6 +98,8 @@ export const defaults = (): Settings => ({
   salesDiscountAmount: 25,
   salesDiscountMode: "flat",
   salesDiscountThreshold: 5,
+  salesCustomPricingEnabled: true,
+  salesPricingPolicies: [],
   salesCustomMinimumsEnabled: false,
   salesCustomMinimums: { ...SALE_MINIMUMS },
   salesQuickPricesEnabled: false,
@@ -156,6 +159,7 @@ export function parseSettings(value: unknown): Settings {
   const v = value as Partial<Settings>;
   if (v.schemaVersion !== 1) return d;
   d.collectionViews = readCollections(v.collectionViews);
+  d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);
   d.packOpeningHotkeys = parsePackOpeningHotkeys(
@@ -255,6 +259,7 @@ export function parseSettings(value: unknown): Settings {
     "showSalesMyLastListing",
     "salesMyLastListingSetsPrice",
     "salesDiscountEnabled",
+    "salesCustomPricingEnabled",
     "salesCustomMinimumsEnabled",
     "salesQuickPricesEnabled",
     "statBoxesEnabled",

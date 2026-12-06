@@ -1,5 +1,6 @@
 import type { CollectionAccounts, ViewSwitches } from "./collection-views";
 import type { DiscountMode, SaleRarity } from "./sales-prices";
+import type { PricingPolicy } from "./pricing-policies";
 
 export type Finish = "plain" | "veil" | "fullart";
 export const FINISHES: Finish[] = ["plain", "veil", "fullart"];
@@ -200,6 +201,8 @@ export interface Settings extends ViewSwitches {
   salesDiscountAmount: number;
   salesDiscountMode: DiscountMode;
   salesDiscountThreshold: number;
+  salesCustomPricingEnabled: boolean;
+  salesPricingPolicies: PricingPolicy[];
   salesCustomMinimumsEnabled: boolean;
   salesCustomMinimums: Record<SaleRarity, number>;
   salesQuickPricesEnabled: boolean;

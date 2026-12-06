@@ -12,9 +12,9 @@ export const loadingStarCss = `
     clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);
     vertical-align:calc(0.5cap - 7px);
   }
-  :host([data-loading]) .kosmore-star { animation:spin 1s linear infinite; }
+  :host([data-loading]) .kosmore-star, button[aria-busy="true"] > .kosmore-star { animation:spin 1s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
   @media (prefers-reduced-motion:reduce) {
-    :host([data-loading]) .kosmore-star { animation:none; }
+    :host([data-loading]) .kosmore-star, button[aria-busy="true"] > .kosmore-star { animation:none; }
   }
 `;

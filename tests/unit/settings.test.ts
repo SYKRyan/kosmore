@@ -2,6 +2,26 @@ import { it, expect } from "vitest";
 import { defaults, parseSettings } from "../../src/shared/settings";
 import { settingsForPage } from "../../src/shared/page-settings";
 import { ALBUM_A, ALBUM_B } from "../fixtures/data";
+it("reads legacy and damaged pricing policy lists with one default and stable rule order", () => {
+  expect(parseSettings({ schemaVersion: 1 })).toMatchObject({
+    salesCustomPricingEnabled: true,
+    salesPricingPolicies: [],
+  });
+  const policy = { id: "a", name: " Main ", isDefault: true, rules: [
+    { id: "1", name: "First", enabled: false }, { id: "1", name: "Duplicate" },
+    null, { id: "2", name: "Second", enabled: true },
+  ] };
+  const second = { id: "b", name: "Fallback", isDefault: true, rules: [] };
+  const parsed = parseSettings({ schemaVersion: 1, salesCustomPricingEnabled: false,
+    salesPricingPolicies: [null, policy, second, second] });
+  expect(parsed.salesCustomPricingEnabled).toBe(false);
+  expect(parsed.salesPricingPolicies).toEqual([
+    { ...policy, name: "Main", rules: [policy.rules[0], policy.rules[3]] },
+    { ...second, isDefault: false },
+  ]);
+  expect(parseSettings({ schemaVersion: 1, salesPricingPolicies: [{ ...second, isDefault: false }] })
+    .salesPricingPolicies).toEqual([second]);
+});
 it("keeps Pulsar exclusions opt-in and applies each one only to games other than Vortex", () => {
   for (const key of [
     "disableHoverTooltipInPulsar",

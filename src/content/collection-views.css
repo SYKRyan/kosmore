@@ -646,6 +646,15 @@
   color: #ffc1c5;
   margin-right: auto;
 }
+.kmv-dialog.kmv-confirm-dialog {
+  width: min(400px, calc(100vw - 24px));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.kmv-dialog .kmv-confirm-delete {
+  color: #ffc1c5;
+  border-color: #a65c6a;
+}
 .kmv-dialog [role="alert"],
 .kmv-error {
   color: #ffb7b7;

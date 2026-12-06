@@ -1,4 +1,5 @@
 import { readCollections } from "./collection-views";
+import { readPricingPolicies, selectDefault } from "./pricing-policies";
 import { defaults, parseSettings, SETTINGS_KEY } from "./settings";
 import { MARKET_FINISHES_KEY, parseMarketFinishes } from "./market-preferences";
 import {
@@ -59,6 +60,7 @@ export interface ImportPreview {
   cardNotes: number;
   pinnedAlbums: number;
   collectionViews: number;
+  pricingPolicies: number;
   added: number;
   overwritten: number;
   removed: number;
@@ -100,6 +102,9 @@ function backupSettings(value: unknown): Settings {
       "Unsupported settings version. Update KosMore before importing this backup.",
     );
   const standard = defaults();
+  if (Object.hasOwn(raw, "salesPricingPolicies") &&
+      stable(raw.salesPricingPolicies) !== stable(readPricingPolicies(raw.salesPricingPolicies)))
+    throw new Error("Invalid pricing policies. Check the policy names, default, and rules.");
   for (const [key, section] of [["fusionWarningThreshold", "Fusion"], ["packWarningThreshold", "Pack"],
     ["collectionWarningThreshold", "Collection"], ["albumsWarningThreshold", "Albums"]] as const)
     if (Object.hasOwn(raw, key) && !validWarningThreshold(raw[key]))
@@ -269,6 +274,8 @@ function backupSettings(value: unknown): Settings {
   if (conflict) throw new Error(conflict);
   const parsed = parseSettings(raw);
   // Keep legacy omissions through preview/revalidation so Merge retains these preferences.
+  for (const key of ["salesPricingPolicies", "salesCustomPricingEnabled"] as const)
+    if (!Object.hasOwn(raw, key)) Reflect.deleteProperty(parsed, key);
   if (!Object.keys(raw).some(key => key.startsWith("collectionViews")))
     for (const key of Object.keys(parsed)) if (key.startsWith("collectionViews")) Reflect.deleteProperty(parsed,key);
   return parsed;
@@ -437,7 +444,7 @@ export function createBackup(
         value: parseCardNote(value),
       });
   }
-  return validateBackup({
+  const backup = validateBackup({
     format: "kosmore-backup",
     formatVersion: 1,
     exportedAt: now.toISOString(),
@@ -451,6 +458,10 @@ export function createBackup(
     friendReminders,
     cardNotes,
   });
+  // New exports explicitly describe pricing even when upgrading an older installation.
+  backup.settings.salesPricingPolicies ??= [];
+  backup.settings.salesCustomPricingEnabled ??= defaults().salesCustomPricingEnabled;
+  return backup;
 }
 export function serializeBackup(backup: KosMoreBackup) {
   return `${JSON.stringify(validateBackup(backup), null, 2)}\n`;
@@ -481,12 +492,18 @@ function importValues(
   const writes = backupValues(backup);
   if (mode === "merge") {
     const existing = parseSettings(current[SETTINGS_KEY]);
+    const incoming = backup.settings.salesPricingPolicies ?? [];
+    const importedIds = new Set(incoming.map(policy => policy.id));
     const pinnedAlbumHotkeys = { ...existing.pinnedAlbumHotkeys };
     for (const handle of Object.keys(backup.settings.pinnedAlbums))
       delete pinnedAlbumHotkeys[handle];
     const settings = {
       ...existing,
       ...backup.settings,
+      salesPricingPolicies: selectDefault([
+        ...incoming,
+        ...existing.salesPricingPolicies.filter(policy => !importedIds.has(policy.id)),
+      ]),
       collectionViews: { ...existing.collectionViews, ...backup.settings.collectionViews },
       pinnedAlbums: {
         ...existing.pinnedAlbums,
@@ -520,10 +537,13 @@ function importValues(
 function entries(values: StoredValues): StoredValues {
   const result = supported(values);
   if (Object.hasOwn(result, SETTINGS_KEY)) {
-    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, ...preferences } = parseSettings(
+    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, salesPricingPolicies, ...preferences } = parseSettings(
       result[SETTINGS_KEY],
     );
     result[SETTINGS_KEY] = preferences;
+    salesPricingPolicies.forEach((policy, index) => {
+      result["pricingPolicy:" + policy.id] = { policy, index };
+    });
     for (const [handle, list] of Object.entries(collectionViews)) result["views:" + handle] = list;
     for (const [handle, ids] of Object.entries(pinnedAlbums))
       result[`pins:${handle}`] = {
@@ -557,6 +577,7 @@ export function prepareImport(
       ]),
     ].sort(),
     collectionViews: Object.values(backup.settings.collectionViews ?? {}).reduce((sum,list)=>sum+list.views.length,0),
+    pricingPolicies: backup.settings.salesPricingPolicies?.length ?? 0,
     friends: backup.friendReminders.length,
     cardNotes: backup.cardNotes.length,
     pinnedAlbums: Object.values(backup.settings.pinnedAlbums).reduce(

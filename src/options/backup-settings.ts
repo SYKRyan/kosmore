@@ -65,7 +65,7 @@ export class BackupSettings {
       el(
         "p",
         "sub",
-        "Move all saved KosMore preferences, pinned albums, friend families and notes, and card notes between browsers or computers. All saved accounts are included; no Kosmora tab is needed.",
+        "Move saved KosMore preferences, pricing policies and their rules, pinned albums, friend families and notes, and card notes between browsers or computers. Includes all saved accounts.",
       ),
       el("div", "rule"),
       el(
@@ -238,15 +238,16 @@ export class BackupSettings {
       ],
       ["Pinned albums", String(p.pinnedAlbums)],
       ["Collection Views", String(p.collectionViews)],
+      ["Pricing policies", String(p.pricingPolicies)],
       ["Friend reminders", String(p.friends)],
       ["Card notes", String(p.cardNotes)],
     ])
       this.summary.append(el("dt", "", label), el("dd", "", value));
-    this.impact.textContent = `${p.added} entries added · ${p.overwritten} overwritten · ${p.removed} removed · ${p.unchanged} unchanged. Entries include preferences, market filters, account pin lists, Collection Views, friend reminders, and card notes.`;
+    this.impact.textContent = `${p.added} entries added · ${p.overwritten} overwritten · ${p.removed} removed · ${p.unchanged} unchanged. Entries include preferences, market filters, account pin lists, Collection Views, pricing policies, friend reminders, and card notes.`;
     const replace = prepared.mode === "replace";
     this.description.textContent = replace
       ? "Replace restores this backup's settings and notes. Existing entries absent from the backup will be removed. Export the current browser's backup first if you want to keep a copy."
-      : "Merge uses backup preferences and matching notes. Entries absent from the backup are kept; matching notes and family lists are replaced, not combined. Pin and view order come from the backup for each included account.";
+      : "Merge uses backup preferences, notes, and family lists for matching entries. Pin and view order come from the backup for each included account. Imported policies use the backup’s rules, order, and default. Other policies follow in their existing order.";
     this.confirmRow.hidden = !replace;
     this.preview.hidden = false;
     this.refreshControls();

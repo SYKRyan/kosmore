@@ -53,6 +53,9 @@ function sourceValues(): StoredValues {
         },
       },
       salesLastSaleAdjustment: -1.25,
+      salesPricingPolicies: [{ id: "policy-1", name: "Standard", isDefault: true, rules: [
+        { id: "floor", name: "Floor", enabled: false }, { id: "median", name: "Median", enabled: true },
+      ] }],
       stats: [...defaults().stats].reverse(),
     },
     "kosmore.marketFinishes": ["veil"],
@@ -183,6 +186,7 @@ test("backup exports saved values and restores all accounts in a fresh browser w
     await expect(
       backup.getByRole("region", { name: "Backup preview" }),
     ).toContainText("fixtureplayer, otherplayer");
+    await expect(backup.locator("dt", { hasText: "Pricing policies" }).locator("+ dd")).toHaveText("1");
     await backup
       .getByRole("button", { name: "Import backup", exact: true })
       .click();
@@ -201,6 +205,7 @@ test("backup exports saved values and restores all accounts in a fresh browser w
       destination.getByLabel("Tooltip width", { exact: true }),
     ).toHaveValue("560");
     await destination.reload();
+    await expect(destination.getByRole("button", { name: "Edit Standard" })).toBeVisible();
     await expect(
       destination.getByLabel("Tooltip width", { exact: true }),
     ).toHaveValue("560");
@@ -210,6 +215,42 @@ test("backup exports saved values and restores all accounts in a fresh browser w
     await target.browser.close();
     await cleanup(target.path);
   }
+});
+
+test("Policy Save alone persists a new policy across an extension reload and exports its rules", async () => {
+  const sales = options.locator("#sales-overlay");
+  await sales.getByLabel("Last Sale price adjustment", { exact: true }).fill("19");
+  await sales.getByRole("button", { name: "New Policy" }).click();
+  const editor = options.locator(".pricing-policy-page");
+  await editor.getByLabel("Policy name").fill("Overnight");
+  await editor.getByRole("switch", { name: "Default" }).check();
+  await editor.getByRole("button", { name: "New Rule" }).click();
+  const rule = options.getByRole("dialog", { name: "New Rule" });
+  await rule.getByLabel("Rule name").fill("Floor");
+  await rule.getByRole("switch", { name: "Enabled" }).uncheck();
+  await rule.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(sales.getByRole("button", { name: "Edit Overnight" })).toBeVisible();
+  const downloading = options.waitForEvent("download");
+  await options.getByRole("button", { name: "Export backup" }).click();
+  const backup = JSON.parse(await readFile((await (await downloading).path())!, "utf8"));
+  expect(backup.settings.salesPricingPolicies).toMatchObject([
+    { name: "Standard", isDefault: false },
+    { name: "Overnight", isDefault: true, rules: [{ name: "Floor", enabled: false }] },
+  ]);
+  expect(backup.settings.salesLastSaleAdjustment).toBe(-1.25);
+  await options.close();
+  const restarted = context.waitForEvent("serviceworker");
+  await worker.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 0); });
+  worker = await restarted;
+  options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+  await options.getByRole("button", { name: "Edit Overnight" }).click();
+  await expect(options.getByRole("switch", { name: "Default", exact: true })).toBeChecked();
+  await expect(options.getByRole("switch", { name: "Enable Floor" })).not.toBeChecked();
+  expect((await snapshot())[SETTINGS_KEY]).toMatchObject({
+    salesPricingPolicies: backup.settings.salesPricingPolicies,
+  });
 });
 
 test("backup merge retains destination-only notes while replace previews removals and requires confirmation", async () => {

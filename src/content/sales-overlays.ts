@@ -35,9 +35,10 @@ import { auctionIcon, cardIcon } from "./icons";
 import { MARKET_BADGE_CSS, numberOneIcon, auctionBidSuffix, highlightOwnPrice } from "./signal-badges";
 import { el } from "./ui";
 import { observePage, affected, type PageChanges } from "./page-changes";
-import { BatchQuickPrices, ROW_PRICE_WARNINGS, SALE_BADGES, updateRowPriceWarning, type PriceSource } from "./batch-quick-prices";
+import { BatchQuickPrices, customPricingButton, ROW_PRICE_WARNINGS, SALE_BADGES, updateRowPriceWarning, type PriceSource } from "./batch-quick-prices";
+import { loadingStarCss } from "./loading-star";
 
-const STYLE = `:host{display:block;margin:6px 0 10px;font:12px/1.4 system-ui,sans-serif;color:#ece7f3}:host([hidden]){display:none}.badges{display:flex;flex-wrap:wrap;gap:6px}.price-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;box-sizing:border-box;padding:4px 8px;border:1px solid;border-radius:6px;font:inherit;box-shadow:0 1px 5px #0005}button{cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:3px}button:disabled{cursor:default;opacity:.65}svg{display:block;flex-shrink:0}.history-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.history-check{padding:4px;color:#ead6ab;background:#211831;border-color:#584869}.amount{overflow-wrap:anywhere}[data-kosmore-sales-warning="row"]{display:block;font-weight:600;margin-bottom:6px}.quick-prices{margin-top:6px}.badges:empty+.quick-prices{margin-top:0}.quick-prices-label{display:block;margin-bottom:4px;color:#d4c6e4}.discount,.quick-price{color:#ffe3af;background:#2c2039;border-color:#796143}.status{font-size:11px;color:#b9dcbc;margin-top:4px}.status:empty{display:none}.status.loading{color:#c3b2d4}.status.error{color:#f3a6b1}${MARKET_BADGE_CSS}`;
+const STYLE = `:host{display:block;margin:6px 0 10px;font:12px/1.4 system-ui,sans-serif;color:#ece7f3}:host([hidden]){display:none}.badges{display:flex;flex-wrap:wrap;gap:6px}.price-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;box-sizing:border-box;padding:4px 8px;border:1px solid;border-radius:6px;font:inherit;box-shadow:0 1px 5px #0005}button{cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:3px}button:disabled{cursor:default;opacity:.65}svg{display:block;flex-shrink:0}.history-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.history-check{padding:4px;color:#ead6ab;background:#211831;border-color:#584869}.amount{overflow-wrap:anywhere}[data-kosmore-sales-warning="row"]{display:block;font-weight:600;margin-bottom:6px}.quick-prices{margin-top:6px}.badges:empty+.quick-prices{margin-top:0}.quick-prices-label{display:block;margin-bottom:4px;color:#d4c6e4}.discount,.custom,.quick-price{color:#ffe3af;background:#2c2039;border-color:#796143}.status{font-size:11px;color:#b9dcbc;margin-top:4px}.status:empty{display:none}.status.loading{color:#c3b2d4}.status.error{color:#f3a6b1}${MARKET_BADGE_CSS}`;
 interface OverlaySize {
   width: number;
   height: number;
@@ -105,6 +106,7 @@ const KEYS = [
   "salesMyLastListingSetsPrice",
   "salesMyLastListingAdjustment",
   "salesDiscountEnabled",
+  "salesCustomPricingEnabled",
   "salesDiscountAmount",
   "salesDiscountMode",
   "salesDiscountThreshold",
@@ -286,6 +288,7 @@ export class SalesOverlays {
       (location.pathname === "/market/sell/batch" || this.showsMarketPrices() ||
         this.settings.showSalesMyLastListing ||
         this.settings.salesDiscountEnabled ||
+        this.settings.salesCustomPricingEnabled ||
         this.settings.salesCustomMinimumsEnabled ||
         (this.settings.salesQuickPricesEnabled &&
           this.settings.salesQuickPrices.length > 0))
@@ -461,7 +464,7 @@ export class SalesOverlays {
         style = el("style"),
         body = el("div", "badges"),
         status = el("div", "status");
-      style.textContent = STYLE + PRICE_SOURCE_STYLE;
+      style.textContent = STYLE + PRICE_SOURCE_STYLE + loadingStarCss;
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
       shadow.append(style, body, status);
@@ -974,6 +977,7 @@ export class SalesOverlays {
         controls.append(this.verifyAccountButton(entry));
       if (controls.childElementCount) entry.body.append(controls);
     }
+    if (s.salesCustomPricingEnabled) entry.body.append(customPricingButton());
     this.updateVisibility(entry);
   }
   private verifyAccountButton(entry: Entry) {
