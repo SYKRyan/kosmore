@@ -55,8 +55,8 @@ const STYLE = `
   .buttons button{flex:1 1 6rem;max-width:50%;white-space:nowrap}
   button:enabled:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:2px}
   .discount,.custom{color:#ffe3af;background:#2c2039;border-color:#796143}
-  .custom{width:100%;flex-direction:column;gap:1px;color:#c9becf;border-color:#615667;cursor:not-allowed}
-  .custom-label{display:inline-flex;align-items:center;gap:5px}.custom small{font-size:11px}
+  .custom{width:100%;flex-direction:column;gap:1px;padding-block:1px;line-height:15px;color:#c9becf;border-color:#615667;cursor:not-allowed}
+  .custom-label{display:inline-flex;align-items:center;gap:5px}.custom small{font-size:11px;line-height:12px}
   .buttons:not(:empty)~.custom{margin-top:8px}
   .warning{color:#ff828b;font-weight:600;margin-top:8px}.warning:empty{display:none}
   ${MARKET_BADGE_CSS}${loadingStarCss}`;

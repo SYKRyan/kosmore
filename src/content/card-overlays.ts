@@ -444,6 +444,9 @@ export class CardOverlays {
         settings.disableCardOverlaysInPulsar ||
       this.settings?.disableCardOverlaysInVortex !==
         settings.disableCardOverlaysInVortex ||
+      this.settings?.disableCardOverlaysOnFullArts !== settings.disableCardOverlaysOnFullArts ||
+      this.settings?.disableCardOverlaysOnUserProfiles !== settings.disableCardOverlaysOnUserProfiles ||
+      this.settings?.disableCardOverlaysInTomes !== settings.disableCardOverlaysInTomes ||
       this.settings?.showOnSaleOverlay !== settings.showOnSaleOverlay ||
       this.settings?.showActiveAuctionsOverlay !==
         settings.showActiveAuctionsOverlay ||
@@ -565,7 +568,7 @@ export class CardOverlays {
     return this.provider.get(
       context.subjectId,
       {
-        ...settingsForPage(settings, location.pathname),
+        ...settingsForPage(settings, location.pathname, context),
         showOnSaleOverlay: false,
         showSaleHistoryOverlay: false,
         showLastSalePriceOverlay: false,
@@ -634,6 +637,7 @@ export class CardOverlays {
       for (const root of cardOverlayCandidates(document, scope)) {
         yield;
         const context = overlayContext(root, document, albumWarnings);
+        if (context?.variant.fullArt && this.settings?.disableCardOverlaysOnFullArts) continue;
         if (context && (!summaryOnly || (context.surface === "summary" && this.summaryStatus?.grid.contains(root)))) {
           if (!isCollectionPage() && this.entries.get(root)?.context.subjectId !== context.subjectId)
             discovered.add(context.subjectId);

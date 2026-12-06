@@ -405,6 +405,7 @@ async function navigatePulsar(path: string) {
 }
 
 test("Vortex exclusions: settings follow Pulsar controls and independently save, cancel and update open tabs", async () => {
+  const fixture = await mockQuestCard();
   await pulsarSettings({ showQuestOverlay: true });
   await page.goto("https://kosmora.io/collection");
   await navigatePulsar("/vortex");
@@ -488,6 +489,7 @@ test("Vortex exclusions: settings follow Pulsar controls and independently save,
     await expect(popup.locator(".quest")).toBeVisible();
   } finally {
     await options.close();
+    await fixture.evaluate(remove => remove());
   }
 });
 
@@ -833,6 +835,113 @@ test("profile bio cards open on hover while showcase and card detail overlays st
     await expect(page.locator(".cd-card [data-kosmore-card-overlays] .quest")).toBeVisible();
     await expect(page.locator(".cd-card [data-kosmore-tooltip-buttons]")).toBeVisible();
   } finally {
+    await questCard.evaluate(remove => remove());
+  }
+});
+
+test("Tome exclusions save independently and apply only on individual tome routes", async () => {
+  const fixture = await mockQuestCard();
+  const options = await context.newPage();
+  try {
+    await pulsarSettings({ showQuestOverlay: true, useOverlayButtonInsteadOfHover: true });
+    await page.goto("https://kosmora.io/collection");
+    const tome = "/tomes/abcdef01-2345-6789-abcd-ef0123456789";
+    await navigatePulsar(tome);
+    const badge = page.locator("[data-kosmore-card-overlays] .quest");
+    await expect(badge).toBeVisible();
+    await tooltipButton().click();
+    const popup = page.locator("#kosmore-root");
+    await expect(popup.locator(".quest")).toBeVisible();
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    const overlays = options.locator("#card-overlays"), hover = options.locator("#hover-tooltip");
+    for (const group of [overlays, hover])
+      await expect(group.getByLabel("Disable in Tomes", { exact: true })).not.toBeChecked();
+    await overlays.getByLabel("Disable in Tomes").check();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(badge).toHaveCount(0);
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await expect(popup).toBeVisible();
+    await hover.getByLabel("Disable in Tomes").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    for (const path of ["/tomes", "/tomes/library", tome + "/edit"]) {
+      await navigatePulsar(path);
+      await expect(badge).toBeVisible();
+      await expect(tooltipButton()).toBeVisible();
+    }
+    await navigatePulsar(tome + "/?page=2");
+    await expect(badge).toHaveCount(0);
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await options.reload();
+    for (const group of [overlays, hover])
+      await expect(group.getByLabel("Disable in Tomes")).toBeChecked();
+    await overlays.getByLabel("Disable in Tomes").uncheck();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(badge).toBeVisible();
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+  } finally {
+    await options.close();
+    await fixture.evaluate(remove => remove());
+  }
+});
+
+test("full art and user profile exclusions independently control card badges, hover and tooltip buttons", async () => {
+  const questCard = await mockQuestCard();
+  const options = await context.newPage();
+  try {
+    await pulsarSettings({ showQuestOverlay: true });
+    await page.route("https://kosmora.io/u/batu", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><h1>Profile</h1><div class="pf-showcase">${face()}</div>
+        <div class="album-preview">${face("42", "Northern Lights", "kc-rare kc-fa")}</div></main>`,
+    }));
+    await page.goto("https://kosmora.io/u/batu");
+    const plain = page.locator(".pf-showcase"), art = page.locator(".album-preview");
+    const badge = "[data-kosmore-card-overlays] .quest", button = "[data-kosmore-tooltip-buttons]";
+    const popup = page.locator("#kosmore-root");
+    await expect(plain.locator(badge)).toBeVisible();
+    await expect(art.locator(badge)).toBeVisible();
+    await art.locator(".kc-name").hover();
+    await expect(popup.locator(".quest")).toBeVisible();
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    const overlays = options.locator("#card-overlays"), hover = options.locator("#hover-tooltip");
+    for (const group of [overlays, hover]) {
+      for (const name of ["Disable on Full Arts", "Disable on User Profiles"])
+        await expect(group.getByLabel(name, { exact: true })).not.toBeChecked();
+    }
+    await overlays.getByLabel("Disable on Full Arts").check();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(art.locator(badge)).toHaveCount(0);
+    await expect(popup).toBeVisible();
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await expect(plain.locator(badge)).toBeVisible();
+    await hover.getByLabel("Disable on Full Arts").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await plain.locator(".kc-name").hover();
+    await expect(popup.locator(".quest")).toBeVisible();
+    await art.locator(".kc-name").hover();
+    await expect(popup).toHaveCount(0);
+    await hover.getByLabel("Use Overlay Button Instead of Hover").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(plain.locator(button)).toBeVisible();
+    await expect(art.locator(button)).toHaveCount(0);
+    await overlays.getByLabel("Disable on User Profiles").check();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(plain.locator(badge)).toHaveCount(0);
+    await expect(plain.locator(button)).toBeVisible();
+    await hover.getByLabel("Disable on User Profiles").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(plain.locator(button)).toHaveCount(0);
+    await navigatePulsar("/collection");
+    await expect(plain.locator(badge)).toBeVisible();
+    await expect(plain.locator(button)).toBeVisible();
+    await expect(art.locator(badge)).toHaveCount(0);
+    await expect(art.locator(button)).toHaveCount(0);
+  } finally {
+    await options.close();
     await questCard.evaluate(remove => remove());
   }
 });
@@ -8876,6 +8985,10 @@ test("Every Card quick prices fill shared rows, cap single buttons at half width
       }
       const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
       expect(custom.width).toBeCloseTo(every.width, 0);
+      expect(custom.height).toBe((await buttons.first().boundingBox())!.height);
+      const caption = (await panel.getByText("Coming Soon").boundingBox())!;
+      expect(caption.y).toBeGreaterThan(custom.y);
+      expect(caption.y + caption.height).toBeLessThan(custom.y + custom.height);
     }
   } finally {
     await page.setViewportSize(originalViewport);

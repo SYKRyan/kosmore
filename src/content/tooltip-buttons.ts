@@ -268,7 +268,8 @@ export class TooltipButtons {
       ? root.matches(`.bsell-thumb,${MARKET_ACTIVITY_ROW}`) ? this.contextOf(root) : overlayContext(root)
       : null;
     const entry = this.entries.get(root);
-    const mount = context && this.mountFor(root);
+    const mount = context && !(context.variant.fullArt && this.settings?.disableHoverTooltipOnFullArts)
+      ? this.mountFor(root) : null;
     if (entry) {
       if (context && contextKey(context) === entry.key && mount === entry.mount) {
         entry.context = context;

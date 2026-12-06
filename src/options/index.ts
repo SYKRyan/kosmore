@@ -114,14 +114,28 @@ const disableHoverInVortex = pageExclusionToggle(
   "Hide card tooltips and their open buttons in Vortex.",
   "Disable in Vortex",
 );
+const disableHoverOnFullArts = pageExclusionToggle(
+  general,
+  "disableHoverTooltipOnFullArts",
+  "Hide card tooltips and their open buttons on full art cards.",
+  "Disable on Full Arts",
+);
+const disableHoverOnUserProfiles = pageExclusionToggle(
+  general,
+  "disableHoverTooltipOnUserProfiles",
+  "Hide card tooltips and their open buttons on user profile pages.",
+  "Disable on User Profiles",
+);
+const disableHoverInTomes = pageExclusionToggle(
+  general,
+  "disableHoverTooltipInTomes",
+  "Hide card tooltips and their open buttons when viewing an individual tome.",
+  "Disable in Tomes",
+);
 
 function pageExclusionToggle(
   host: HTMLElement,
-  key:
-    | "disableHoverTooltipInPulsar"
-    | "disableCardOverlaysInPulsar"
-    | "disableHoverTooltipInVortex"
-    | "disableCardOverlaysInVortex",
+  key: Extract<keyof Settings, `disable${"HoverTooltip" | "CardOverlays"}${string}`>,
   hint: string,
   text = "Disable in Pulsar",
 ) {
@@ -576,6 +590,24 @@ const disableOverlaysInVortex = pageExclusionToggle(
   "disableCardOverlaysInVortex",
   "Hide card indicators and tooltip header indicators in Vortex.",
   "Disable in Vortex",
+);
+const disableOverlaysOnFullArts = pageExclusionToggle(
+  overlays,
+  "disableCardOverlaysOnFullArts",
+  "Hide card indicators and tooltip header indicators on full art cards.",
+  "Disable on Full Arts",
+);
+const disableOverlaysOnUserProfiles = pageExclusionToggle(
+  overlays,
+  "disableCardOverlaysOnUserProfiles",
+  "Hide card indicators and tooltip header indicators on user profile pages.",
+  "Disable on User Profiles",
+);
+const disableOverlaysInTomes = pageExclusionToggle(
+  overlays,
+  "disableCardOverlaysInTomes",
+  "Hide card indicators and tooltip header indicators when viewing an individual tome.",
+  "Disable in Tomes",
 );
 function checkboxSetting(
   id: string,
@@ -1045,6 +1077,9 @@ groupControls({
   keys: [
     "disableHoverTooltipInPulsar",
     "disableHoverTooltipInVortex",
+    "disableHoverTooltipOnFullArts",
+    "disableHoverTooltipOnUserProfiles",
+    "disableHoverTooltipInTomes",
     "enabled",
     "useOverlayButtonInsteadOfHover",
     "tooltipTakesFocus",
@@ -1129,6 +1164,9 @@ groupControls({
   keys: [
     "disableCardOverlaysInPulsar",
     "disableCardOverlaysInVortex",
+    "disableCardOverlaysOnFullArts",
+    "disableCardOverlaysOnUserProfiles",
+    "disableCardOverlaysInTomes",
     "cardOverlaysEnabled",
     "showSaleHistoryOverlay",
     "showLastSalePriceOverlay",
@@ -1360,8 +1398,14 @@ function renderSettings() {
   enabled.checked = draft.enabled;
   disableHoverInPulsar.checked = draft.disableHoverTooltipInPulsar;
   disableHoverInVortex.checked = draft.disableHoverTooltipInVortex;
+  disableHoverOnFullArts.checked = draft.disableHoverTooltipOnFullArts;
+  disableHoverOnUserProfiles.checked = draft.disableHoverTooltipOnUserProfiles;
+  disableHoverInTomes.checked = draft.disableHoverTooltipInTomes;
   disableOverlaysInPulsar.checked = draft.disableCardOverlaysInPulsar;
   disableOverlaysInVortex.checked = draft.disableCardOverlaysInVortex;
+  disableOverlaysOnFullArts.checked = draft.disableCardOverlaysOnFullArts;
+  disableOverlaysOnUserProfiles.checked = draft.disableCardOverlaysOnUserProfiles;
+  disableOverlaysInTomes.checked = draft.disableCardOverlaysInTomes;
   useOverlayButton.checked = draft.useOverlayButtonInsteadOfHover;
   tooltipTakesFocus.checked = draft.tooltipTakesFocus;
   outsideClickOnly.checked = draft.outsideClickClosesTooltipOnly;

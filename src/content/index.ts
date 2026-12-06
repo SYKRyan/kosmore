@@ -85,8 +85,8 @@ import {
 import { RemainingPacks } from "./remaining-packs";
 import { startGiftHandoff } from "./gift-handoff";
 
-function pageSettings() {
-  return settingsForPage(settings, location.pathname);
+function pageSettings(card?: CardContext | null) {
+  return settingsForPage(settings, location.pathname, card);
 }
 
 const client = new GameClient(
@@ -336,8 +336,8 @@ let preferencesLoaded = false;
 function visiblePin() {
   return fusionReview?.pin ?? pinnedState;
 }
-function popupSettings() {
-  return { ...pageSettings(), popupPosition: tooltipLayoutTarget(globalSettings) ? settings.popupPosition : visiblePin().position ?? settings.popupPosition };
+function popupSettings(card?: CardContext | null) {
+  return { ...pageSettings(card), popupPosition: tooltipLayoutTarget(globalSettings) ? settings.popupPosition : visiblePin().position ?? settings.popupPosition };
 }
 const navigationHotkeys = new NavigationHotkeys(
   () => settings,
@@ -454,7 +454,7 @@ function navigationAway() {
 function syncPinnedSaleCard() {
   if (location.pathname !== "/market/sell") return false;
   const card = singleSaleCard(document);
-  if (!card) return false;
+  if (!card || !pageSettings(card).enabled) return false;
   if (card.anchor !== current?.anchor || contextKey(card) !== contextKey(current) ||
       popup?.context !== current) {
     clearTimeout(openTimer);
@@ -489,7 +489,7 @@ function syncFusionReview() {
     if (pageSettings().enabled && pinnedState.pinned) {
       const card = previous?.previousCard;
       const restored = card?.anchor.isConnected && previous?.url === location.href && resolveCard(card.anchor);
-      if (restored && card && contextKey(restored) === contextKey(card)) {
+      if (restored && card && pageSettings(restored).enabled && contextKey(restored) === contextKey(card)) {
         current = restored;
         void show(restored, { restorePinned: true });
       } else restorePinnedView();
@@ -509,7 +509,8 @@ function checkUrl() {
   if (packOpeningHotkeys.keepFocusOnRecap(previousUrl, current)) {
     const recap = current && resolveCard(current.anchor);
     if (recap && current && contextKey(recap) !== contextKey(current)) {
-      if (keyboardOpened) openFromKeyboard(recap);
+      if (!pageSettings(recap).enabled) navigationAway();
+      else if (keyboardOpened) openFromKeyboard(recap);
       else {
         current = recap;
         void show(recap);
@@ -553,7 +554,7 @@ async function show(
 ) {
   await preferencesReady;
   if (
-    !pageSettings().enabled ||
+    !pageSettings(context).enabled ||
     current !== context ||
     (!restorePinned && !buttonOpened && !keyboardOpened && tooltipButtons.blocksHover(context))
   )
@@ -711,7 +712,7 @@ function createView(
         pendingFilterWrites--;
       }
     },
-    popupSettings(),
+    popupSettings(context),
     placement,
     () => {
       cancelClose();
@@ -854,8 +855,12 @@ function enter(target: Element, pointer?: PointerEvent) {
   if (!pointer && (keyboardOpened || target.hasAttribute(PACK_FOCUS))) return;
   if (popup?.isPinned && syncPinnedSaleCard()) return;
   const context = resolveCard(target);
-  if (!context) {
+  if (!context || !pageSettings(context).enabled) {
     hovered = false;
+    if (context) {
+      clearTimeout(openTimer);
+      current = popup?.context ?? null;
+    }
     return;
   }
   if (buttonOpened || tooltipButtons.blocksHover(context)) {
@@ -881,6 +886,7 @@ function enter(target: Element, pointer?: PointerEvent) {
   }, settings.hoverDelayMs);
 }
 function openFromButton(context: CardContext) {
+  if (!pageSettings(context).enabled) return;
   if (popup?.isPinned && syncPinnedSaleCard()) return;
   packOpeningHotkeys.inspectSummaryCard(context.anchor);
   clearTimeout(openTimer);
@@ -901,7 +907,10 @@ function openFromButton(context: CardContext) {
   void show(context);
 }
 function openFromKeyboard(context: CardContext) {
-  if (!pageSettings().enabled) return;
+  if (!pageSettings(context).enabled) {
+    closeKeyboardTooltip();
+    return;
+  }
   clearTimeout(openTimer);
   cancelClose();
   if (
@@ -1264,7 +1273,7 @@ observePage(changes => {
     return;
   }
   if (contextKey(next) !== contextKey(current)) {
-    if (tooltipButtons.usesButton(next.anchor)) {
+    if (!pageSettings(next).enabled || tooltipButtons.usesButton(next.anchor)) {
       navigationAway();
       return;
     }
@@ -1388,8 +1397,9 @@ function applySettings(next: Settings) {
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();
+  else if (!pageSettings(current).enabled || !pageSettings(popup?.context).enabled) navigationAway();
   else if (popup) {
-    popup.setSettings(popupSettings());
+    popup.setSettings(popupSettings(popup.context));
     updateTooltipHistory?.(marketFinishes);
     if (current && activeRequest)
       loadHeaderSignals(popup, current, activeRequest.signal);

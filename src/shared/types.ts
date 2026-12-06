@@ -126,6 +126,9 @@ export interface Settings extends ViewSwitches {
   enabled: boolean;
   disableHoverTooltipInPulsar: boolean;
   disableHoverTooltipInVortex: boolean;
+  disableHoverTooltipOnFullArts: boolean;
+  disableHoverTooltipOnUserProfiles: boolean;
+  disableHoverTooltipInTomes: boolean;
   useOverlayButtonInsteadOfHover: boolean;
   tooltipTakesFocus: boolean;
   outsideClickClosesTooltipOnly: boolean;
@@ -177,6 +180,9 @@ export interface Settings extends ViewSwitches {
   cardOverlaysEnabled: boolean;
   disableCardOverlaysInPulsar: boolean;
   disableCardOverlaysInVortex: boolean;
+  disableCardOverlaysOnFullArts: boolean;
+  disableCardOverlaysOnUserProfiles: boolean;
+  disableCardOverlaysInTomes: boolean;
   salesOverlaysEnabled: boolean;
   showSalesLastSale: boolean;
   salesLastSaleSetsPrice: boolean;
