@@ -182,7 +182,7 @@ Kosmora handles Pack Spree natively. Older backups that include the former KosMo
 - **See Card** opens the focused card’s detail page. Press **Enter** on a focused summary card to use Kosmora’s close-up viewer.
 - Hovering or focusing a later summary card, or using a card-navigation hotkey, cancels pending first-card autofocus for that opening.
 - **Dismiss Found Pack**, **Skip Opening**, **Later**, **Share**, and **Home** activate the corresponding controls when Kosmora offers them. **Next Pack/Back to Packs** opens the next pack or returns to Packs when the summary offers that link.
-- **Any key dismisses found pack** starts on under **Pack Openings**. Turn it off to use the **Dismiss Found Pack** keybind instead.
+- **Any key dismisses found pack** starts on under **Pack Openings** and requires pack opening hotkeys. Turn it off to use the **Dismiss Found Pack** keybind instead. Auto-dismiss and auto-skip work even with all hotkeys off.
 - **Auto-dismiss found pack** starts off. Turn it on to dismiss the full-screen Rogue and Mega pack alerts automatically. The found packs still appear on the summary.
 - **Auto-skip on next pack** starts off. After you activate **Next Pack** by mouse or hotkey, it presses **Skip** once when the next pack appears. Kosmora’s reveal hints must be enabled so it can warn you about special packs.
 

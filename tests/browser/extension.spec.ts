@@ -3545,6 +3545,45 @@ test("auto-skip on next pack works by mouse and hotkey and leaves rare-pack warn
   await expect(body).not.toHaveAttribute("data-skip", "1");
 });
 
+for (const [name, switches] of [
+  ["pack hotkeys off", { hotkeysEnabled: true, packOpeningHotkeysEnabled: false }],
+  ["all hotkeys off", { hotkeysEnabled: false, packOpeningHotkeysEnabled: true }],
+] as const) {
+  test(`pack automation saves and runs with ${name}`, async () => {
+    await pulsarSettings(switches);
+    const tab = await context.newPage();
+    try {
+      await tab.goto(`chrome-extension://${extensionId}/options.html#pack-openings`);
+      const behavior = tab.locator("#pack-openings");
+      const autoSkip = behavior.getByRole("checkbox", { name: "Auto-skip on next pack" });
+      const autoDismiss = behavior.getByRole("checkbox", { name: "Auto-dismiss found pack" });
+      await expect(behavior.getByRole("checkbox", { name: "Any key dismisses found pack" })).toBeDisabled();
+      await autoSkip.check();
+      await autoDismiss.check();
+      await behavior.getByRole("button", { name: "Save" }).click();
+      await expect(behavior.getByRole("status")).toContainText("Saved");
+      await tab.reload();
+      await expect(autoSkip).toBeChecked();
+      await expect(autoDismiss).toBeChecked();
+
+      const nextId = "75fd28ca-5bdb-4108-b4ca-0c36632b80b0";
+      await tab.goto(`https://kosmora.io/packs/open?id=${OPENING}&packHotkeys=1&autoSkipCase=normal&nextOpening=${nextId}`);
+      await expect(tab.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+      await tab.getByRole("button", { name: "Skip", exact: true }).click();
+      const body = tab.locator("body");
+      await expect(body).toHaveAttribute("data-dismiss", "2");
+      const notices = tab.getByRole("list", { name: "Found packs" });
+      await expect(notices.getByText("Rogue Pack")).toBeVisible();
+      await expect(notices.getByText("Mega Pack")).toBeVisible();
+      await tab.getByRole("button", { name: "Open the next pack" }).click();
+      await expect(body).toHaveAttribute("data-skip", "2");
+      await expect(tab.locator(".ko-summary")).toBeVisible();
+    } finally {
+      await tab.close();
+    }
+  });
+}
+
 test("auto-dismiss closes both found-pack alerts while keeping both summary notices", async () => {
   await pulsarSettings({
     packOpeningsEnabled: false,
@@ -3570,6 +3609,23 @@ test("auto-dismiss closes both found-pack alerts while keeping both summary noti
   await expect(notices.getByText("Mega Pack", { exact: true })).toBeVisible();
   await page.locator(".ko-grid-open").first().click();
   await expect(page.locator("dialog")).toBeVisible();
+});
+
+test("Pack Openings off pauses auto-skip and auto-dismiss", async () => {
+  await pulsarSettings({
+    packOpeningsEnabled: false,
+    autoSkipOpening: true,
+    autoDismissFoundPack: true,
+  });
+  const nextId = "9de6c599-23f6-4497-bbfd-4e2e98dfe574";
+  await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&packHotkeys=1&autoSkipCase=normal&nextOpening=${nextId}`);
+  await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.locator(".ko-drop-rogue").getByRole("button", { name: "Continue" }).click();
+  await page.locator(".ko-drop-mega").getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Open the next pack" }).click();
+  await expect(page.locator(".ko-pack-ready")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-skip", "1");
 });
 
 test("a late Rogue Pack prompt leaves the fifth hotkey-selected card and its pinned tooltip in place", async () => {
@@ -8720,11 +8776,8 @@ test("Every Card quick prices include filtered and offscreen cards and flag miss
     await expect(custom).toBeVisible();
     await expect(panel.getByRole("button", { name: "Last Sale", exact: true })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Discount", exact: true })).toHaveCount(0);
-    await custom.click();
-    await expect(custom).toHaveAttribute("aria-pressed", "true");
-    await expect(custom.locator(".kosmore-star")).toHaveCSS("animation-name", "spin");
-    await custom.click();
-    await expect(custom.locator(".kosmore-star")).toHaveCSS("animation-name", "none");
+    await expect(custom).toBeDisabled();
+    await expect(custom.getByText("Coming Soon", { exact: true })).toBeVisible();
     const rows = page.locator(".bsell-row");
     await page.evaluate(() => {
       const row = document.querySelector<HTMLElement>(".bsell-row:last-child")!;
@@ -11685,6 +11738,48 @@ test("Collection and Albums price warnings have separate switches and finish thr
     await options.close();
   }
 });
+
+for (const surface of ["pack summary", "Fusion results"]) {
+  test(`${surface} recolors only New For You frames with a price warning`, async () => {
+    const pack = surface === "pack summary";
+    const url = pack ? "https://kosmora.io/packs/open?newFrame=1" : "https://kosmora.io/fusion?newFrame=1";
+    const framed = (card: string, discovery = false) => `<li>
+      <div class="ko-new-box ko-new-on${discovery ? " ko-new-star" : ""}">${card}</div>
+      <span class="ko-new-caption${discovery ? " ko-new-disc" : ""}"><span class="ko-new-word">${discovery ? "New For Everyone" : "New For You"}</span></span>
+    </li>`;
+    const body = `<style>
+      .ko-new-on::after { content:""; border:1.5px solid #ffe7a0; --ring:0 0 8px gold; box-shadow:var(--ring) }
+      .ko-new-caption { color:#ffe29a }
+    </style><main class="${pack ? "ko-summary" : "fu-screen"}"><ul class="${pack ? "ko-grid" : "fh-grid"}">
+      ${framed(face())}${framed(face("42", "Northern Lights", "kc-rare kc-fa"))}${framed(face(), true)}
+    </ul></main>`;
+    const cached = await mockServiceCard(worker, parseServicesCard(serviceDetails("42"), "42"));
+    await page.route(url, route => route.fulfill({ contentType: "text/html", body }));
+    try {
+      await pulsarSettings({ packShowPriceWarning: true, packWarningThreshold: 1, fusionWarningThreshold: 1 });
+      await page.goto(url);
+      const cards = page.locator("main li");
+      const warning = pack ? "data-kosmore-pack-price-warning" : "data-kosmore-fusion-price-warning";
+      await expect(page.locator(`[${warning}]`)).toHaveCount(2);
+      const frameColor = (index: number) => cards.nth(index).locator(".ko-new-box").evaluate(
+        frame => getComputedStyle(frame, "::after").borderTopColor,
+      );
+      const words = cards.locator(".ko-new-word");
+      await expect(words.nth(0)).toHaveCSS("color", "rgb(255, 69, 79)");
+      expect(await frameColor(0)).toBe("rgb(255, 69, 79)");
+      for (const index of [1, 2]) {
+        await expect(words.nth(index)).toHaveCSS("color", "rgb(255, 226, 154)");
+        expect(await frameColor(index)).toBe("rgb(255, 231, 160)");
+      }
+      await pulsarSettings({ showPriceWarning: false });
+      await expect(words.first()).toHaveCSS("color", "rgb(255, 226, 154)");
+      expect(await frameColor(0)).toBe("rgb(255, 231, 160)");
+    } finally {
+      await page.unroute(url);
+      await cached.evaluate(remove => remove());
+    }
+  });
+}
 
 test("Pack Openings price warning uses its own saved threshold only on summary cards", async () => {
   const details = serviceDetails("42");

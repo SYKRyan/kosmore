@@ -385,10 +385,21 @@ export class CardOverlays {
   start() {
     this.lookAhead.start();
     const style = el("style");
-    style.textContent = `[${FUSION_WARNING}], [${PACK_WARNING}], [${COLLECTION_WARNING}], [${ALBUMS_WARNING}] {
-      outline: 3px solid #ff454f !important;
+    const warnedCard = `:is([${FUSION_WARNING}], [${PACK_WARNING}], [${COLLECTION_WARNING}], [${ALBUMS_WARNING}])`;
+    const warnedNewFrame = `.ko-new-box.ko-new-on:not(.ko-new-star):has(${warnedCard})`;
+    const warningRed = "#ff454f";
+    style.textContent = `${warnedCard} {
+      outline: 3px solid ${warningRed} !important;
       outline-offset: 2px;
       box-shadow: 0 0 8px 3px #ff334bb3, 0 0 18px 4px #f3233f66 !important;
+    }
+    ${warnedNewFrame}::after {
+      border-color: ${warningRed};
+      --ring: 0 0 8px 3px #ff334bb3, inset 0 0 14px #ff454f4d;
+    }
+    ${warnedNewFrame} + .ko-new-caption:not(.ko-new-off, .ko-new-disc) {
+      color: ${warningRed};
+      text-shadow: 0 0 10px #ff454fb3, 0 1px 2px #000c;
     }`;
     document.head.append(style);
     observePage((changes) => {

@@ -356,7 +356,6 @@ hotkeysPanel.append(
 );
 const packBehavior = el("section", "panel");
 packBehavior.append(el("h2", "", "Pack Openings"));
-packBehavior.append(el("p", "sub", "Enable Pack Opening under Hotkeys to use the following options."));
 const packOpeningsEnabled = sectionToggle(packBehavior, "packOpeningsEnabled", "Enable pack openings");
 function syncTooltipSizing() {
   for (const { field, input } of popupInputs)
@@ -419,7 +418,6 @@ function renderGroupState(host: HTMLElement) {
   if (content) content.disabled = disabled || saving || !settingsReady;
   if (host === packBehavior) {
     anyKeyDismissesFoundPack.disabled = !saved.packOpeningHotkeysEnabled || !draft.hotkeysEnabled;
-    autoSkipOpening.disabled = autoDismissFoundPack.disabled = !saved.packOpeningHotkeysEnabled;
   }
   for (const input of host.querySelectorAll<HTMLInputElement>(
     ".settings-group-independent input",
@@ -654,7 +652,7 @@ const showRemainingPackCount = checkboxSetting(
 const anyKeyDismissesFoundPack = checkboxSetting(
   "anyKeyDismissesFoundPack",
   "Any key dismisses found pack",
-  "Press any key to continue past a found pack. When off, the Dismiss Found Pack keybind is used instead.",
+  "With pack opening hotkeys enabled, press any key to continue past a found pack. Turn this off to use the Dismiss Found Pack keybind instead.",
   (checked) => {
     draft.anyKeyDismissesFoundPack = checked;
   },

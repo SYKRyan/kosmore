@@ -50,9 +50,11 @@ const STYLE = `
   .buttons{display:flex;flex-wrap:wrap;gap:8px}
   button{display:inline-flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box;max-width:100%;min-height:32px;padding:5px 8px;border:1px solid;border-radius:6px;font:inherit;cursor:pointer}
   .buttons button{flex:1 1 6rem;max-width:50%;white-space:nowrap}
-  button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:2px}
+  button:enabled:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:2px}
   .discount,.custom{color:#ffe3af;background:#2c2039;border-color:#796143}
-  .custom{width:100%}.buttons:not(:empty)~.custom{margin-top:8px}
+  .custom{width:100%;flex-direction:column;gap:1px;color:#c9becf;border-color:#615667;cursor:not-allowed}
+  .custom-label{display:inline-flex;align-items:center;gap:5px}.custom small{font-size:11px}
+  .buttons:not(:empty)~.custom{margin-top:8px}
   .warning{color:#ff828b;font-weight:600;margin-top:8px}.warning:empty{display:none}
   ${MARKET_BADGE_CSS}${loadingStarCss}`;
 
@@ -61,7 +63,6 @@ export class BatchQuickPrices {
   private buttons = el("div", "buttons");
   private label = el("strong", "", "Quick Prices");
   private warning = el("div", "warning");
-  private custom = el("button", "custom");
   private run?: AbortController;
   private pending = Promise.resolve();
 
@@ -69,14 +70,13 @@ export class BatchQuickPrices {
     this.host.setAttribute("data-kosmore-batch-prices", "");
     const shadow = this.host.attachShadow({ mode: "open" });
     this.warning.setAttribute("role", "status");
-    this.custom.type = "button";
-    this.custom.append(loadingStar(), "Use Custom Pricing");
-    this.custom.setAttribute("aria-pressed", "false");
-    this.custom.onclick = () => {
-      const spinning = this.host.toggleAttribute("data-loading");
-      this.custom.setAttribute("aria-pressed", String(spinning));
-    };
-    shadow.append(el("style", "", STYLE), this.label, this.buttons, this.custom, this.warning);
+    const custom = el("button", "custom");
+    custom.type = "button";
+    custom.disabled = true;
+    const label = el("span", "custom-label");
+    label.append(loadingStar(), "Use Custom Pricing");
+    custom.append(label, el("small", "", "Coming Soon"));
+    shadow.append(el("style", "", STYLE), this.label, this.buttons, custom, this.warning);
   }
 
   update(settings?: Settings) {
@@ -85,8 +85,6 @@ export class BatchQuickPrices {
     if (!anchor) {
       this.cancel();
       this.host.remove();
-      this.host.removeAttribute("data-loading");
-      this.custom.setAttribute("aria-pressed", "false");
       this.showWarning(false);
       return;
     }
