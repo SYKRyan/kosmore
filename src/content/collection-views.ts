@@ -665,9 +665,9 @@ export function installCollectionViews() {
     pin.append(pinned ? headerIcon("unpin") : pinIcon());
     pin.title = pin.getAttribute("aria-label")!;
     if (!pinned)
-      head.append(el("strong", "", "✦ KosMore · Collection Views"), pin);
+      head.append(el("strong", "", "✦ Collection Views"), pin);
     const tabs = el("div", "kmv-tabs"),
-      actions = pinned ? tabs : el("div", "kmv-actions");
+      actions = el("div", pinned ? "kmv-save-actions" : "kmv-actions");
     const views = list().views.filter((v) => v.enabled);
     const choices = el("div", "kmv-view-choices");
     if (pinned && views.length) {
@@ -775,8 +775,10 @@ export function installCollectionViews() {
         () => void edit().catch(error),
         "kmv-create",
       );
-    if (pinned) root.append(tabs, pin);
-    else root.append(head, tabs, actions);
+    if (pinned) {
+      if (actions.childElementCount) tabs.append(actions);
+      root.append(tabs, pin);
+    } else root.append(head, tabs, actions);
     root.addEventListener("keydown", (e) => {
       if (
         ![
@@ -868,7 +870,7 @@ export function installCollectionViews() {
     const anchor = pinned
       ? (native.querySelector(".cf-bar") ?? native)
       : (native.querySelector('[data-testid="cf-clear"],.cf-clear') ??
-        native.querySelector('[data-testid="cf-sort"]') ??
+        native.querySelector('.cf-chips > .mk-sort-chip, [data-testid="cf-sort"]') ??
         native.querySelector(".cf-bar"));
     if (!anchor) return;
     const sig = JSON.stringify([

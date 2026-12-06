@@ -24,8 +24,10 @@
 }
 .kmv-actions {
   flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .kmv-pair {
+  position: relative;
   gap: 0;
   min-width: 0;
 }
@@ -90,12 +92,13 @@
   flex: 1;
   min-width: 0;
   gap: 3px;
+  overflow: clip;
+  overflow-clip-margin: 3px;
 }
 .kmv-view-choices {
   display: contents;
 }
 .kmv-bar .kmv-pair {
-  position: relative;
   display: flex;
   flex: 1 1 auto;
   max-width: 100%;
@@ -127,8 +130,7 @@
 .kmv-bar .kmv-pair:has(.kmv-edit) .kmv-tab {
   padding-inline-end: 24px;
 }
-.kmv-bar .ui-seg-btn:hover,
-.kmv-bar .kmv-pin:hover {
+.kmv-bar .ui-seg-btn:hover {
   color: white;
   background: #ffffff0a;
 }
@@ -153,18 +155,26 @@
 .kmv-bar :is(.kmv-save, .kmv-create) {
   flex: none;
 }
-.kmv-bar .kmv-view-choices + button {
-  position: relative;
-  margin-inline-start: 9px;
+.kmv-bar .kmv-save-actions {
+  display: flex;
+  gap: 3px;
+  flex: none;
+  margin-inline-start: auto;
 }
-.kmv-bar .kmv-view-choices + button::before {
+.kmv-bar .kmv-view-choices + .kmv-save-actions {
+  padding-inline-start: 9px;
+}
+.kmv-bar .kmv-pin::before,
+.kmv-view-choices:has(+ .kmv-save-actions) > .kmv-pair:last-child::after {
   content: "";
   position: absolute;
-  inset-inline-start: -6px;
   inset-block: 8px;
-  border-inline-start: 1px solid var(--text-2, #beb9d3);
-  opacity: 0.65;
+  border-inline-start: 1px solid rgb(190 185 211 / 22%);
   pointer-events: none;
+}
+/* A wrapped action group leaves the last view at the row edge, clipping its divider. */
+.kmv-view-choices:has(+ .kmv-save-actions) > .kmv-pair:last-child::after {
+  inset-inline-start: calc(100% + 6px);
 }
 .kmv-bar .kmv-pin,
 .kmv-pair .kmv-edit,
@@ -181,14 +191,25 @@
   cursor: pointer;
 }
 .kmv-bar .kmv-pin {
-  align-self: start;
-  height: 44px;
+  --kmv-pin-highlight: #ff767e;
+  position: relative;
+  align-self: stretch;
+  min-height: 44px;
 }
-.kmv-bar .kmv-edit {
+.kmv-bar .kmv-pin::before {
+  inset-inline-start: 0;
+}
+.kmv-pin:is(:hover, :focus-visible) > svg {
+  color: var(--kmv-pin-highlight, var(--gold-2, #f1c66b));
+  stroke-width: 2.2;
+}
+.kmv-pair .kmv-edit {
   position: absolute;
-  inset-inline-end: 1px;
   top: 50%;
   transform: translateY(-50%);
+}
+.kmv-bar .kmv-edit {
+  inset-inline-end: 1px;
   padding: 4px;
   opacity: 0;
 }
@@ -196,8 +217,13 @@
 .kmv-bar .kmv-pair:focus-within .kmv-edit {
   opacity: 1;
 }
-.kmv-bar .kmv-pair:has([aria-selected="true"]) .kmv-edit {
+.kmv-tab:is([aria-selected="true"], [aria-pressed="true"]) + .kmv-edit {
+  --kmv-pencil-highlight: #00665e;
   color: var(--accent-ink, #261b0d);
+}
+.kmv-edit:is(:hover, :focus-visible) .kmv-icon {
+  color: var(--kmv-pencil-highlight, #42efdc);
+  font-variation-settings: "FILL" 1;
 }
 .kmv-edit .kmv-icon {
   font-size: 14px;
@@ -281,9 +307,18 @@
   flex-direction: column;
   margin: 8px 0;
 }
-.kmv-popup .kmv-pair > button:first-child {
+.kmv-popup .kmv-tab {
   flex: 1;
+  min-width: 0;
   text-align: left;
+}
+.kmv-popup .kmv-pair:has(.kmv-edit) .kmv-tab {
+  padding-inline-end: 36px;
+}
+.kmv-popup .kmv-edit {
+  inset-inline-end: 4px;
+  width: 28px;
+  height: 24px;
 }
 .kmv-dialog {
   width: min(560px, calc(100vw - 24px));
@@ -599,9 +634,6 @@
   opacity: 0.55;
 }
 
-.kmv-dialog .kmv-actions {
-  justify-content: flex-end;
-}
 .kmv-dialog .kmv-actions button {
   min-height: 34px;
   padding-inline: 15px;

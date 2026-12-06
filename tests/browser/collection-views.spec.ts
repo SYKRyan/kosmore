@@ -47,12 +47,13 @@ const html = `<!doctype html><style>body{background:#0a071b;color:#f4f0ff;font:1
     const params=new URLSearchParams(location.search);
     const pref="kosmora.ui.u."+window.testAccount+".collection.filters";
     if(!params.size)for(const [k,v] of Object.entries(JSON.parse(localStorage.getItem(pref)||"{}")))params.set(k,v);
-    main.innerHTML='<div data-testid="collection-filters"><div class="cf-bar"><input type="search"><button id="drawer">Filters</button></div><div class="cf-chips"><button data-testid="cf-sort"></button></div></div><output></output>';
+    main.innerHTML='<div data-testid="collection-filters"><div class="cf-bar"><input type="search"><button id="drawer">Filters</button></div><div class="cf-chips" style="display:flex;align-items:center;gap:8px"><label class="ui-chip mk-sort-chip"><span></span><select aria-label="Sort by" data-testid="cf-sort"></select></label></div></div><output></output>';
     const box=main.querySelector(".cf-chips");
-    const sort=main.querySelector("[data-testid=cf-sort]");sort.textContent=params.get("sort")||"newest";
+    const sort=main.querySelector("[data-testid=cf-sort]"), order=params.get("sort")||"newest";
+    sort.add(new Option(order,order));sort.previousElementSibling.textContent=order;
     main.querySelector("input").value=params.get("q")||"";
     for(const [k,v] of params)if(k!=="sort"&&k!=="q"){const chip=document.createElement("span");chip.textContent=k+"="+v;box.append(chip)}
-    if(box.querySelector("span")){const clear=document.createElement("button");clear.dataset.testid="cf-clear";clear.textContent="Clear all";box.append(clear)}
+    if(box.children.length>1){const clear=document.createElement("button");clear.dataset.testid="cf-clear";clear.textContent="Clear all";box.append(clear)}
     document.querySelector("#drawer").onclick=()=>{const field=document.createElement("select");field.setAttribute("aria-label","Status filter");for(const v of ["","available","escrow"])field.add(new Option(v,v));field.value=params.get("status")||"";main.append(field);const apply=document.createElement("button");apply.textContent="See the cards";apply.onclick=()=>{if(field.value)params.set("status",field.value);else params.delete("status");history.replaceState(null,"","/collection?"+params);grid()};main.append(apply)};
     params.set("split","1");params.set("limit","48");
     fetch("/api/collection?"+params).then(r=>r.json()).then(data=>main.querySelector("output").textContent=data.card).catch(()=>{});
@@ -156,6 +157,25 @@ test.afterEach(async () => {
   if (profile) await rm(profile, { recursive: true, force: true });
 });
 const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+async function expectPopupActions(labels: string[]) {
+  const actions = page.locator(".kmv-popup .kmv-actions");
+  await expect(actions.locator(".kmv-label")).toHaveText(labels);
+  const gap = await actions.evaluate(row =>
+    row.getBoundingClientRect().right - row.lastElementChild!.getBoundingClientRect().right);
+  expect(Math.abs(gap)).toBeLessThan(1);
+}
+async function expectPinHighlight(name: string, color: string) {
+  const button = page.getByRole("button", { name, exact: true });
+  const glyph = button.locator("svg");
+  await button.hover();
+  await expect(glyph).toHaveCSS("stroke", color);
+  await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.mouse.move(0, 0);
+  await button.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(button).toBeFocused();
+  await expect(glyph).toHaveCSS("stroke", color);
+}
 async function settled() {
   await expect(page.locator("output")).toHaveText(/.+/);
   await expect(page.locator(".kmv-bar,.kmv-trigger")).toBeVisible();
@@ -178,6 +198,41 @@ test("a missing restore preference keeps native filters on a bare visit", async 
     { status: "escrow", sort: "name", split: "1", limit: "48" },
   ]);
 });
+test("unpinned KosMore sits outside the sort chip when there are no filters", async () => {
+  await settings({ collectionViewsPinned: false, collectionViewsRestore: false });
+  await page.goto(base + "/collection");
+  await settled();
+  await expect(page.getByTestId("cf-clear")).toHaveCount(0);
+  const chip = page.locator(".mk-sort-chip");
+  const trigger = page.getByRole("button", { name: "Collection Views", exact: true });
+  await expect(page.locator(".mk-sort-chip + .kmv-trigger")).toBeVisible();
+  expect((await trigger.boundingBox())!.x).toBeGreaterThanOrEqual(await chip.evaluate(el => el.getBoundingClientRect().right));
+  await trigger.click();
+  await expectPinHighlight("Pin Collection Views", "rgb(241, 198, 107)");
+  await expect(page.getByRole("combobox", { name: "Sort by" })).not.toBeFocused();
+  await expect(page.locator(".kmv-popup .kmv-head strong")).toHaveText("✦ Collection Views");
+  await expectPopupActions(["Save As"]);
+  const popup = page.locator(".kmv-popup");
+  const saveAsRight = await popup.locator(".kmv-create").evaluate(el => el.getBoundingClientRect().right);
+  for (const row of await popup.locator(".kmv-pair").all()) {
+    const view = (await row.locator(".kmv-tab").boundingBox())!;
+    const edit = (await row.locator(".kmv-edit").boundingBox())!;
+    expect(Math.abs(view.x + view.width - saveAsRight)).toBeLessThan(1);
+    expect(edit.x).toBeGreaterThan(view.x);
+    expect(edit.x + edit.width).toBeLessThan(saveAsRight);
+    expect(edit.y).toBeGreaterThanOrEqual(view.y);
+    expect(edit.y + edit.height).toBeLessThanOrEqual(view.y + view.height);
+  }
+  const editShiny = popup.getByRole("button", { name: "Edit Shiny" });
+  await editShiny.hover();
+  await expect(editShiny).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(editShiny).toHaveCSS("box-shadow", "none");
+  await expect(editShiny.locator(".kmv-icon")).toHaveCSS("color", "rgb(66, 239, 220)");
+  await expect(popup.getByRole("button", {name: "Shiny", exact: true})).toHaveAttribute("aria-pressed", "false");
+  await editShiny.click();
+  await expect(page.getByRole("dialog", { name: "Edit Collection View" }).getByLabel("View name")).toHaveValue("Shiny");
+  await expect(page).toHaveURL(base + "/collection");
+});
 test("tab rail and live Material preview use packaged symbols and legacy icons", async () => {
   await page.goto(base + "/collection", { waitUntil: "commit" });
   await settled();
@@ -188,9 +243,26 @@ test("tab rail and live Material preview use packaged symbols and legacy icons",
     const tabs = await rail.locator(".kmv-tabs").boundingBox();
     const control = await unpin.boundingBox();
     expect(control!.x).toBeGreaterThanOrEqual(tabs!.x + tabs!.width);
+    const divider = await unpin.evaluate(button => {
+      const style = getComputedStyle(button, "::before");
+      return [style.top, style.bottom, parseFloat(style.height)];
+    });
+    expect(divider).toEqual(["8px", "8px", tabs!.height - 16]);
   };
   await expectUnpinOnRight();
+  await expectPinHighlight("Unpin Collection Views", "rgb(255, 118, 126)");
   const active = tab("Available");
+  const editActive = rail.getByRole("button", { name: "Edit Available" });
+  await active.hover();
+  await expect(editActive).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await editActive.hover();
+  await expect(editActive).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(editActive).toHaveCSS("box-shadow", "none");
+  await expect(editActive.locator(".kmv-icon")).toHaveCSS("color", "rgb(0, 102, 94)");
+  await active.hover();
+  await active.press("Tab");
+  await expect(editActive).toBeFocused();
+  await expect(editActive.locator(".kmv-icon")).toHaveCSS("color", "rgb(0, 102, 94)");
   await expect(active.locator(".kmv-icon")).toHaveAttribute(
     "data-icon",
     "style",
@@ -289,14 +361,22 @@ test("Collection tabs fit their labels and wrap at the available width", async (
   await expect(buttons.locator(".kmv-label")).toHaveText([...names, "Save", "Save As"]);
   const measure = () => buttons.evaluateAll(items => items.map(item => {
     const { y, width, right } = item.getBoundingClientRect();
-    return { y, width, right, view: item.getAttribute("role") === "tab" };
+    return { y, width, right };
   }));
   const expectRowsFilled = async (items: Awaited<ReturnType<typeof measure>>) => {
     const area = await rail.locator(".kmv-tabs").boundingBox();
     const rowEnds = items.filter((item, i) => item.y !== items[i + 1]?.y);
-    for (const end of rowEnds.filter(end => items.some(item => item.y === end.y && item.view)))
+    for (const end of rowEnds)
       expect(Math.abs(end.right - (area!.x + area!.width))).toBeLessThan(1);
   };
+  const dividerVisible = () => rail.locator(".kmv-tabs").evaluate(tabs => {
+    const lastView = tabs.querySelector(".kmv-pair:last-child");
+    if (!lastView) return false;
+    const line = getComputedStyle(lastView, "::after");
+    return line.content !== "none" && parseFloat(line.borderInlineStartWidth) > 0 &&
+      lastView.getBoundingClientRect().left + parseFloat(line.insetInlineStart) <
+        tabs.getBoundingClientRect().right + parseFloat(getComputedStyle(tabs).overflowClipMargin);
+  });
   const expectCompactActions = async () => {
     const extraWidths = await rail.locator(".kmv-save, .kmv-create").evaluateAll(actions =>
       actions.map(action => {
@@ -313,6 +393,7 @@ test("Collection tabs fit their labels and wrap at the available width", async (
   await expectCompactActions();
   expect(wide[0].width).toBeLessThan(wide[1].width);
   expect(wide.every(b => b.y === wide[0].y)).toBe(true);
+  expect(await dividerVisible()).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   const narrow = await measure();
   await expect.poll(verticalGaps).toEqual([22, 22]);
@@ -320,19 +401,31 @@ test("Collection tabs fit their labels and wrap at the available width", async (
   await expectCompactActions();
   expect(narrow.filter(b => b.y === narrow[0].y).length).toBeGreaterThan(2);
   expect(narrow.at(-1)!.y).toBeGreaterThan(narrow[0].y);
+  expect(narrow.at(-2)!.y).toBe(narrow.at(-1)!.y);
   expect(await rail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const dividedActions = () => rail.locator(".kmv-save, .kmv-create").evaluateAll(items =>
-    items.filter(item => getComputedStyle(item, "::before").borderInlineStartWidth === "1px")
-      .map(item => item.querySelector(".kmv-label")?.textContent),
-  );
-  expect(await dividedActions()).toEqual(["Save"]);
+  await page.setViewportSize({ width: 235, height: 844 });
+  const wrapped = await measure();
+  expect(wrapped.at(-2)!.y).toBe(wrapped.at(-1)!.y);
+  expect(wrapped.at(-2)!.y).toBeGreaterThan(wrapped.at(-3)!.y);
+  await expectRowsFilled(wrapped);
+  expect(await dividerVisible()).toBe(false);
+  const pin = rail.getByRole("button", { name: "Unpin Collection Views" });
+  const railBox = (await rail.locator(".kmv-tabs").boundingBox())!;
+  const pinBox = (await pin.boundingBox())!;
+  const iconBox = (await pin.locator("svg").boundingBox())!;
+  expect(pinBox.height).toBe(railBox.height);
+  expect(Math.abs(iconBox.y + iconBox.height / 2 - railBox.y - railBox.height / 2)).toBeLessThan(1);
+  await page.setViewportSize({ width: 1100, height: 800 });
   await settings({ collectionViewsUpdate: false });
-  await expect.poll(dividedActions).toEqual(["Save As"]);
+  await expect(rail.locator(".kmv-save")).toHaveCount(0);
+  expect(await dividerVisible()).toBe(true);
   await settings({ collectionViews: {} });
   await expect(rail.getByRole("tab")).toHaveCount(0);
   await expect(rail.getByRole("button", { name: "Save As" })).toBeVisible();
   await expectCompactActions();
-  expect(await dividedActions()).toEqual([]);
+  expect(await dividerVisible()).toBe(false);
+  await expectRowsFilled(await measure());
+  await page.setViewportSize({ width: 390, height: 844 });
   await rail.getByRole("button", {name: "Unpin Collection Views"}).click();
   await expect(rail).toHaveCount(0);
   const filters = page.getByTestId("collection-filters");
@@ -503,6 +596,7 @@ test("reorders pinned and unpinned views without selecting or fetching cards", a
     name: "Collection Views",
     exact: true,
   });
+  await expectPopupActions(["Save", "Save As"]);
   await menu
     .getByRole("button", { name: "Shiny", exact: true })
     .dragTo(menu.getByRole("button", { name: "Available", exact: true }));
