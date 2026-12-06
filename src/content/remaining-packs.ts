@@ -12,6 +12,11 @@ interface Recap {
   countFailed?: boolean;
 }
 
+function readyPackLabel(count: number) {
+  if (count >= 200) return "200+ packs ready";
+  return `${count} ${count === 1 ? "pack" : "packs"} ready`;
+}
+
 export class RemainingPacks {
   private recap?: Recap;
   private label = el("p", "ko-mega-progress");
@@ -78,7 +83,7 @@ export class RemainingPacks {
     if (recap.count !== undefined || recap.countFailed) {
       const text = recap.countFailed || recap.count === undefined
         ? "Pack count unavailable"
-        : `${recap.count.toLocaleString()} ${recap.count === 1 ? "pack" : "packs"} ready`;
+        : readyPackLabel(recap.count);
       if (this.countText.textContent !== text) this.countText.textContent = text;
       this.refreshButton.disabled = !!recap.checkingCount;
       const stack = next.parentElement!;
