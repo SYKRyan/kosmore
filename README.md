@@ -1,16 +1,33 @@
 # KosMore
 
-A browser extension that adds card insights, shortcuts, and private reminders to Kosmora.
+KosMore adds shortcuts and card information to Kosmora. You can check a card’s price while opening a pack, add the copy you just pulled to an album, save the filters you use most, or price a whole selection of cards before listing them.
+
+**New to KosMore?** [Install the extension](#first-installation), connect your player account, then hover over a card in your Collection. On a touch screen, turn on **Hover Tooltip → Mobile Friendly → Use Overlay Button Instead of Hover** and tap the Kosmora logo on the card.
+
+## Features at a glance
+
+| I want to… | Where to start |
+| --- | --- |
+| Check prices, see my listings, or keep a private note on a card | [Hover Tooltip](#hover-tooltip) · [Tooltip Stat Boxes](#tooltip-stat-boxes) |
+| Put a particular copy in an album without leaving the page | [Pinned Albums](#pinned-albums) |
+| Reopen my doubles, quest cards, or another filtered collection | [Collection Views](#collection-views) |
+| Spot auctions, undercuts, valuable cards, and friend or quest matches | [Card Overlays](#card-overlays) |
+| Set starting prices on one card or across a whole batch | [Sales Overlay](#sales-overlay) |
+| Step through a pack, inspect the summary, or skip the next reveal | [Pack Openings](#pack-openings) |
+| Check prices while choosing which cards to keep | [Fusion](#fusion) |
+| Remember what someone collects and find cards to offer them | [Social and trade reminders](#social) |
+| Jump to a page, an album, a saved view, or a tooltip action | [Hotkeys](#hotkeys) |
+| Link my player or move my notes and settings to another browser | [Connected Account](#connected-account) · [Backup & Restore](#backup--restore) |
 
 ## Install & update
 
-This guide covers KosMore 2.x and its Connected Account setup. KosMore requires Chromium 120 or later. On the release you want, open **Assets** and download `KosMore-<version>.zip`. If you received a test ZIP directly, use that file. Each packaged release includes a README for its version. [KosMore releases](https://github.com/SYKRyan/kosmore/releases)
+KosMore requires a Chromium-based browser, version 120 or later.
 
 **Already installed?** Check your current KosMore version on the browser’s Extensions page before changing any files. For **2.0.0 or earlier**, start with [Move an older installation](#move-an-older-installation). For **2.0.1 or later**, follow [Update in place](#update-in-place).
 
 ### First installation
 
-1. Extract the ZIP into a folder you can keep, such as `Documents\KosMore`. Find the folder with `manifest.json` directly inside it.
+1. Download `KosMore-<version>.zip` from **Assets** on the release page, or use the test ZIP you received. Extract it into a folder you can keep, such as `Documents\KosMore`. Find the folder with `manifest.json` directly inside it. [KosMore releases](https://github.com/SYKRyan/kosmore/releases)
 2. Open the Extensions page in the browser profile you use for Kosmora. Enter `chrome://extensions` in Chrome, `edge://extensions` in Edge, or `vivaldi://extensions` in Vivaldi.
 3. Enable **Developer mode**, select **Load unpacked**, and choose the folder containing `manifest.json`. Check that the version on the KosMore entry matches the ZIP. The browser loads the extension from this folder, so keep it in place.
 4. Sign in to Kosmora in the same browser profile. Refresh any open Kosmora tabs. Open the browser’s **Extensions** menu and select **KosMore** to open Settings.
@@ -21,7 +38,7 @@ This guide covers KosMore 2.x and its Connected Account setup. KosMore requires 
 
 ### Update in place
 
-Use these steps for an unpacked installation of **2.0.1 or later**. You can skip intermediate versions.
+Use these steps for an unpacked installation of **2.0.1 or later**. Download the ZIP for the version you want. You can skip intermediate versions. [KosMore releases](https://github.com/SYKRyan/kosmore/releases)
 
 1. Open the browser profile with your existing KosMore installation. For a backup, choose **KosMore Settings → Backup & Restore → Export backup**.
 2. Extract the new ZIP to a temporary folder. Copy the **contents** of the folder containing the new `manifest.json` into your existing KosMore folder. Choose **Replace** when prompted. Both manifests should occupy the same path.
@@ -37,7 +54,141 @@ KosMore adopted a stable extension ID in **2.0.1**. When moving from **2.0.0 or 
 3. In the new Settings, open **Backup & Restore**, choose your saved file, review the preview, and select **Import backup**.
 4. Check that your notes, pinned albums, and shortcuts are present for the correct player before removing the disabled installation.
 
-### Install or update from source
+## Using KosMore
+
+Open **Extensions → KosMore** in your browser to reach Settings. The switch at the top of a feature group applies immediately and keeps your preferences when you turn it off. In sections with a **Save** button, choose **Save** to apply your edits or **Cancel** to discard them. You can turn off **Hover Tooltip** and still use card badges, sale pricing, social and trade reminders, or navigation shortcuts.
+
+### Hover Tooltip
+
+Hover over a card or focus its link to inspect it. This works in places such as Collection, albums, pack reveals and summaries, sell and trade pickers, and Market Activity. On the single-card Sell page, a pinned tooltip automatically follows the card you’re selling. Select a family badge to open that family in your Collection. At the bottom, **Sell**, **Trade**, and **Gift** open Kosmora’s form for an eligible owned copy. You choose the details and complete the action there.
+
+| Tooltip tab | What you can do |
+| --- | --- |
+| **Market** | Select Standard, Shiny, or Full art to compare 30 days of completed sales. Select a chart point or daily row to see the corresponding UTC day, sale count, and minimum, median, and maximum prices. The chart also shows the average when available. **Listed For** opens the card’s Market search. A gold **#1** on Last Sale means the number-one copy sold. |
+| **My listing history** | See your saved starting prices and open single-card listings together. Lots and face-down listings are outside the open-listing feed. The Refresh hotkey rereads the available history. |
+| **Trade** | See friends whose saved family preferences match the card. Expand a friend to read their notes and see the matching families, or open their Social page or profile. |
+| **Notes** | Save a private note for the card. All copies and finishes of that card share the note within your account. |
+
+**Keep the tooltip open.** Pin it, drag the header to move it, or drag an edge or corner to resize it. Each game tab remembers its pin, position, and selected panel. A new tab inherits the pin and position from the last game tab you used, even after a browser restart. After navigation, **No Card Selected** means the pinned tooltip is ready for the next card. **Unpin**, **Close**, or **Escape** returns it to opening beside cards.
+
+**Adjust how it opens.** Under **Hover Tooltip**, set the hover and dismiss delays, dimensions, or **UI Scale** (20–200%). **Lock to browser zoom** keeps the tooltip at your chosen visual size when you zoom the page. **Tooltip takes focus** lets album shortcuts work after typing in a field. You can also close the tooltip after a successful album addition and choose whether that includes pinned tooltips.
+
+**On a touch screen**, **Mobile Friendly** offers three independent choices. Use the round overlay button to open the tooltip with a tap, use **Outside Click Closes Tooltip Only** so a dismissal tap leaves the card underneath alone, or use **Full Screen & Centered on Open** for more reading space.
+
+### Tooltip Stat Boxes
+
+Under **Tooltip Stat Boxes**, show, hide, or reorder the figures above the tabs. **Min Price**, **Median Price**, **Max Price**, and **Sales · 30 days** follow the finishes selected in Market. **Active Auctions** counts open listings for the finish you’re inspecting.
+
+**Sale Rate · 30 days** estimates how often a listing sells from auctions this browser has observed. For example, **67% · 3** means two of three observed listings sold. The total includes known unsold and still-open listings. A dash means there are no observations for the selection. The Market tab also breaks the estimate down by finish.
+
+### Pinned Albums
+
+1. Keep a Kosmora tab signed in as the player shown in **Connected Account**. In **Settings → Pinned Albums**, search **Your Albums**, pin the ones you use, and put them in the order you want. You can record a hotkey beside each pin. Choose **Save**.
+2. Inspect a card. Expand the copy selector to see finishes, copy IDs, and availability, newest first. If you own one known copy, KosMore selects it even if it is locked or listed. With several copies, adding from a general card uses the newest available one. In a pack or viewer, KosMore uses the exact copy when it can identify it or asks you to choose.
+3. Select the album shortcut or press its hotkey. **Already added** means the card is in that album. Use the trash button to remove it from the album. Unpinning in Settings just removes the shortcut.
+
+Viewing one of your albums confirms membership for the cards shown there. Other tabs can use that confirmation for five minutes. Upgraded album capacities are supported. If Kosmora rejects an addition with a 409 conflict, KosMore tells you the album may be full.
+
+### Collection Views
+
+A view remembers filters and sort order on **My cards → Collection**. For example, set **Copies → Doubles** and **Status → Available**, choose **Save As**, name the view “Doubles to sell,” and save it. Select its tab above search whenever you want that list again.
+
+- **Choose what to save.** Include search text if you want the same search each time. The editor supports rarity, domain, family, copies, quest and active quest cards, Shiny, Full art, modified and #1 copies, status, source, and album membership. Median-price sorting requires active **Expert Eye**.
+- **Change a view.** Use **Save** to update the selected view from the current filters. Use its edit button to change its name, icon, or hotkey. Drag tabs to reorder them, or unpin the bar to switch from the KosMore menu beside the filters.
+- **Give a view its own display.** In the view editor, **Card Overlays** and **Hover Tooltip** let you override your usual settings independently. For example, show undercuts in your selling view, or keep a larger tooltip in another view. A tooltip override can remember its own size and position.
+- **Choose what opens on your next visit.** In **Settings → Collection Views**, turn on **Restore a view on Collection visits** to reopen your last view when you arrive without URL filters. If it is unavailable, the first enabled view opens. Restore starts off.
+- **Manage your views.** Settings lets you create, disable, reorder, edit, or delete views for the linked account, choose which controls appear on Collection, and limit view hotkeys to Collection or use them anywhere in Kosmora. After editing in Settings, save the section.
+
+### Card Overlays
+
+Use **Settings → Card Overlays** to choose the badges that appear directly on cards.
+
+| Badge | What it tells you |
+| --- | --- |
+| **Red sale tag** | Active auctions for this finish. Show the lowest listed price and optional bid count. When you hold the lowest price, KosMore shows the lowest competing listing if one exists. If yours is the only auction, the price badge turns green. Select the badge to search the Market. |
+| **For Sale** | You have this finish listed. Select it to open your auction with the most bids (earliest end breaks a tie). **Highlight my lowest listings** pulses green when you are lowest or tied and shows steady green once one of yours has a bid. **Warn when my listing is undercut** pulses red when a competitor is cheaper and none of yours has a confirmed bid. |
+| **Gavel** | A completed sale in the past 30 days. Choose **Last Sale** or **Median** to display the price for that finish. This choice also sets the tooltip header price and the basis for price warnings. |
+| **Purple friends icon** | One or more current friends match the families you saved for them. Open the indicator inside the card tooltip to see who matched. |
+| **Gold Quest badge** | The card belongs to a quest, including quests you do not follow. |
+
+Confirmed listings, relists, and cancellations update **For Sale** across tabs for the same account. **Show bid counts** adds a count to auction badges and shows the highest bid count on one of your matching listings beside **For Sale**. Hover over **9+** for the exact count.
+
+**Show Price Warning** outlines a card in red when its Last Sale or Median exceeds your threshold. Its **New For You** label and frame also turn red. Collection, Albums, Pack Openings (summary cards), and Fusion each have their own switch and threshold. All start at 200 Kosmo, with only Fusion warnings enabled initially. Collection, Albums, and Pack Openings each offer **Exclude Mythics**.
+
+**Choose where tooltips and badges appear.** Both **Hover Tooltip** and **Card Overlays** have separate switches for full-art cards, user profiles, individual tome pages, Vortex, and the other Pulsar games. The Pulsar switch covers Constellation, Aion, Photon, Horizon, Umbra, Parallax, Nadir, and Kepler. The hub keeps its usual settings. Hiding tooltips also hides their open buttons. Cards in profile bios and compact Market Activity thumbnails support inspection without on-card price badges.
+
+### Sales Overlay
+
+On **Sell** or **Sell Several Cards**, price helpers appear under the starting-price field. In **Settings → Sales Overlay**, choose the sources you want to see. Enable **Set price when … is clicked** to use a badge to fill the field. Each source can have its own adjustment of up to six decimal places. For example, set Lowest Listed to `-1` to enter one Kosmo below the displayed price.
+
+| Price source | Amount used |
+| --- | --- |
+| **Last Sale** | Latest completed sale for this finish in the last 30 days. |
+| **Median** | Middle completed-sale price for this finish over the last 30 days. Enable it in Settings to show it. |
+| **Lowest Listed** | Lowest observed listing for this finish, using the current bid or the starting price when there are no bids. If you hold the lowest listing, the next competing price is used when available. |
+| **My Last Listing** | Your most recently confirmed starting price for this card across all finishes. The saved price is available offline once your account is verified. Use **Verify account** if the sell screen has yet to identify your player. |
+| **Discount** | A flat amount or percentage off the latest qualifying unsold starting price once the configured unsold streak is reached. KosMore uses the card’s available listing history, which can include other copies. Canceled listings are skipped. |
+
+**Price a batch.** On **Sell Several Cards → Every Card → Quick Prices**, choose a source to apply it across the selection, including filtered and offscreen cards. Each card gets its own price, adjustment, and game rarity minimum. A row with a missing value keeps its price and shows which source was unavailable. The last successful change shows its source and amount, including changes made with Kosmora’s own price buttons. Warnings for different sources can appear together. Editing a row manually clears its feedback. Review the rows, then submit with Kosmora’s usual sale controls.
+
+**Use a preset or set a warning.** Enable **Show Custom Quick Prices** to add and reorder fixed prices for individual cards on either sell screen. **Use Custom Rarity Minimums** warns beside the price and near Submit when an amount is below your personal minimum. You can still submit a price that meets Kosmora’s minimum. Discount, presets, and personal minimums start off. The separate bulk **Use Custom Pricing** button is marked **Coming Soon**.
+
+### Pack Openings
+
+The KosMore label above the summary grid turns green when card badges finish loading. **Show remaining pack count** displays how many ready packs remain below the summary buttons. Use the refresh icon beside the count to check again. Inspect a summary card with its tooltip, or press **Enter** on the focused card for Kosmora’s close-up. A pinned tooltip follows the reveal as you advance. Selecting a later summary card overrides automatic first-card focus.
+
+- **Step through packs with the keyboard.** Enable **Hotkeys → Pack Opening** and record the actions you want. **Next Card** tears the ready pack and advances the reveal. On the summary, move to the next, previous, first, or last card, then use **See Card** for its detail page. Other bindings include **Skip Opening**, **Later**, **Share**, **Home**, **Dismiss Found Pack**, and **Next Pack/Back to Packs**.
+- **Handle found packs.** Under **Pack Openings**, **Any key dismisses found pack** works with pack hotkeys enabled. Turn it off to use only your dismissal binding. **Auto-dismiss found pack** can dismiss Rogue and Mega pack alerts automatically. The rewards still appear on the summary.
+- **Skip the next reveal.** Enable **Auto-skip on next pack** and Kosmora’s reveal hints. After you choose **Next Pack**, KosMore presses Skip once. If Kosmora warns about a special pack, you choose how to continue.
+
+Auto-dismiss and auto-skip start off and work independently of hotkeys. Turning **Pack Openings** off pauses the remaining count, pack shortcuts, automatic focus, auto-skip, found-pack dismissal, and pack price warnings. Use Kosmora’s own **Pack Spree** controls for multi-pack opening.
+
+### Fusion
+
+On **Many at once**, open the **Show Them All and Keep Some** review to inspect cards before deciding which to keep. **Settings → Fusion** gives this review its own tooltip button and outside-click dismissal options, both on by default. The first tap outside an unpinned tooltip can dismiss it while preserving your card selection. Pinned card and friend tooltips step aside during review and return afterward.
+
+Use **Card Overlays → Show Price Warning → Show in Fusion** to outline valuable cards in single or mass fusion, including review and results. **Family Impact Overlay** is currently unavailable. Check family tiers in Kosmora when deciding which copies to keep.
+
+### Social
+
+**Save a reminder.** Select a friend on **Social** or visit a player’s profile, then open **✦ KosMore**. Add the families they collect, write a private note, and choose **Save**. The two editors share the same reminder for your signed-in account. You can keep notes on a profile even if the player is outside your friend list. Pin the editor to keep it on the page. Switching between pinned and popup modes keeps your draft.
+
+**Find interested friends.** Inspect a card and open its **Trade** tab, or hover, focus, or click the purple friends icon in the tooltip header. Expand a match to see all saved families, highlighted matches, notes, and links to **Social** or **Profile**. A single match expands automatically. The companion popup has its own pin, position, size, opening and dismissal delays, and zoom lock. It shares the card tooltip’s UI Scale. To use the icon, enable **Hover Tooltip**, **Card Overlays → Show interested friends icon on cards**, and **Social → Tooltip**.
+
+**Propose a trade.** The trade form can show the other player’s preferred families, their saved **Notes**, and **Possible Interest**. Possible Interest counts your available matching copies by rarity once Kosmora has loaded the relevant collection results. A copy matching several families counts once. Locked and listed copies are excluded. Choose rarity names or gems, and hover, tap, or pin Notes to keep them visible.
+
+Use **Settings → Social** to toggle all three features together. **Reminders** controls visibility and pinning separately on Social and profiles. **Trade** controls family badges, possible-interest counts, and notes, including the note popup’s dimensions and timing. **Tooltip** controls the companion popup.
+
+### Hotkeys
+
+Choose **Settings → Hotkeys**, select **Navigation**, **Pack Opening**, or **Hover Tooltip**, then select an action and press the shortcut you want. Each tab has its own enable switch. Choose **Save** to apply edits across all three tabs. **Enable all hotkeys** pauses or resumes every shortcut group, including albums and views.
+
+- **Navigation** has shortcuts for Home, Collection, Albums, Tomes, Families, Fusion, Gallery, Quests, Atlas, Social, Market, My Auctions, My Activity, Alerts, Talents, Packs, History, Pulsar, Odyssey, and My Profile.
+- **Hover Tooltip** has shortcuts for pin/unpin, refresh, close, Settings, Listed For, Sell, Trade, Gift, and each of the four tabs. **Cycle Tabs** wraps around. **Next Tab** and **Previous Tab** stop at the ends. **Escape** closes the tooltip even without a binding.
+- **Pack Opening** controls the reveal and summary. Assign **album shortcuts** in **Pinned Albums** and **view shortcuts** in each Collection View’s editor.
+
+Use letters, numbers, or F1–F12, optionally with Ctrl, Alt, Shift, or Meta. Pack and tooltip bindings also accept arrows, Home, and End. **Escape** cancels recording. **Clear** removes a binding. KosMore checks for conflicts and pauses shortcuts while you type. Some key combinations are reserved by the browser.
+
+### Connected Account
+
+**Connect Account → Connect** links your player to KosMore Services for card details, market history, public auction snapshots, and your open single-card listings. Public auction prices have a five-minute provider delay. Private listings require the player in the game tab to match the linked account. Confirmed starting prices sync across browsers linked to that player, including at startup and about every five minutes while a game tab is open.
+
+- If the sign-in window fails to open, choose **Copy Link** or copy the **Sign-in link** field into a new tab in the same browser profile. The link expires after ten minutes.
+- The default Services address follows extension updates. For a tester invite or self-hosted service, expand the corresponding optional field before connecting. Clear a custom URL to restore the default and connect again at the new address.
+- If access is blocked, use **Retry access** after the administrator restores it. Use **Reconnect** for a fresh sign-in. An unavailable tester invite requires a new code.
+- **Disconnect** ends the player’s Services sessions and keeps synced listing history. **Erase synced listing history** asks for confirmation and clears that player’s synced prices across linked browsers on their next sync.
+
+### Backup & Restore
+
+Use a backup to move settings, Collection Views, hotkeys, pinned albums, market finish filters, friend families and notes, and private card notes. The file includes all saved accounts and keeps their notes, views, and album shortcuts associated with the original player.
+
+1. In **Settings → Backup & Restore**, choose **Export backup** and keep the JSON file somewhere private. It contains readable notes.
+2. In the destination browser, save or cancel pending Settings edits, then choose the file and review the import preview. You can do this without a signed-in game tab.
+3. Choose **Merge** to keep destination-only notes and accounts. Imported preferences and matching notes take precedence. For an account present in both, its imported view list or album shortcut list replaces the corresponding list. Choose **Replace** to restore the supported data to the backup’s contents, including removing entries absent from the file. Confirm, then choose **Import backup**.
+
+Reconnect the same player to recover synced starting prices. Backups exclude the Services session, listing history, cached market prices, local Sale Rate observations, and per-tab tooltip state.
+
+## Install or update from source
 
 Use Node.js 22.12 or later and the pnpm version in `package.json`. For 2.0.0 and earlier, export your backup first and build in a separate checkout so the old installation stays available.
 
@@ -45,243 +196,4 @@ Use Node.js 22.12 or later and the pnpm version in `package.json`. For 2.0.0 and
 2. For a first installation or an older-ID migration, select the generated `dist` folder in **Load unpacked**. For an update from 2.0.1 or later, select **Reload** after rebuilding. If the browser loads KosMore from another folder, copy the contents of `dist` there before reloading.
 3. Refresh Kosmora tabs and reopen Settings. The version displayed in Settings comes from `dist/manifest.json` when loading from this checkout.
 
-## Features at a glance
-
-Connect your Kosmora account in **Settings → Connected Account** to load shared card prices, sales history, and auction snapshots from KosMore Services. Public auction prices have a five-minute provider delay. Linking the same player in another browser also brings over confirmed listing prices. Settings, notes, and pinned shortcuts move through **Backup & restore**.
-
-- **Card tooltips:** view market analytics, your listing history, matching friends, and private notes while browsing, including pack reveals, trade pickers, and Market Activity.
-- **Mobile-friendly controls:** open tooltips with a Kosmora overlay button, optionally center them at full size, and dismiss them without activating the control underneath.
-- **Pinned albums:** add owned copies to your favourite albums or remove cards from them through ordered tooltip shortcuts.
-  The tooltip automatically selects your only known copy, including a locked or listed copy. With multiple copies, it shows them newest acquired first. Add defaults to the newest available copy on a general card. On a specific pack or viewer card, it selects the exact copy or opens the picker if it cannot find a match. Expand the selected row to see each copy’s ID, finish, and availability or choose another copy.
-- **Customizable statistics:** choose and reorder price, auction, sales, and local sale-rate boxes.
-- **Card overlays:** spot active auctions, recent sales, your listed cards, quest cards, and matches for friends' saved family preferences.
-- **Friend tooltip:** expand matching friends' saved families and notes in a separate popup with Social and Profile links.
-- **Social and profile reminders:** keep private family preferences and notes for players, with an optional pinned profile editor.
-- **Trade reminders:** see preferred families, saved notes, and a rarity breakdown of your available matching cards while proposing a trade.
-- **Sales Overlay:** compare market and listing prices, fill starting prices from presets or discounts, and flag prices below your rarity minimums.
-- **Hotkeys:** assign shortcuts for 20 Kosmora destinations and for controls in the card tooltip.
-- **Pack opening hotkeys:** open packs, inspect cards, and use summary actions with configurable shortcuts.
-- **Backup & restore:** export and import settings, album shortcuts, family preferences, and private notes across browsers or computers.
-- **Account-aware data:** keep album shortcuts and private reminders associated with the correct Kosmora account.
-
-## Feature groups
-
-Each feature group's top-right switch **saves and applies immediately**. For options with a **Save** and **Cancel** bar, choose **Save** to apply your edits. Turning a group off preserves its saved preferences.
-
-Card overlays, Sales Overlay, profile reminders, trade reminders, and navigation hotkeys can work with card hover tooltips turned off. Features displayed inside the card tooltip need that tooltip enabled.
-
-**Disable in Pulsar**, available separately under Hover tooltip and Card overlays, applies to Constellation, Aion, Photon, Horizon, Umbra, Parallax, Nadir, and Kepler. Vortex and the Pulsar hub keep their normal settings.
-
-**Disable in Vortex** sits directly below each Pulsar control in Hover Tooltip and Card Overlays. Each option independently hides its feature throughout Vortex, including subpages, while preserving the main enabled switch. Both default to off. The hover option also hides tooltip open buttons; the overlay option also hides tooltip header indicators.
-
-### Connected account
-
-1. Choose **Connect** to use the default Services host. If you use a self-hosted service or received a tester invite code, expand the corresponding optional field before connecting.
-2. Allow access to the Services host when prompted and approve KosMore in the Kosmora sign-in window.
-3. If the browser cannot open that window, choose **Copy Link** and paste the link into a new tab in the same browser profile. This also works as the first sign-in option. If the clipboard is unavailable, copy the **Sign-in link** field manually. The link expires after ten minutes.
-4. Return to Settings and check the linked handle at the top of **Connected Account**. Private open listings load on demand when the signed-in game account matches. The provider covers open single-card listings and omits lots and face-down listings.
-
-The default URL follows extension updates. A custom URL stays in effect until you change it. To restore the default, clear the URL field and leave it. If the service address changes, choose **Connect** to link your account at the new address.
-
-If Settings reports that access is blocked, ask the administrator to restore access and select **Retry access**. Use **Reconnect** for a new sign-in when needed. If an invite is reported as unavailable, request a new one.
-
-**Disconnect** ends the player's Services sessions and retains synced listing history. **Erase synced listing history** asks for confirmation and clears that player's synced prices across linked browsers on their next sync.
-
-To configure pinned albums, keep a Kosmora tab signed in as the linked player. **Pinned Albums** finds that tab automatically when you return to Settings.
-
-Features on Kosmora pages use the account signed in on that page. Pinned shortcuts, friend reminders, and card notes retain their account associations, including when transferred in a backup. Market finish filters are shared across accounts in this browser.
-
-### Hover tooltip
-
-**UI Scale** adjusts the tooltip content, dimensions, and resize limits together. It starts at 100%. **Lock to browser zoom** keeps the tooltip at your chosen visual size as you zoom each game tab. You can edit the base percentage while locked. For example, a 75% base at 300% browser zoom uses a 25% effective scale.
-
-Hover a supported card, or press its overlay button when enabled, to open KosMore's card popup. It includes rarity, finish, family links, market indicators, album shortcuts, stat boxes, and four icon tabs. The last selected tab is remembered for the next tooltip in that browser tab.
-
-- The **Market** tab shows a price chart and summaries for Standard, Shiny, and Full art. Daily sale prices show the sale count, minimum, median, and maximum for each selected finish, grouped by UTC day from newest to oldest. The header shows **Last Sale** or **Median**, according to your Card Overlays price choice, and **Listed For** when data exists. A gold **#1** inside a Last Sale control identifies a sale of the number one copy. Select a chart point or a daily row to highlight its counterpart. Point details show the average when it can be calculated from cached prices. Listed For opens the card’s Market search.
-- **My listing history:** My listing history combines saved starting prices with open single-card listings. Lots and face-down listings are omitted by Services. Refresh shows the available cached data.
-- **Trade (friends):** current friends whose saved family preferences match the card. Expand a friend to see all saved families, highlighted matches, private notes, and **Social**/**Profile** links. One friend expands at a time; a single match opens automatically. This uses the same content and behavior as the companion friend tooltip.
-- **Notes:** private notes for the card, shared across its copies and finishes within your account. Save or cancel edits here; these notes are stored in the extension.
-
-Click a family badge to view that family in your collection. The footer's **Sell**, **Trade**, and **Gift** buttons open the corresponding Kosmora flow for an eligible owned copy. Complete the action in Kosmora.
-
-Each Kosmora tab remembers whether its card tooltip is pinned and where you placed it. Drag the header to move it. **Unpin popup**, **Close**, or Escape returns that tab to opening the tooltip beside cards. New tabs inherit the pin and position from the Kosmora tab you last used, and that default survives a browser restart. A pinned tooltip shows **No Card Selected** after navigation until you inspect a card.
-
-Configurable options:
-
-- **Hover delay:** 100–2,000 ms before opening; default 300 ms.
-- **Dismiss delay:** 0–30,000 ms after leaving both the card and tooltip; default 200 ms. Pinned tooltips stay open.
-- **Tooltip width and height:** defaults 440 × 900 px, limited to the available screen space.
-- **Close Unpinned Tooltips When Added to Album:** close after a successful album addition.
-- **Also Close Pinned Tooltips:** a subsetting that extends the same close behavior to pinned tooltips.
-
-The **Mobile Friendly** subgroup below tooltip height contains three options, all off by default:
-
-- **Use Overlay Button Instead of Hover:** press the round Kosmora logo near a card's bottom-left corner. Hover and link focus stay disabled while its button is showing, and press-opened tooltips stay open until dismissed. On Sell Many, the button anchors to the listing box; on Market Activity, it anchors to Your Turn, bids, sale boxes, and journal rows, including Day by Day. Buttons scroll with their controls and leave native actions available.
-- **Outside Click Closes Tooltip Only:** an outside click/tap closes an unpinned tooltip without opening or selecting the card underneath. The next click works normally. Pinned tooltips retain their normal behavior.
-- **Full Screen & Centered on Open:** fill the visible viewport with a 24-pixel margin for outside-click closing. Saved size and position return when this option is turned off; dragging and resizing are unavailable in this mode.
-
-### Pinned albums
-
-Choose the albums that appear as shortcuts in the card tooltip. Keep a Kosmora tab open and signed in as the player shown under **Connected Account**.
-
-- Search **Your albums**, then pin or unpin entries.
-- Reorder **Pinned shortcuts** with the move controls; the tooltip follows this order and displays three compact shortcuts per row, aligned with the stat boxes. Long album names use ellipses.
-- Record or clear an album hotkey in its **Pinned shortcuts** row. With a card tooltip open, press the saved hotkey to use the album button for the selected copy. Save the group to store the pins, order, and hotkeys for that account.
-- Click an album shortcut to add the selected copy. Viewing one of your albums confirms membership for its cards, so the matching shortcut shows **Already added** and a remove button. Other tabs can use that confirmation for five minutes.
-- Album shortcuts support capacity upgrades from the Astra Shop. If Kosmora rejects an add with a 409 conflict, the tooltip displays “This album may be full (409).” in red.
-
-Album actions use your signed-in Kosmora account. Unpinning a shortcut only removes the shortcut from KosMore.
-
-### Tooltip stat boxes
-
-Show, hide, and reorder individual statistics above the tooltip tabs. Settings include a preview with example values.
-
-- **Min Price:** lowest completed-sale price for the selected finishes.
-- **Median Price:** median completed-sale price for the selected finishes.
-- **Max Price:** highest completed-sale price for the selected finishes.
-- **Sales · 30 days:** completed-sale count across the selected finishes.
-- **Active Auctions:** open, unexpired listings matching the displayed card and finish.
-- **Sale Rate · 30 days:** estimated share sold for the selected finishes, followed by the number of listings in the estimate.
-
-Price calculations use the sales summary for each finish from Services. New stat boxes are enabled automatically without resetting your existing choices or ordering.
-
-Sale Rate uses locally cached sales, daily history, and auctions, including stale snapshots. It divides sales by sales plus known unsold and still-open listings. Overlapping sources are counted once where identifiable. A dash means there is no sample. The Market tab shows the estimate per finish. Enabling the box makes no additional requests.
-
-Sale observations stay in this browser, are limited to 20,000 listings with 35-day retention, and are excluded from backups. Only listings ending within the last 30 days contribute to the displayed rate.
-
-### Card overlays
-
-Add indicators to visible cards and tooltip headers. Each indicator can be configured independently:
-
-- **Active auctions** shows the lowest observed auction price for the displayed finish. When you hold the lowest price, the card, tooltip, and sell button use the lowest competing listing available. If yours is the only listing, they use your price. With **Show bid counts** enabled, the numbered badge shows the bids on the displayed auction. Counts above nine appear as **9+**. Hover for the exact count. The card badge opens the Market search.
-- **For Sale** appears only when you have a listing for the displayed finish. Confirming a listing or relist immediately compares its starting price with the cached market price. Changes and cancellations update the label across tabs for the same account. **Highlight my lowest listings** pulses the border green when you are lowest or tied. Once one of your listings for that finish receives a bid, the label turns steady green. With **Show bid counts** enabled, a numbered badge before **For Sale** shows the highest bid count on any one of your matching listings. **Warn when my listing is undercut** pulses the border red when another auction is cheaper and none of yours has a confirmed bid. Both highlights respect reduced motion.
-- **Sale history:** a gavel for final sale prices in the last 30 days, with an optional last sale price for this finish.
-- **Interested friends:** a purple friend indicator when the card's families match preferences you saved for current friends.
-
-Click **For Sale** to open your active auction with the most bids for that card and finish. Ties favor the auction ending soonest. The **lowest listed price** badge turns green when yours is the only active auction for that finish.
-- **Quest:** a gold Quest badge when the card belongs to any quest, whether you follow it or not.
-  The price switches are subsettings of their respective indicators. Friend indicators on cards are passive; use the indicator inside the card tooltip to open the companion friend popup.
-
-Compact Market Activity and journal thumbnails omit price/signal overlays. They still support the tooltip overlay button when enabled.
-
-**Show Price Warning** outlines a card in red when the selected Last Sale or Median price for its finish exceeds that location’s threshold. Collection, Albums, Pack Openings, and Fusion each have their own switch and threshold, initially 200 Kosmo. On a new install, only Fusion warnings are enabled. Pack warnings apply to summary cards.
-
-On Collection, KosMore loads details for visible badges and warnings after the cards appear. Scrolling can warm one more screen of cards that Kosmora has already loaded. With only hover tooltips enabled, details load when you hover or focus a card.
-
-### Pack Openings
-
-The **Pack Openings** switch starts on. Turn it off to pause pack price warnings, the remaining-pack count, pack shortcuts, automatic card focus, auto-skip, and found-pack dismissal in open game tabs. Turn it back on to use your saved settings and bindings again.
-
-Find the shortcuts under **Hotkeys → Pack Opening** and the automation and display options under **Pack Openings**. Pack hotkeys start off and bindings start empty. You can also record arrows, Home, and End. Use **Save** at the bottom of Hotkeys to apply changes across all three tabs.
-
-Kosmora handles Pack Spree natively. Older backups that include the former KosMore Pack Spree button or shortcut still import normally.
-
-**Show remaining pack count** starts on and shows the number of ready packs below the summary buttons. Click the refresh icon beside the count to check again.
-
-- **Next Card** tears the ready pack and steps through the reveal. A pinned tooltip follows each card as you advance. On the summary, use **Next Card**, **Previous Card**, **Focus First Card**, or **Focus Last Card** to inspect the grid with the tooltip. The selected card keeps focus while summary badges finish loading.
-- **See Card** opens the focused card’s detail page. Press **Enter** on a focused summary card to use Kosmora’s close-up viewer.
-- Hovering or focusing a later summary card, or using a card-navigation hotkey, cancels pending first-card autofocus for that opening.
-- **Dismiss Found Pack**, **Skip Opening**, **Later**, **Share**, and **Home** activate the corresponding controls when Kosmora offers them. **Next Pack/Back to Packs** opens the next pack or returns to Packs when the summary offers that link.
-- **Any key dismisses found pack** starts on under **Pack Openings** and requires pack opening hotkeys. Turn it off to use the **Dismiss Found Pack** keybind instead. Auto-dismiss and auto-skip work even with all hotkeys off.
-- **Auto-dismiss found pack** starts off. Turn it on to dismiss the full-screen Rogue and Mega pack alerts automatically. The found packs still appear on the summary.
-- **Auto-skip on next pack** starts off. After you activate **Next Pack** by mouse or hotkey, it presses **Skip** once when the next pack appears. Kosmora’s reveal hints must be enabled so it can warn you about special packs.
-
-### Sales Overlay
-
-Show price helpers beneath the starting-price field on both the single sell screen and **Sell Several Cards**.
-
-- **Show Last Sale price:** display the latest completed-sale price for this finish in Kosmora's 30-day history.
-- **Show Median price:** display the median completed-sale price for this finish over the last 30 days. This option starts off.
-- **Show Lowest Listed price:** display the lowest observed auction price for this finish, using the highest bid or the starting price when there are no bids.
-- **Show My Last Listing price:** display your newest confirmed original starting price for the card, across finishes, labeled **My Last Listing:**. This uses your listing history rather than a winning bid or final sale price.
-- **Set price when clicked:** each price has its own subsetting to fill that card's starting-price field when clicked.
-- **Price adjustment:** add or subtract a fixed amount of Kosmo from the clicked price. For example, `-1` prices one Kosmo lower. The default is `0`, and adjustments support up to six decimal places.
-- **Show Discount button** lets you set a flat Kosmo amount or a percentage and choose how many consecutive unsold listings qualify. When saved history confirms that streak for the selected copy, **Discount** offers a lower starting price based on that copy’s most recent unsold listing. Refresh listing history if the relevant auctions are missing.
-- **Show Custom Quick Prices** lets you add, reorder, or remove presets in settings. Click a preset on either sell screen to fill that card’s starting price.
-- **Use Custom Rarity Minimums:** set your own minimum for each rarity at or above Kosmora’s minimum. KosMore warns beside the affected price and near the submit button. You can still submit a price that meets Kosmora’s minimum.
-
-Discount, Quick Prices, and Custom Rarity Minimums are off by default. Price buttons fill only that card’s starting price and respect Kosmora’s minimum for its rarity. Review and submit listings using Kosmora’s usual sale controls.
-
-My Last Listing uses submission time to select the latest confirmed starting price across finishes. Its local Sell badge also works offline after account verification. Use **Verify account** if the Sell page has yet to identify the signed-in player. Confirmed prices sync on connection, at browser startup, and about every five minutes while a Kosmora tab is open.
-
-### Fusion
-
-Under **Fusion → Show Them All and Keep Some**, choose how tooltips open and close during the **Many at once** card review. **Use Overlay Button Instead of Hover** and **Outside Click Closes Tooltip Only** both start on for this review. To change the red outline on valuable fusion cards, use **Card Overlays → Show Price Warning → Show in Fusion**.
-
-Family Impact is disabled in this build. Check family tiers in Kosmora when choosing copies to fuse, trade, stake, or sell.
-
-### Social
-
-The Social switch turns reminders, trade reminders, and the friend tooltip on or off together. The **Reminders**, **Trade**, and **Tooltip** tabs keep their individual switches and preferences.
-
-#### Reminders
-
-On **Social**, select a friend and open **✦ KosMore** below the **Collection** and **Profile** links and above **Between You**. The launcher occupies the same location as the pinned editor. Pin the popup to keep the editor inline; unpin to return to a popup. Pinning and unpinning preserve unsaved edits.
-
-In **Settings → Social → Reminders**, the master switch hides reminders on both pages and keeps your preferences. **Show on social page** and **Show on profile page** control where the editor appears. Each has its own pin switch. Both pages show reminders by default, with pinning off. They share private family preferences and notes for the selected player and signed-in account.
-
-#### Profile reminders
-
-On a player's profile, open **✦ KosMore** below the header and above Albums to edit their private family preferences and notes. The launcher occupies the pinned editor's location. This is the same reminder data used on Social, in friend matches, and during trades. The player does not have to be in your current friend list to have a profile reminder.
-
-- Search for and add preferred card families, remove family tokens, and write private notes.
-- Use **Save** to store edits or **Cancel** to restore the saved values.
-- Pin the editor below the profile header and above Albums. Families appear on the left and notes on the right, stacking on narrow screens.
-- While pinned, the standalone control is hidden. Unpin from the widget to return to the popup. Moving between popup and widget preserves unsaved edits.
-- Use **Keep reminders pinned on profiles** in settings to control the persistent pinned display.
-
-Preferences are private to your extension installation and account; saving them does not update the player's Kosmora profile or send them a message.
-
-#### Trade
-
-When proposing a trade, KosMore shows the selected player's saved family preferences. **Possible Interest** can show a breakdown by rarity once the game has loaded complete, sendable collection results for the matching families.
-
-- On **Their card**, family badges sit below the “Only the cards…” text, above the breakdown and search bar.
-- On **Your card**, the families and breakdown sit below the trade rule and above the search bar.
-- On other trade steps, the family badges appear below the step numbers.
-- A filled **Notes** badge appears after the family badges when saved notes exist, with a small disclosure icon when unpinned. Tap, hover, or focus to read them; pin them as a read-only **Notes** block below the badges and above Possible Interest. Unpin from the notes header.
-- Counts include only your **available** matching copies, excluding locked copies and copies currently for sale. Standard, Shiny, and Full art copies are included, and each copy counts once even when families overlap.
-- Results are grouped by rarity: Common, Uncommon, Rare, Epic, Legendary, and Mythic. Zero-count rarities and an empty breakdown are hidden. Filtering their cards does not change your counts.
-- A spinner beside **Possible Interest** indicates calculation is in progress. Space is reserved for the counts to keep the search controls from shifting as results arrive.
-
-Settings control **preferred family badges**, **possible interest counts**, and **saved notes** separately. **Use rarity symbols** selects Kosmora's rarity gems instead of names. Notes have their own pin setting, hover/dismiss delays, and tooltip width/height controls. Save family preferences and notes on Social or the player's profile.
-
-#### Tooltip
-
-Hover, focus, or click the purple friend indicator in the card tooltip header to see matching friends. This companion popup has its own pin, drag, resize, and timing controls.
-
-- Click a friend to expand all their saved families and private notes. Matching families are highlighted.
-- One friend expands at a time; a single matching friend expands automatically.
-- Use **Social** or **Profile** to open that player's page. Edit their reminders there; the companion shows saved information.
-- Pin the companion independently of the card tooltip. A pinned companion restores an empty view after page navigation until another card is selected.
-
-In **Social → Tooltip**, width and height are measured at **100% UI Scale** and default to **320 × 560 px**. Set **UI Scale** in **Hover Tooltip** to scale both tooltips together. The Social Tooltip has its own **Lock to browser zoom** switch to keep its visual size as you zoom a game tab. The defaults are **100%** with the lock off. Dragging and resizing save the position and base dimensions automatically.
-
-The friend tooltip's hover and dismiss delays default to **300 ms** and **200 ms**. To open this popup, enable card hover tooltips, Card overlays, the interested-friends indicator, and Friend tooltip.
-
-### Hotkeys
-
-Choose the Navigation, Pack Opening, or Hover Tooltip tab to edit its shortcuts. Each tab has its own enable switch. The shared **Save** and **Cancel** buttons apply to edits in all three tabs.
-
-Under **Hotkeys → Navigation**, assign shortcuts for **Home**, **Collection**, **Albums**, **Tomes**, **Families**, **Fusion**, **Gallery**, **Quests**, **Atlas**, **Social**, **Market**, **My Auctions**, **My Activity**, **Alerts**, **Talents**, **Packs**, **History**, **Pulsar**, **Odyssey**, and **My Profile**.
-
-Click a shortcut control and press a letter, number, or F1–F12, optionally with Ctrl, Alt, Shift, or Meta. Escape cancels recording and **Clear** removes a binding. Use **Save** at the bottom of Hotkeys to apply changes across all three tabs. KosMore checks for duplicate bindings across its shortcut groups.
-
-Shortcuts work on Kosmora pages and pause while typing in fields or editors. Browser-reserved shortcuts may not reach KosMore. **Enable all hotkeys** controls every KosMore shortcut group, including pinned albums, and preserves saved bindings.
-
-Under **Hotkeys → Hover Tooltip**, assign shortcuts to pin, refresh, or close the open tooltip, open Settings or the Market listing search, use Sell, Trade, or Gift, or switch tabs. You can also bind arrows, Home, and End. **Cycle Tabs** wraps from Notes to Market. **Next Tab** and **Previous Tab** stop at the ends. Escape also closes the tooltip.
-
-### Backup & restore
-
-Move your saved KosMore data to another browser or computer through a JSON file.
-
-1. In the source browser, open **Backup & restore → Export backup** and save the file.
-2. In the destination browser, open KosMore settings and choose that file in **Backup & restore**.
-3. Review the import preview, select **Merge** or **Replace**, then click **Import backup**.
-
-Backups include saved feature preferences, ordered pinned album shortcuts, market finish filters, friend families and notes, and card notes for all saved accounts. Account associations are preserved; sign into the original Kosmora account to use its restored notes and shortcuts. Exporting and importing do not require a signed-in game tab.
-
-- **Merge:** retain destination-only entries and use backup values for matching settings and notes.
-- **Replace:** remove existing supported entries absent from the backup. This requires confirmation; export the destination's data first if you want to keep a copy.
-
-Save or cancel unsaved settings edits before importing. Backups exclude the Services connection, confirmed listing history, cached market data, Sale Rate observations, the card tooltip pin, and per-tab tooltip state. Reconnect the same player to recover previously synced starting prices. Backup files contain readable private notes, so store them somewhere you trust.
+The integration guide describes where card, market, and account data come from and how KosMore uses them. [Extension integrations on GitHub](https://github.com/SYKRyan/kosmore/blob/main/docs/INTEGRATION.md)
