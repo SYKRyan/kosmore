@@ -46,6 +46,8 @@ import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
 import { singleSaleCard } from "../kosmora/sales";
+import { settingsWithViewOverrides, selectionChanged, tooltipLayoutTarget } from "./collection-overlay-context";
+import { COLLECTION_PAGE_CHANGED } from "../shared/collection-entry-gate";
 import { observePage } from "./page-changes";
 import { AlbumPageMembership } from "./album-page-membership";
 import { FriendTooltip } from "./friend-tooltip";
@@ -83,8 +85,8 @@ import {
 import { RemainingPacks } from "./remaining-packs";
 import { startGiftHandoff } from "./gift-handoff";
 
-function pageSettings() {
-  return settingsForPage(settings, location.pathname);
+function pageSettings(card?: CardContext | null) {
+  return settingsForPage(settings, location.pathname, card);
 }
 
 const client = new GameClient(
@@ -234,7 +236,8 @@ window.addEventListener("message", (event) => {
         .catch(() => {});
   });
 });
-let settings = defaults();
+let globalSettings = defaults();
+let settings = globalSettings;
 let browserZoom: number | undefined;
 function tracksSaleStatus() {
   return settings.cardOverlaysEnabled && settings.showOnSaleOverlay;
@@ -314,6 +317,8 @@ function syncRelayPreferences() {
             settings.showTradeFamilyOverlay ||
             settings.showSalesFamilyOverlay),
         saleFamily,
+        saleMarketPrices: settings.salesOverlaysEnabled &&
+          (settings.showSalesMedian || settings.showSalesLastSale || settings.showSalesLowestListing),
         listingPrices: listingPrices || tracksSaleStatus(),
         listingChanges: listingPrices || saleFamily || tracksSaleStatus(),
       },
@@ -331,8 +336,8 @@ let preferencesLoaded = false;
 function visiblePin() {
   return fusionReview?.pin ?? pinnedState;
 }
-function popupSettings() {
-  return { ...pageSettings(), popupPosition: visiblePin().position ?? settings.popupPosition };
+function popupSettings(card?: CardContext | null) {
+  return { ...pageSettings(card), popupPosition: tooltipLayoutTarget(globalSettings) ? settings.popupPosition : visiblePin().position ?? settings.popupPosition };
 }
 const navigationHotkeys = new NavigationHotkeys(
   () => settings,
@@ -366,7 +371,8 @@ const preferencesReady = Promise.all([
   browserZoom ??= initialZoom;
   friendTooltip.setBrowserZoom(browserZoom);
   marketFinishes = finishes;
-  settings = savedSettings;
+  globalSettings = savedSettings;
+  settings = settingsWithViewOverrides(globalSettings);
   pinnedState = state;
   preferencesLoaded = true;
   albumPage.scan(settings.pinnedAlbumsEnabled);
@@ -448,7 +454,7 @@ function navigationAway() {
 function syncPinnedSaleCard() {
   if (location.pathname !== "/market/sell") return false;
   const card = singleSaleCard(document);
-  if (!card) return false;
+  if (!card || !pageSettings(card).enabled) return false;
   if (card.anchor !== current?.anchor || contextKey(card) !== contextKey(current) ||
       popup?.context !== current) {
     clearTimeout(openTimer);
@@ -483,7 +489,7 @@ function syncFusionReview() {
     if (pageSettings().enabled && pinnedState.pinned) {
       const card = previous?.previousCard;
       const restored = card?.anchor.isConnected && previous?.url === location.href && resolveCard(card.anchor);
-      if (restored && card && contextKey(restored) === contextKey(card)) {
+      if (restored && card && pageSettings(restored).enabled && contextKey(restored) === contextKey(card)) {
         current = restored;
         void show(restored, { restorePinned: true });
       } else restorePinnedView();
@@ -503,7 +509,8 @@ function checkUrl() {
   if (packOpeningHotkeys.keepFocusOnRecap(previousUrl, current)) {
     const recap = current && resolveCard(current.anchor);
     if (recap && current && contextKey(recap) !== contextKey(current)) {
-      if (keyboardOpened) openFromKeyboard(recap);
+      if (!pageSettings(recap).enabled) navigationAway();
+      else if (keyboardOpened) openFromKeyboard(recap);
       else {
         current = recap;
         void show(recap);
@@ -547,7 +554,7 @@ async function show(
 ) {
   await preferencesReady;
   if (
-    !pageSettings().enabled ||
+    !pageSettings(context).enabled ||
     current !== context ||
     (!restorePinned && !buttonOpened && !keyboardOpened && tooltipButtons.blocksHover(context))
   )
@@ -658,7 +665,7 @@ async function show(
 }
 function pinPosition() {
   const scale = tooltipScale(settings.tooltipUiScale, settings.lockTooltipToBrowserZoom, browserZoom ?? 1);
-  return visiblePin().position ?? settings.popupPosition ?? {
+  return popupSettings().popupPosition ?? {
     left: Math.max(12 * scale, innerWidth - (settings.popupWidth + 12) * scale),
     top: 12 * scale,
   };
@@ -705,7 +712,7 @@ function createView(
         pendingFilterWrites--;
       }
     },
-    popupSettings(),
+    popupSettings(context),
     placement,
     () => {
       cancelClose();
@@ -777,19 +784,18 @@ function createView(
 }
 function saveLayout(view: Popup, change: PopupLayoutChange) {
   const pin = visiblePin();
+  const target = tooltipLayoutTarget(globalSettings);
   Object.assign(pin, {
     ...(change.tab ? { tab: change.tab } : {}),
     pinned: change.pinned ?? pin.pinned,
-    position: change.position ?? pin.position,
+    position: target ? pin.position : change.position ?? pin.position,
   });
   if (fusionReview) return;
-  settings = {
-    ...settings,
-    popupPosition: change.position ?? settings.popupPosition,
-    popupWidth: change.width ?? settings.popupWidth,
-    popupHeight: change.height ?? settings.popupHeight,
-  };
-  void request<PopupState>({ op: "popupLayout", change }).catch((error) =>
+  settings = { ...settings, popupPosition: change.position ?? settings.popupPosition,
+    popupWidth: change.width ?? settings.popupWidth, popupHeight: change.height ?? settings.popupHeight };
+  if (!target) globalSettings = { ...globalSettings, popupPosition: settings.popupPosition,
+    popupWidth: settings.popupWidth, popupHeight: settings.popupHeight };
+  void request<PopupState>({ op: "popupLayout", change, view: target }).catch((error) =>
     view.layoutFailed(error),
   );
 }
@@ -849,8 +855,12 @@ function enter(target: Element, pointer?: PointerEvent) {
   if (!pointer && (keyboardOpened || target.hasAttribute(PACK_FOCUS))) return;
   if (popup?.isPinned && syncPinnedSaleCard()) return;
   const context = resolveCard(target);
-  if (!context) {
+  if (!context || !pageSettings(context).enabled) {
     hovered = false;
+    if (context) {
+      clearTimeout(openTimer);
+      current = popup?.context ?? null;
+    }
     return;
   }
   if (buttonOpened || tooltipButtons.blocksHover(context)) {
@@ -876,6 +886,7 @@ function enter(target: Element, pointer?: PointerEvent) {
   }, settings.hoverDelayMs);
 }
 function openFromButton(context: CardContext) {
+  if (!pageSettings(context).enabled) return;
   if (popup?.isPinned && syncPinnedSaleCard()) return;
   packOpeningHotkeys.inspectSummaryCard(context.anchor);
   clearTimeout(openTimer);
@@ -896,7 +907,10 @@ function openFromButton(context: CardContext) {
   void show(context);
 }
 function openFromKeyboard(context: CardContext) {
-  if (!pageSettings().enabled) return;
+  if (!pageSettings(context).enabled) {
+    closeKeyboardTooltip();
+    return;
+  }
   clearTimeout(openTimer);
   cancelClose();
   if (
@@ -1230,6 +1244,7 @@ window.addEventListener("pageshow", async (event) => {
   if (!syncFusionReview()) navigationAway();
 });
 observePage(changes => {
+  if (isCollectionPage()) document.dispatchEvent(new Event(COLLECTION_PAGE_CHANGED));
   if (lastUrl !== location.href) {
     checkUrl();
     return;
@@ -1258,7 +1273,7 @@ observePage(changes => {
     return;
   }
   if (contextKey(next) !== contextKey(current)) {
-    if (tooltipButtons.usesButton(next.anchor)) {
+    if (!pageSettings(next).enabled || tooltipButtons.usesButton(next.anchor)) {
       navigationAway();
       return;
     }
@@ -1342,6 +1357,9 @@ window.addEventListener("focus", recheckAccount);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) recheckAccount();
 });
+window.addEventListener(selectionChanged, () => {
+  if (preferencesLoaded) applySettings(settingsWithViewOverrides(globalSettings));
+});
 function applySettings(next: Settings) {
   const previous = settings;
   settings = next;
@@ -1379,8 +1397,9 @@ function applySettings(next: Settings) {
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();
+  else if (!pageSettings(current).enabled || !pageSettings(popup?.context).enabled) navigationAway();
   else if (popup) {
-    popup.setSettings(popupSettings());
+    popup.setSettings(popupSettings(popup.context));
     updateTooltipHistory?.(marketFinishes);
     if (current && activeRequest)
       loadHeaderSignals(popup, current, activeRequest.signal);
@@ -1422,8 +1441,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (popup && current && activeRequest)
       loadHeaderSignals(popup, current, activeRequest.signal);
   }
-  if (area === "local" && changes[SETTINGS_KEY])
-    applySettings(parseSettings(changes[SETTINGS_KEY].newValue));
+  if (area === "local" && changes[SETTINGS_KEY]) {
+    globalSettings = parseSettings(changes[SETTINGS_KEY].newValue);
+    applySettings(settingsWithViewOverrides(globalSettings));
+  }
   if (
     area === "local" &&
     changes[MARKET_FINISHES_KEY] &&

@@ -1,3 +1,4 @@
+import { FAMILY_IMPACT_AVAILABLE } from "../../src/shared/feature-availability";
 import {
   test,
   expect,
@@ -882,15 +883,13 @@ test("trade notes settings validate sizes, save only their group, pin, cancel, a
     await expect(
       group.getByLabel("Show saved notes badge", { exact: true }),
     ).not.toBeChecked();
-    await options
-      .getByLabel("Show on Trade page", {
-        exact: true,
-      })
-      .uncheck();
-    await options
-      .locator("#family-impact-overlay")
-      .getByRole("button", { name: "Save", exact: true })
-      .click();
+    const familyImpact = options.locator("#family-impact-overlay");
+    if (FAMILY_IMPACT_AVAILABLE) {
+      await options.getByLabel("Show on Trade page", { exact: true }).uncheck();
+      await familyImpact.getByRole("button", { name: "Save", exact: true }).click();
+    } else {
+      await expect(familyImpact).toHaveCount(0);
+    }
     expect(
       await worker.evaluate(
         async () =>
@@ -903,7 +902,7 @@ test("trade notes settings validate sizes, save only their group, pin, cancel, a
       tradeNotesHeight: 280,
       tradeNotesPinned: true,
       showTradeNotes: false,
-      showTradeFamilyOverlay: false,
+      showTradeFamilyOverlay: !FAMILY_IMPACT_AVAILABLE,
     });
     await options.setViewportSize({ width: 390, height: 900 });
     await options

@@ -1,3 +1,4 @@
+import type { CollectionAccounts, ViewSwitches } from "./collection-views";
 import type { DiscountMode, SaleRarity } from "./sales-prices";
 
 export type Finish = "plain" | "veil" | "fullart";
@@ -118,11 +119,16 @@ export interface OpeningCard {
   rarity: string;
   variant: Variant;
 }
-export interface Settings {
+export interface Settings extends ViewSwitches {
+  collectionViewsEnabled: boolean;
+  collectionViews: CollectionAccounts;
   schemaVersion: 1;
   enabled: boolean;
   disableHoverTooltipInPulsar: boolean;
   disableHoverTooltipInVortex: boolean;
+  disableHoverTooltipOnFullArts: boolean;
+  disableHoverTooltipOnUserProfiles: boolean;
+  disableHoverTooltipInTomes: boolean;
   useOverlayButtonInsteadOfHover: boolean;
   tooltipTakesFocus: boolean;
   outsideClickClosesTooltipOnly: boolean;
@@ -174,6 +180,9 @@ export interface Settings {
   cardOverlaysEnabled: boolean;
   disableCardOverlaysInPulsar: boolean;
   disableCardOverlaysInVortex: boolean;
+  disableCardOverlaysOnFullArts: boolean;
+  disableCardOverlaysOnUserProfiles: boolean;
+  disableCardOverlaysInTomes: boolean;
   salesOverlaysEnabled: boolean;
   showSalesLastSale: boolean;
   salesLastSaleSetsPrice: boolean;

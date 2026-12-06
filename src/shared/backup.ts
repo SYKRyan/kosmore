@@ -1,3 +1,4 @@
+import { readCollections } from "./collection-views";
 import { defaults, parseSettings, SETTINGS_KEY } from "./settings";
 import { MARKET_FINISHES_KEY, parseMarketFinishes } from "./market-preferences";
 import {
@@ -57,6 +58,7 @@ export interface ImportPreview {
   friends: number;
   cardNotes: number;
   pinnedAlbums: number;
+  collectionViews: number;
   added: number;
   overwritten: number;
   removed: number;
@@ -262,9 +264,14 @@ function backupSettings(value: unknown): Settings {
     validateAlbumHotkeys(raw.pinnedAlbumHotkeys, raw.pinnedAlbums),
     undefined,
     (raw.hoverTooltipHotkeys as Hotkeys<HoverTooltipId>) ?? {},
+    readCollections(raw.collectionViews,true),
   );
   if (conflict) throw new Error(conflict);
-  return parseSettings(raw);
+  const parsed = parseSettings(raw);
+  // Keep legacy omissions through preview/revalidation so Merge retains these preferences.
+  if (!Object.keys(raw).some(key => key.startsWith("collectionViews")))
+    for (const key of Object.keys(parsed)) if (key.startsWith("collectionViews")) Reflect.deleteProperty(parsed,key);
+  return parsed;
 }
 
 function validateAlbumHotkeys(
@@ -478,7 +485,9 @@ function importValues(
     for (const handle of Object.keys(backup.settings.pinnedAlbums))
       delete pinnedAlbumHotkeys[handle];
     const settings = {
+      ...existing,
       ...backup.settings,
+      collectionViews: { ...existing.collectionViews, ...backup.settings.collectionViews },
       pinnedAlbums: {
         ...existing.pinnedAlbums,
         ...backup.settings.pinnedAlbums,
@@ -494,6 +503,7 @@ function importValues(
       settings.pinnedAlbumHotkeys,
       undefined,
       settings.hoverTooltipHotkeys,
+      settings.collectionViews,
     );
     if (conflict) throw new Error(conflict);
     writes[SETTINGS_KEY] = settings;
@@ -510,10 +520,11 @@ function importValues(
 function entries(values: StoredValues): StoredValues {
   const result = supported(values);
   if (Object.hasOwn(result, SETTINGS_KEY)) {
-    const { pinnedAlbums, pinnedAlbumHotkeys, ...preferences } = parseSettings(
+    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, ...preferences } = parseSettings(
       result[SETTINGS_KEY],
     );
     result[SETTINGS_KEY] = preferences;
+    for (const [handle, list] of Object.entries(collectionViews)) result["views:" + handle] = list;
     for (const [handle, ids] of Object.entries(pinnedAlbums))
       result[`pins:${handle}`] = {
         ids,
@@ -540,10 +551,12 @@ export function prepareImport(
     accounts: [
       ...new Set([
         ...Object.keys(backup.settings.pinnedAlbums),
+        ...Object.keys(backup.settings.collectionViews ?? {}),
         ...backup.friendReminders.map((row) => row.account),
         ...backup.cardNotes.map((row) => row.account),
       ]),
     ].sort(),
+    collectionViews: Object.values(backup.settings.collectionViews ?? {}).reduce((sum,list)=>sum+list.views.length,0),
     friends: backup.friendReminders.length,
     cardNotes: backup.cardNotes.length,
     pinnedAlbums: Object.values(backup.settings.pinnedAlbums).reduce(

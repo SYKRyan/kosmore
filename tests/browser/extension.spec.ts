@@ -1,6 +1,6 @@
 import { FAMILY_IMPACT_AVAILABLE } from "../../src/shared/feature-availability";
 import { questCatalog } from "../fixtures/quests";
-import { mockServiceCard } from "./service-card";
+import { mockServiceCard, mockServiceCards } from "./service-card";
 import { serviceDetails } from "../fixtures/services";
 import { parseServicesCard } from "../../src/shared/services";
 import {
@@ -405,6 +405,7 @@ async function navigatePulsar(path: string) {
 }
 
 test("Vortex exclusions: settings follow Pulsar controls and independently save, cancel and update open tabs", async () => {
+  const fixture = await mockQuestCard();
   await pulsarSettings({ showQuestOverlay: true });
   await page.goto("https://kosmora.io/collection");
   await navigatePulsar("/vortex");
@@ -488,46 +489,52 @@ test("Vortex exclusions: settings follow Pulsar controls and independently save,
     await expect(popup.locator(".quest")).toBeVisible();
   } finally {
     await options.close();
+    await fixture.evaluate(remove => remove());
   }
 });
 
 test("Vortex exclusions: pinned tooltips stay hidden on entry and reload, and tooltip buttons follow only the hover control", async () => {
-  await pulsarSettings({
-    disableHoverTooltipInVortex: true,
-    disableCardOverlaysInVortex: true,
-    showQuestOverlay: true,
-  });
-  await page.goto("https://kosmora.io/collection");
-  await page.locator(".kc-article").hover();
-  const popup = page.locator("#kosmore-root"),
-    overlay = page.locator("[data-kosmore-card-overlays] .quest");
-  await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
-  await navigatePulsar("/vortex");
-  await expect(popup).toHaveCount(0);
-  await expect(overlay).toHaveCount(0);
-  await page.reload();
-  await expect(popup).toHaveCount(0);
-  await expect(overlay).toHaveCount(0);
-  await navigatePulsar("/collection");
-  await expect(popup).toHaveAttribute("data-pinned", "");
-  await expect(overlay).toBeVisible();
-  await popup
-    .getByRole("button", { name: "Close KosMore popup", exact: true })
-    .click();
-  await pulsarSettings({ useOverlayButtonInsteadOfHover: true });
-  await expect(tooltipButton()).toBeVisible();
-  await navigatePulsar("/vortex");
-  await expect(tooltipButtonLayer()).toHaveCount(0);
-  await expect(overlay).toHaveCount(0);
-  await pulsarSettings({ disableHoverTooltipInVortex: false });
-  await expect(tooltipButton()).toBeVisible();
-  await expect(overlay).toHaveCount(0);
-  await tooltipButton().click();
-  await expect(popup).toBeVisible();
-  await expect(popup.locator(".quest")).toHaveCount(0);
-  await navigatePulsar("/aion");
-  await expect(tooltipButton()).toBeVisible();
-  await expect(overlay).toBeVisible();
+  const fixture = await mockQuestCard();
+  try {
+    await pulsarSettings({
+      disableHoverTooltipInVortex: true,
+      disableCardOverlaysInVortex: true,
+      showQuestOverlay: true,
+    });
+    await page.goto("https://kosmora.io/collection");
+    await page.locator(".kc-article").hover();
+    const popup = page.locator("#kosmore-root"),
+      overlay = page.locator("[data-kosmore-card-overlays] .quest");
+    await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
+    await navigatePulsar("/vortex");
+    await expect(popup).toHaveCount(0);
+    await expect(overlay).toHaveCount(0);
+    await page.reload();
+    await expect(popup).toHaveCount(0);
+    await expect(overlay).toHaveCount(0);
+    await navigatePulsar("/collection");
+    await expect(popup).toHaveAttribute("data-pinned", "");
+    await expect(overlay).toBeVisible();
+    await popup
+      .getByRole("button", { name: "Close KosMore popup", exact: true })
+      .click();
+    await pulsarSettings({ useOverlayButtonInsteadOfHover: true });
+    await expect(tooltipButton()).toBeVisible();
+    await navigatePulsar("/vortex");
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await expect(overlay).toHaveCount(0);
+    await pulsarSettings({ disableHoverTooltipInVortex: false });
+    await expect(tooltipButton()).toBeVisible();
+    await expect(overlay).toHaveCount(0);
+    await tooltipButton().click();
+    await expect(popup).toBeVisible();
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await navigatePulsar("/aion");
+    await expect(tooltipButton()).toBeVisible();
+    await expect(overlay).toBeVisible();
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
 });
 
 test("Pulsar: independent options save, cancel and hide their feature in open tabs", async () => {
@@ -630,37 +637,42 @@ test("Pulsar: pinned tooltips stay hidden on entry and reload and return on exit
 });
 
 test("Pulsar: tooltip buttons follow only the hover exclusion and return on exit", async () => {
-  await enableTooltipButtons();
-  await pulsarSettings({
-    cardOverlaysEnabled: true,
-    disableHoverTooltipInPulsar: true,
-    showQuestOverlay: true,
-  });
-  await page.goto("https://kosmora.io/collection");
-  await expect(tooltipButton()).toBeVisible();
-  await navigatePulsar("/umbra");
-  await expect(tooltipButtonLayer()).toHaveCount(0);
-  await expect(
-    page.locator("[data-kosmore-card-overlays] .quest"),
-  ).toBeVisible();
-  await pulsarSettings({
-    disableHoverTooltipInPulsar: false,
-    disableCardOverlaysInPulsar: true,
-  });
-  await expect(tooltipButton()).toBeVisible();
-  await expect(page.locator("[data-kosmore-card-overlays]")).toHaveCount(0);
-  await tooltipButton().click();
-  const popup = page.locator("#kosmore-root");
-  await expect(popup).toBeVisible();
-  await expect(popup.locator(".quest")).toHaveCount(0);
-  await navigatePulsar("/collection");
-  await expect(tooltipButton()).toBeVisible();
-  await expect(
-    page.locator("[data-kosmore-card-overlays] .quest"),
-  ).toBeVisible();
+  const fixture = await mockQuestCard();
+  try {
+    await enableTooltipButtons();
+    await pulsarSettings({
+      cardOverlaysEnabled: true,
+      disableHoverTooltipInPulsar: true,
+      showQuestOverlay: true,
+    });
+    await page.goto("https://kosmora.io/collection");
+    await expect(tooltipButton()).toBeVisible();
+    await navigatePulsar("/umbra");
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await expect(
+      page.locator("[data-kosmore-card-overlays] .quest"),
+    ).toBeVisible();
+    await pulsarSettings({
+      disableHoverTooltipInPulsar: false,
+      disableCardOverlaysInPulsar: true,
+    });
+    await expect(tooltipButton()).toBeVisible();
+    await expect(page.locator("[data-kosmore-card-overlays]")).toHaveCount(0);
+    await tooltipButton().click();
+    const popup = page.locator("#kosmore-root");
+    await expect(popup).toBeVisible();
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await navigatePulsar("/collection");
+    await expect(tooltipButton()).toBeVisible();
+    await expect(
+      page.locator("[data-kosmore-card-overlays] .quest"),
+    ).toBeVisible();
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
 });
 
-test("Pulsar: exclusions leave Vortex and the hub enabled while disabling the other game routes", async () => {
+function mockQuestCard() {
   // Quest membership on a card comes from its Services view.
   const details = serviceDetails("42");
   const card = parseServicesCard(
@@ -670,7 +682,11 @@ test("Pulsar: exclusions leave Vortex and the hub enabled while disabling the ot
     },
     "42",
   );
-  const fixture = await mockServiceCard(worker, card);
+  return mockServiceCard(worker, card);
+}
+
+test("Pulsar: exclusions leave Vortex and the hub enabled while disabling the other game routes", async () => {
+  const fixture = await mockQuestCard();
   try {
     await pulsarSettings({
       disableHoverTooltipInPulsar: true,
@@ -789,6 +805,145 @@ test("tooltip icon tabs remember the last selection across cards, dismissal, ref
     popup.getByRole("tab", { name: "Market", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
   expect(writeRequests).toBe(0);
+});
+
+test("profile bio cards open on hover while showcase and card detail overlays stay available", async () => {
+  const questCard = await mockQuestCard();
+  try {
+    await pulsarSettings({ showQuestOverlay: true, useOverlayButtonInsteadOfHover: true });
+    await page.route("https://kosmora.io/u/batu", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><header class="pf-banner"><div class="pb" data-testid="bio" role="group">
+        <p class="pb-text">My favourite card is <a class="pt-v pt-card" href="/card/42" data-rarity="Rare">
+          <span class="pt-face r-rare" data-finish="veil" aria-hidden="true"><span class="pt-face-pic"><img class="kc-img" src="/media/cards/42/fixture/card.webp" width="32" height="32"></span></span>
+          <span class="pt-name">Northern Lights</span></a></p></div><ul class="pf-stats"><li>42 cards</li></ul></header>
+        <div class="pf-showcase"><a href="/card/42">${face()}</a></div></main>`,
+    }));
+    await page.route("https://kosmora.io/card/42", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><div class="cd-card cd-spin">${face()}</div></main>`,
+    }));
+    await page.goto("https://kosmora.io/u/batu");
+    const bio = page.getByTestId("bio");
+    const showcase = page.locator(".pf-showcase");
+    await expect(showcase.locator("[data-kosmore-card-overlays] .quest")).toBeVisible();
+    await expect(showcase.locator("[data-kosmore-tooltip-buttons]")).toBeVisible();
+    await bio.locator(".kc-img").hover();
+    await expect(page.locator("#kosmore-root h2")).toHaveText("Northern Lights");
+    await expect(bio.locator("[data-kosmore-card-overlays], [data-kosmore-tooltip-buttons]")).toHaveCount(0);
+    await bio.locator(".pt-name").click();
+    await expect(page.locator(".cd-card [data-kosmore-card-overlays] .quest")).toBeVisible();
+    await expect(page.locator(".cd-card [data-kosmore-tooltip-buttons]")).toBeVisible();
+  } finally {
+    await questCard.evaluate(remove => remove());
+  }
+});
+
+test("Tome exclusions save independently and apply only on individual tome routes", async () => {
+  const fixture = await mockQuestCard();
+  const options = await context.newPage();
+  try {
+    await pulsarSettings({ showQuestOverlay: true, useOverlayButtonInsteadOfHover: true });
+    await page.goto("https://kosmora.io/collection");
+    const tome = "/tomes/abcdef01-2345-6789-abcd-ef0123456789";
+    await navigatePulsar(tome);
+    const badge = page.locator("[data-kosmore-card-overlays] .quest");
+    await expect(badge).toBeVisible();
+    await tooltipButton().click();
+    const popup = page.locator("#kosmore-root");
+    await expect(popup.locator(".quest")).toBeVisible();
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    const overlays = options.locator("#card-overlays"), hover = options.locator("#hover-tooltip");
+    for (const group of [overlays, hover])
+      await expect(group.getByLabel("Disable in Tomes", { exact: true })).not.toBeChecked();
+    await overlays.getByLabel("Disable in Tomes").check();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(badge).toHaveCount(0);
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await expect(popup).toBeVisible();
+    await hover.getByLabel("Disable in Tomes").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    for (const path of ["/tomes", "/tomes/library", tome + "/edit"]) {
+      await navigatePulsar(path);
+      await expect(badge).toBeVisible();
+      await expect(tooltipButton()).toBeVisible();
+    }
+    await navigatePulsar(tome + "/?page=2");
+    await expect(badge).toHaveCount(0);
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await options.reload();
+    for (const group of [overlays, hover])
+      await expect(group.getByLabel("Disable in Tomes")).toBeChecked();
+    await overlays.getByLabel("Disable in Tomes").uncheck();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(badge).toBeVisible();
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+  } finally {
+    await options.close();
+    await fixture.evaluate(remove => remove());
+  }
+});
+
+test("full art and user profile exclusions independently control card badges, hover and tooltip buttons", async () => {
+  const questCard = await mockQuestCard();
+  const options = await context.newPage();
+  try {
+    await pulsarSettings({ showQuestOverlay: true });
+    await page.route("https://kosmora.io/u/batu", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><h1>Profile</h1><div class="pf-showcase">${face()}</div>
+        <div class="album-preview">${face("42", "Northern Lights", "kc-rare kc-fa")}</div></main>`,
+    }));
+    await page.goto("https://kosmora.io/u/batu");
+    const plain = page.locator(".pf-showcase"), art = page.locator(".album-preview");
+    const badge = "[data-kosmore-card-overlays] .quest", button = "[data-kosmore-tooltip-buttons]";
+    const popup = page.locator("#kosmore-root");
+    await expect(plain.locator(badge)).toBeVisible();
+    await expect(art.locator(badge)).toBeVisible();
+    await art.locator(".kc-name").hover();
+    await expect(popup.locator(".quest")).toBeVisible();
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    const overlays = options.locator("#card-overlays"), hover = options.locator("#hover-tooltip");
+    for (const group of [overlays, hover]) {
+      for (const name of ["Disable on Full Arts", "Disable on User Profiles"])
+        await expect(group.getByLabel(name, { exact: true })).not.toBeChecked();
+    }
+    await overlays.getByLabel("Disable on Full Arts").check();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(art.locator(badge)).toHaveCount(0);
+    await expect(popup).toBeVisible();
+    await expect(popup.locator(".quest")).toHaveCount(0);
+    await expect(plain.locator(badge)).toBeVisible();
+    await hover.getByLabel("Disable on Full Arts").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await plain.locator(".kc-name").hover();
+    await expect(popup.locator(".quest")).toBeVisible();
+    await art.locator(".kc-name").hover();
+    await expect(popup).toHaveCount(0);
+    await hover.getByLabel("Use Overlay Button Instead of Hover").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(plain.locator(button)).toBeVisible();
+    await expect(art.locator(button)).toHaveCount(0);
+    await overlays.getByLabel("Disable on User Profiles").check();
+    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(plain.locator(badge)).toHaveCount(0);
+    await expect(plain.locator(button)).toBeVisible();
+    await hover.getByLabel("Disable on User Profiles").check();
+    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(plain.locator(button)).toHaveCount(0);
+    await navigatePulsar("/collection");
+    await expect(plain.locator(badge)).toBeVisible();
+    await expect(plain.locator(button)).toBeVisible();
+    await expect(art.locator(badge)).toHaveCount(0);
+    await expect(art.locator(button)).toHaveCount(0);
+  } finally {
+    await options.close();
+    await questCard.evaluate(remove => remove());
+  }
 });
 
 test("overlay button: setting defaults off, cancels drafts, saves independently, and follows the tooltip master", async () => {
@@ -1008,6 +1163,83 @@ test("overlay button: native multi-select and dialog pickers are not selected by
   await expect(tooltipButton()).toBeFocused();
   await page.unroute("https://kosmora.io/collection");
 });
+
+for (const surface of ["Collection", "What Goes"]) {
+  test(`tooltip button scrolling prioritizes visible cards on ${surface}`, async () => {
+    const fusion = surface === "What Goes";
+    const url = "https://kosmora.io/" + (fusion ? "fusion" : "collection") + "?buttonTiming=1";
+    await pulsarSettings({
+      useOverlayButtonInsteadOfHover: !fusion, fusionReviewOverlayButton: fusion,
+      cardOverlaysEnabled: false, fusionSettingsEnabled: true,
+    });
+    const cards = Array.from({ length: 360 }, (_, i) =>
+      `<li>${face("42", "Card " + i)}</li>`).join("");
+    const body = `<style>*{box-sizing:border-box}body,ul{margin:0;padding:0}
+      dialog{padding:0;width:80vw} ul{display:grid;grid-template-columns:repeat(6,1fr);list-style:none}
+      dialog ul{height:60vh;overflow:auto} li{height:${fusion ? 15 : 25}vh;padding:12px}
+      article{position:relative;height:100%}.kc-img{width:12px;height:12px}</style>
+      <dialog aria-label="What Goes"></dialog><template><ul data-testid="mf-list">${cards}</ul></template>`;
+    await page.route(url, route => route.fulfill({ contentType: "text/html", body }));
+    try {
+      await page.goto(url);
+      await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+      const timing = await page.evaluate(async fusion => {
+        const frame = () => new Promise<number>(requestAnimationFrame);
+        const dialog = document.querySelector("dialog")!;
+        const parent = fusion ? dialog : document.body;
+        let previous = await frame();
+        parent.append(document.querySelector("template")!.content.cloneNode(true));
+        if (fusion) dialog.showModal();
+        const grid = parent.querySelector("ul")!;
+        grid.addEventListener("click", () => grid.dataset.nativeClick = "1");
+        const scroller = fusion ? grid : document.scrollingElement!;
+        const tiles = Array.from(grid.children);
+        const intervals: number[] = [];
+        const tick = async () => {
+          const now = await frame();
+          intervals.push(now - previous);
+          previous = now;
+        };
+        async function measure(row: number) {
+          const start = performance.now();
+          scroller.scrollTop = tiles[0].clientHeight * row;
+          const visible = tiles.slice(row * 6, (row + 4) * 6);
+          for (let frames = 0; performance.now() - start < 5000; frames++) {
+            if (visible.every(tile => {
+              const host = tile.querySelector("[data-kosmore-tooltip-buttons]");
+              const button = host?.shadowRoot?.querySelector("button");
+              if (!button || button.hidden || button.disabled) return false;
+              const rect = button.getBoundingClientRect();
+              return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === host;
+            })) return { frames, ms: Math.round(performance.now() - start) };
+            await tick();
+          }
+          throw new Error("Visible tooltip buttons never became clickable at row " + row);
+        }
+        const opening = await measure(0);
+        await tick();
+        await tick();
+        const scroll = await measure(1);
+        const jump = await measure(48);
+        const reverse = await measure(0);
+        for (let i = 0; i < 18; i++) await tick();
+        intervals.sort((a, b) => a - b);
+        return { opening, scroll, jump, reverse, frameP95: intervals[Math.ceil(intervals.length * .95) - 1] };
+      }, fusion);
+      console.log(surface, "tooltip readiness", JSON.stringify(timing));
+      if (!process.env.KOSMORE_TEST_BUNDLE) {
+        expect(timing.scroll.frames).toBe(0);
+        expect(timing.jump.frames).toBeLessThanOrEqual(2);
+        expect(timing.reverse.frames).toBe(0);
+      }
+      await page.getByRole("button", { name: "Open card tooltip for Card 288", exact: true }).click();
+      await expect(page.locator("#kosmore-root")).toHaveAttribute("aria-label", "KosMore · Card 288");
+      await expect(page.locator("[data-native-click]")).toHaveCount(0);
+    } finally {
+      await page.unroute(url);
+    }
+  });
+}
 
 test("overlay button: follows replaced cards and scroll clipping without changing native layout", async () => {
   await enableTooltipButtons();
@@ -3545,6 +3777,45 @@ test("auto-skip on next pack works by mouse and hotkey and leaves rare-pack warn
   await expect(body).not.toHaveAttribute("data-skip", "1");
 });
 
+for (const [name, switches] of [
+  ["pack hotkeys off", { hotkeysEnabled: true, packOpeningHotkeysEnabled: false }],
+  ["all hotkeys off", { hotkeysEnabled: false, packOpeningHotkeysEnabled: true }],
+] as const) {
+  test(`pack automation saves and runs with ${name}`, async () => {
+    await pulsarSettings(switches);
+    const tab = await context.newPage();
+    try {
+      await tab.goto(`chrome-extension://${extensionId}/options.html#pack-openings`);
+      const behavior = tab.locator("#pack-openings");
+      const autoSkip = behavior.getByRole("checkbox", { name: "Auto-skip on next pack" });
+      const autoDismiss = behavior.getByRole("checkbox", { name: "Auto-dismiss found pack" });
+      await expect(behavior.getByRole("checkbox", { name: "Any key dismisses found pack" })).toBeDisabled();
+      await autoSkip.check();
+      await autoDismiss.check();
+      await behavior.getByRole("button", { name: "Save" }).click();
+      await expect(behavior.getByRole("status")).toContainText("Saved");
+      await tab.reload();
+      await expect(autoSkip).toBeChecked();
+      await expect(autoDismiss).toBeChecked();
+
+      const nextId = "75fd28ca-5bdb-4108-b4ca-0c36632b80b0";
+      await tab.goto(`https://kosmora.io/packs/open?id=${OPENING}&packHotkeys=1&autoSkipCase=normal&nextOpening=${nextId}`);
+      await expect(tab.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+      await tab.getByRole("button", { name: "Skip", exact: true }).click();
+      const body = tab.locator("body");
+      await expect(body).toHaveAttribute("data-dismiss", "2");
+      const notices = tab.getByRole("list", { name: "Found packs" });
+      await expect(notices.getByText("Rogue Pack")).toBeVisible();
+      await expect(notices.getByText("Mega Pack")).toBeVisible();
+      await tab.getByRole("button", { name: "Open the next pack" }).click();
+      await expect(body).toHaveAttribute("data-skip", "2");
+      await expect(tab.locator(".ko-summary")).toBeVisible();
+    } finally {
+      await tab.close();
+    }
+  });
+}
+
 test("auto-dismiss closes both found-pack alerts while keeping both summary notices", async () => {
   await pulsarSettings({
     packOpeningsEnabled: false,
@@ -3570,6 +3841,23 @@ test("auto-dismiss closes both found-pack alerts while keeping both summary noti
   await expect(notices.getByText("Mega Pack", { exact: true })).toBeVisible();
   await page.locator(".ko-grid-open").first().click();
   await expect(page.locator("dialog")).toBeVisible();
+});
+
+test("Pack Openings off pauses auto-skip and auto-dismiss", async () => {
+  await pulsarSettings({
+    packOpeningsEnabled: false,
+    autoSkipOpening: true,
+    autoDismissFoundPack: true,
+  });
+  const nextId = "9de6c599-23f6-4497-bbfd-4e2e98dfe574";
+  await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&packHotkeys=1&autoSkipCase=normal&nextOpening=${nextId}`);
+  await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await page.locator(".ko-drop-rogue").getByRole("button", { name: "Continue" }).click();
+  await page.locator(".ko-drop-mega").getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Open the next pack" }).click();
+  await expect(page.locator(".ko-pack-ready")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-skip", "1");
 });
 
 test("a late Rogue Pack prompt leaves the fifth hotkey-selected card and its pinned tooltip in place", async () => {
@@ -4211,6 +4499,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
       ["Card Overlays", "card-overlays"],
       ["Pack Openings", "pack-openings"],
       ["Sales Overlay", "sales-overlay"],
+      ["Collection Views", "collection-views"],
       ["Fusion", "fusion"],
       ["Social", "social"],
       ["Hotkeys", "hotkeys"],
@@ -4281,7 +4570,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
     ).not.toBeChecked();
     await expect(
       options.locator(".settings-group-heading").getByRole("switch", { includeHidden: true }),
-    ).toHaveCount(15);
+    ).toHaveCount(16);
     for (const [name, id] of [
       ["Show on social page", "socialRemindersEnabled"],
       ["Show on profile page", "profileRemindersEnabled"],
@@ -8659,6 +8948,159 @@ test("sales badges fill only their own controlled batch price fields with indepe
     await page.unroute("**/api/auctions?**");
   }
 });
+test("Every Card quick prices fill shared rows, cap single buttons at half width, and center Duration in the wide layout", async () => {
+  await pulsarSettings({ showSalesMedian: true, salesDiscountEnabled: true });
+  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+  const globals = page.locator(".bsell-globals");
+  const panel = globals.locator("[data-kosmore-batch-prices]");
+  const buttons = panel.locator(".buttons button");
+  await expect(panel.getByText("Quick Prices", { exact: true })).toBeVisible();
+  await expect(buttons).toHaveCount(5);
+  const originalViewport = page.viewportSize()!;
+  try {
+    for (const width of [1100, 585, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const duration = (await globals.locator(".fld").first().boundingBox())!;
+      const every = (await globals.locator(".fld").last().boundingBox())!;
+      if (width >= 900) {
+        expect(every.x).toBeGreaterThan(duration.x + duration.width);
+        expect(Math.abs(duration.y + duration.height / 2 - every.y - every.height / 2)).toBeLessThan(1);
+      } else {
+        expect(every.y).toBeGreaterThan(duration.y + duration.height);
+      }
+      const rows = new Map<number, DOMRect[]>();
+      for (const box of await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) {
+        const row = rows.get(box.y) ?? [];
+        row.push(box);
+        rows.set(box.y, row);
+      }
+      if (width === 1100) expect([...rows.values()].map(row => row.length)).toEqual([3, 2]);
+      if (width === 585) expect([...rows.values()].map(row => row.length)).toEqual([4, 1]);
+      for (const row of rows.values()) {
+        expect(Math.abs(row[0].left - every.x)).toBeLessThan(1);
+        const expectedWidth = row.length === 1 ? every.width / 2 : every.width;
+        expect(Math.abs(row.at(-1)!.right - every.x - expectedWidth)).toBeLessThan(1);
+        for (let i = 1; i < row.length; i++)
+          expect(row[i].left - row[i - 1].right).toBeCloseTo(8, 0);
+      }
+      const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
+      expect(custom.width).toBeCloseTo(every.width, 0);
+      expect(custom.height).toBe((await buttons.first().boundingBox())!.height);
+      const caption = (await panel.getByText("Coming Soon").boundingBox())!;
+      expect(caption.y).toBeGreaterThan(custom.y);
+      expect(caption.y + caption.height).toBeLessThan(custom.y + custom.height);
+    }
+  } finally {
+    await page.setViewportSize(originalViewport);
+  }
+});
+
+test("Every Card quick prices include filtered and offscreen cards and flag missing values", async () => {
+  await pulsarSettings({ showSalesMedian: true, salesMedianAdjustment: -1, salesLastSaleSetsPrice: false });
+  const details = serviceDetails("46");
+  const fixture = await mockServiceCards(worker, [
+    { card: parseServicesCard(serviceDetails("42"), "42") },
+    { card: parseServicesCard({
+    ...details,
+    sales: {
+      ...details.sales,
+      fullart: { ...details.sales.plain, last30Days: { count: 3, median: "18000000" } },
+    },
+    auctions: [{ ...details.auctions[0], finish: "fullart", price: "20000000" }],
+    }, "46") },
+  ]);
+  try {
+    await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+    const panel = page.locator(".bsell-globals .bsell-all + [data-kosmore-batch-prices]");
+    const custom = panel.getByRole("button", { name: "Use Custom Pricing" });
+    await expect(custom).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Last Sale", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Discount", exact: true })).toHaveCount(0);
+    await expect(custom).toBeDisabled();
+    await expect(custom.getByText("Coming Soon", { exact: true })).toBeVisible();
+    const rows = page.locator(".bsell-row");
+    await page.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(".bsell-row:last-child")!;
+      const list = row.parentElement!;
+      row.remove();
+      row.style.marginTop = "200vh";
+      const notice = document.createElement("p");
+      notice.className = "bsell-shown";
+      const showAll = document.createElement("button");
+      showAll.className = "link-btn";
+      showAll.onclick = () => { list.append(row); notice.remove(); };
+      notice.append(showAll);
+      list.before(notice);
+    });
+    await panel.getByRole("button", { name: "Median", exact: true }).click();
+    await expect(rows.nth(1).locator("input")).toHaveValue("17");
+    await expect(rows.first().locator("input")).toHaveValue("12.00");
+    const warnings = rows.first().getByRole("list", { name: "Unavailable quick prices" });
+    await expect(warnings.getByRole("listitem")).toHaveText(["No Median available"]);
+    await expect(panel.getByRole("status")).toContainText("Some cards did not have an available value");
+    await rows.first().locator("input").fill("7");
+    await expect(panel.getByRole("status")).toBeHidden();
+    await expect(warnings).toHaveCount(0);
+    await panel.getByRole("button", { name: "Lowest Listed", exact: true }).click();
+    await expect(rows.nth(1).locator("input")).toHaveValue("20");
+    await pulsarSettings({ salesLastSaleSetsPrice: true });
+    await panel.getByRole("button", { name: "Last Sale", exact: true }).click();
+    await expect(rows.nth(1).locator("input")).toHaveValue("6.5");
+    await expect(page.locator("body")).not.toHaveAttribute("data-submitted", "true");
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
+});
+
+test("Every Card retains distinct missing sources when a later quick price succeeds", async () => {
+  await pulsarSettings({ showSalesMedian: true });
+  const details = serviceDetails("46");
+  const fixture = await mockServiceCard(worker, parseServicesCard({
+    ...details,
+    auctions: [{ ...details.auctions[0], finish: "fullart", price: "20000000" }],
+  }, "46"));
+  try {
+    await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+    const panel = page.locator("[data-kosmore-batch-prices]");
+    await expect(panel.getByRole("button", { name: "Median", exact: true })).toBeVisible();
+    await panel.evaluate(host => {
+      const buttons = [...host.shadowRoot!.querySelectorAll<HTMLButtonElement>(".buttons button")];
+      for (const label of ["Last Sale", "Median", "Last Sale", "Lowest Listed"])
+        buttons.find(button => button.textContent === label)!.click();
+    });
+    const row = page.locator(".bsell-row").nth(1);
+    const list = row.getByRole("list", { name: "Unavailable quick prices" });
+    await expect(row.locator("input")).toHaveValue("20");
+    const success = row.locator("[data-kosmore-price-source]");
+    await expect(success).toHaveText("Lowest Listed · 20 Kosmo");
+    await expect(success).toHaveCSS("color", "rgb(130, 223, 162)");
+    await expect(list.getByRole("listitem")).toHaveText(["No Last Sale available", "No Median available"]);
+    await expect(list.locator("li > svg")).toHaveCount(2);
+    const close = (await row.locator(".bsell-x").boundingBox())!;
+    const warnings = (await list.boundingBox())!;
+    expect(warnings.y).toBeGreaterThanOrEqual(close.y + close.height);
+    expect(warnings.x + warnings.width).toBeCloseTo(close.x + close.width, 0);
+    const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
+    const summary = (await panel.getByRole("status").boundingBox())!;
+    expect(summary.y).toBeGreaterThanOrEqual(custom.y + custom.height);
+    await panel.getByRole("button", { name: "Median", exact: true }).click();
+    await expect(success).toHaveText("Lowest Listed · 20 Kosmo");
+    await row.getByRole("button", { name: "Suggested price for Andromeda" }).click();
+    await expect(success).toHaveText("Suggested · 18.00 Kosmo");
+    await row.getByRole("button", { name: /^Lowest Listed:/ }).click();
+    await expect(success).toHaveText("Lowest Listed · 20 Kosmo");
+    await page.locator(".bsell-all").getByRole("button", { name: "Suggested prices" }).click();
+    await expect(success).toHaveText("Suggested prices · 18.00 Kosmo");
+    const other = page.locator(".bsell-row").first().locator("[data-kosmore-price-source]");
+    await expect(other).toHaveText("Suggested prices · 18.00 Kosmo");
+    await row.locator("input").fill("21");
+    await expect(success).toHaveCount(0);
+    await expect(other).toHaveCount(1);
+  } finally {
+    await fixture.evaluate(remove => remove());
+  }
+});
+
 test("my last listing fills only its card, shares sale settings, and uses starting prices on both sale screens", async () => {
   let reads = 0;
   await page.route("**/api/me/auctions?**", (route) => {
@@ -8742,6 +9184,8 @@ test("my last listing fills only its card, shares sale settings, and uses starti
     await group.getByRole("button", { name: "Save", exact: true }).click();
     await first.getByRole("button", { name: /^My Last Listing: \$17/ }).click();
     await expect(first.locator("input")).toHaveValue("17");
+    await page.getByRole("button", { name: "My Last Listing", exact: true }).click();
+    await expect(second.locator("input")).toHaveValue("22.876544");
     const click = group.getByRole("switch", {
       name: "Set price when My Last Listing is clicked",
       exact: true,
@@ -8779,7 +9223,7 @@ test("my last listing fills only its card, shares sale settings, and uses starti
     expect(writeRequests).toBe(0);
     account = "OtherPlayer";
     await page.evaluate(() => fetch("/api/me").then((r) => r.json()));
-    await expect(page.locator(".price-badge.history")).toContainText("—");
+    await expect(page.locator(".price-badge.history")).toHaveText(/^My Last Listing: (?:—|No recorded listing)$/);
     expect(reads).toBe(0);
     await group
       .getByLabel("Show My Last Listing price", { exact: true })
@@ -9224,6 +9668,7 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     const offset = await controlsOffset();
     await prices.first().click();
     await expect(start).toHaveValue("20");
+    await expect(row.locator("[data-kosmore-price-source]")).toHaveText("Quick Price $2.25 · 20 Kosmo");
     await expect(rowWarning).toHaveText("Below Epic minimum of 40");
     await expect(rowWarning).toHaveCSS("color", "rgb(255, 130, 139)");
     expect(await controlsOffset()).toBeCloseTo(offset, 1);
@@ -9246,6 +9691,7 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     expect(summaryBox.y - submitBox.y - submitBox.height).toBeCloseTo(4, 0);
     await prices.last().click();
     await expect(start).toHaveValue("50");
+    await expect(row.locator("[data-kosmore-price-source]")).toHaveText("Quick Price $50 · 50 Kosmo");
     await expect(rowWarning).toHaveCount(0);
     await expect(summary).toHaveCount(0);
     await start.fill("30");
@@ -9340,6 +9786,9 @@ test("Discount uses saved unsold listings on both sell screens without refreshin
     );
     const first = page.locator(".bsell-row").first();
     await expect(first.locator(historyButtons)).toBeVisible();
+    await page.getByRole("button", { name: "Discount", exact: true }).click();
+    await expect(first.locator("input")).toHaveValue("76.5");
+    await expect(page.locator(".bsell-row").nth(1).getByText("No Discount available", { exact: true })).toBeVisible();
     await first
       .getByRole("button", { name: "Discount: $76.5", exact: true })
       .click();
@@ -11529,6 +11978,48 @@ test("Collection and Albums price warnings have separate switches and finish thr
     await options.close();
   }
 });
+
+for (const surface of ["pack summary", "Fusion results"]) {
+  test(`${surface} recolors only New For You frames with a price warning`, async () => {
+    const pack = surface === "pack summary";
+    const url = pack ? "https://kosmora.io/packs/open?newFrame=1" : "https://kosmora.io/fusion?newFrame=1";
+    const framed = (card: string, discovery = false) => `<li>
+      <div class="ko-new-box ko-new-on${discovery ? " ko-new-star" : ""}">${card}</div>
+      <span class="ko-new-caption${discovery ? " ko-new-disc" : ""}"><span class="ko-new-word">${discovery ? "New For Everyone" : "New For You"}</span></span>
+    </li>`;
+    const body = `<style>
+      .ko-new-on::after { content:""; border:1.5px solid #ffe7a0; --ring:0 0 8px gold; box-shadow:var(--ring) }
+      .ko-new-caption { color:#ffe29a }
+    </style><main class="${pack ? "ko-summary" : "fu-screen"}"><ul class="${pack ? "ko-grid" : "fh-grid"}">
+      ${framed(face())}${framed(face("42", "Northern Lights", "kc-rare kc-fa"))}${framed(face(), true)}
+    </ul></main>`;
+    const cached = await mockServiceCard(worker, parseServicesCard(serviceDetails("42"), "42"));
+    await page.route(url, route => route.fulfill({ contentType: "text/html", body }));
+    try {
+      await pulsarSettings({ packShowPriceWarning: true, packWarningThreshold: 1, fusionWarningThreshold: 1 });
+      await page.goto(url);
+      const cards = page.locator("main li");
+      const warning = pack ? "data-kosmore-pack-price-warning" : "data-kosmore-fusion-price-warning";
+      await expect(page.locator(`[${warning}]`)).toHaveCount(2);
+      const frameColor = (index: number) => cards.nth(index).locator(".ko-new-box").evaluate(
+        frame => getComputedStyle(frame, "::after").borderTopColor,
+      );
+      const words = cards.locator(".ko-new-word");
+      await expect(words.nth(0)).toHaveCSS("color", "rgb(255, 69, 79)");
+      expect(await frameColor(0)).toBe("rgb(255, 69, 79)");
+      for (const index of [1, 2]) {
+        await expect(words.nth(index)).toHaveCSS("color", "rgb(255, 226, 154)");
+        expect(await frameColor(index)).toBe("rgb(255, 231, 160)");
+      }
+      await pulsarSettings({ showPriceWarning: false });
+      await expect(words.first()).toHaveCSS("color", "rgb(255, 226, 154)");
+      expect(await frameColor(0)).toBe("rgb(255, 231, 160)");
+    } finally {
+      await page.unroute(url);
+      await cached.evaluate(remove => remove());
+    }
+  });
+}
 
 test("Pack Openings price warning uses its own saved threshold only on summary cards", async () => {
   const details = serviceDetails("42");

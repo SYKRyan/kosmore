@@ -1,5 +1,4 @@
 import type { Settings } from "../shared/types";
-import { readSettings, saveSettings } from "../shared/settings";
 import { button, el } from "./ui";
 import { disclosureIcon, headerIcon, pinIcon } from "./icons";
 import css from "./trade-interest.css?inline";
@@ -180,9 +179,9 @@ export class TradeNotes {
     ]);
     pins.forEach((pin) => (pin.disabled = true));
     try {
-      const settings = await readSettings();
       if (this.disposed) return;
-      await saveSettings({ ...settings, tradeNotesPinned: pinned });
+      const result = await chrome.runtime.sendMessage({ op: "tradeNotesPin", pinned });
+      if (!result?.ok) throw new Error("Pin change failed.");
     } catch {
       const root = this.popup?.shadowRoot ?? this.inline;
       root.querySelector(".notes-error")?.remove();

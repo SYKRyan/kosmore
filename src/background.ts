@@ -1,3 +1,4 @@
+import { applyViewChange } from "./shared/collection-write";
 import { isRequest, type Result, type Session } from "./shared/messages";
 import { messageOf } from "./shared/types";
 import {
@@ -7,11 +8,25 @@ import {
   POPUP_SESSION_PREFIX,
   FRIEND_POPUP_SESSION_PREFIX,
 } from "./shared/popup-layout";
-import { readSettings, saveSettings } from "./shared/settings";
+import { readSettings, saveSettings, withSettingsLock } from "./shared/settings";
 import { installListingBackground } from "./listing-background";
 import { installServicesBackground } from "./services-background";
 installListingBackground(installServicesBackground());
 let layoutWrites = Promise.resolve();
+
+chrome.runtime.onMessage.addListener((message,sender,respond) => {
+  if (!["collectionViewChange", "tradeNotesPin"].includes(message?.op) || sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
+      !sender.tab || !sender.url?.startsWith("https://kosmora.io/")) return false;
+  const write = withSettingsLock(async () => {
+    const settings = await readSettings();
+    if (message.op === "collectionViewChange") applyViewChange(settings,message.change);
+    else if (typeof message.pinned === "boolean") settings.tradeNotesPinned = message.pinned;
+    else throw new Error("Invalid pin setting.");
+    await saveSettings(settings);
+  });
+  void write.then(() => respond({ok:true}), error => respond({ok:false,error:messageOf(error)}));
+  return true;
+});
 chrome.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
   void chrome.tabs.sendMessage(tabId, { op: "browserZoomChanged", zoom: newZoomFactor })
     .catch(() => {}); // Only a loaded game tab has a receiver.
@@ -69,11 +84,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         return state;
       }
       const change = message.change;
+      const target = message.op === "popupLayout" ? message.view : undefined;
       if (change.tab !== undefined) state.tab = change.tab;
       if (change.pinned !== undefined) state.pinned = change.pinned;
-      if (change.position) state.position = parsePopupPosition(change.position);
+      if (change.position && !target) state.position = parsePopupPosition(change.position);
       await chrome.storage.session.set({ [key]: state });
-      if (!friendPopup && (change.pinned !== undefined || change.position))
+      if (!friendPopup && (change.pinned !== undefined || (change.position && !target)))
         await chrome.storage.local.set({
           [POPUP_PIN_KEY]: { pinned: state.pinned, position: state.position },
         });
@@ -82,17 +98,30 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         change.width !== undefined ||
         change.height !== undefined
       ) {
-        const settings = await readSettings();
-        if (change.position)
-          settings[friendPopup ? "friendTooltipPosition" : "popupPosition"] =
-            parsePopupPosition(change.position);
-        if (change.width !== undefined)
-          settings[friendPopup ? "friendTooltipWidth" : "popupWidth"] =
-            Math.round(change.width);
-        if (change.height !== undefined)
-          settings[friendPopup ? "friendTooltipHeight" : "popupHeight"] =
-            Math.round(change.height);
-        await saveSettings(settings);
+        await withSettingsLock(async () => {
+          const settings = await readSettings();
+          if (target) {
+            const view = settings.collectionViews[target.account]?.views.find(v => v.id === target.id);
+            if (settings.collectionViewsEnabled && view?.enabled && view.tooltip?.enabled) {
+              const layout = view.tooltip.settings;
+              if (change.position) layout.popupPosition = parsePopupPosition(change.position);
+              if (change.width !== undefined) layout.popupWidth = Math.round(change.width);
+              if (change.height !== undefined) layout.popupHeight = Math.round(change.height);
+              await saveSettings(settings);
+            }
+            return;
+          }
+          if (change.position)
+            settings[friendPopup ? "friendTooltipPosition" : "popupPosition"] =
+              parsePopupPosition(change.position);
+          if (change.width !== undefined)
+            settings[friendPopup ? "friendTooltipWidth" : "popupWidth"] =
+              Math.round(change.width);
+          if (change.height !== undefined)
+            settings[friendPopup ? "friendTooltipHeight" : "popupHeight"] =
+              Math.round(change.height);
+          await saveSettings(settings);
+        });
       }
       return state;
     });

@@ -9,6 +9,7 @@ it("reads every domain and preserves family IDs, names and commas", () => {
     id: "animals.waterfowl",
     name: "Ducks, Geese and Swans",
     domainName: "Animals",
+    domainId: "animals",
   });
   expect(matchFamily(choices, "cinema")?.name).toBe("Cinéma");
   expect(matchFamily(choices, "Invented family")).toBeUndefined();

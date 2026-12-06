@@ -1,0 +1,671 @@
+.kmv-popup,
+.kmv-dialog {
+  box-sizing: border-box;
+  color: var(--kmv-text, #f7f1ff);
+  background: var(--kmv-footer, #1c172e);
+  border: 1px solid var(--kmv-border, #5f4c77);
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+}
+.kmv-head,
+.kmv-actions,
+.kmv-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kmv-head {
+  justify-content: space-between;
+}
+.kmv-head strong {
+  color: var(--kmv-accent, #dec17f);
+  font-size: 12px;
+}
+.kmv-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.kmv-pair {
+  position: relative;
+  gap: 0;
+  min-width: 0;
+}
+.kmv-popup button,
+.kmv-dialog button {
+  font: inherit;
+  color: inherit;
+  background: var(--kmv-button, #2c2443);
+  border: 1px solid var(--kmv-border, #695978);
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 5px 10px;
+}
+.kmv-popup button:hover,
+.kmv-dialog button:hover {
+  border-color: var(--kmv-accent, #dec17f);
+}
+.kmv-popup button:focus-visible,
+.kmv-trigger:focus-visible,
+.kmv-dialog :focus-visible {
+  outline: 2px solid var(--kmv-accent, #f1d28d);
+  outline-offset: 2px;
+}
+.kmv-icon {
+  display: inline-block;
+  flex: none;
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  direction: ltr;
+  font-variation-settings:
+    "FILL" 0,
+    "wght" 400,
+    "GRAD" 0,
+    "opsz" 24;
+}
+.kmv-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kmv-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  position: relative;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #0000004d;
+  box-shadow: inset 0 0 0 1px #ffffff0f;
+}
+.kmv-bar .kmv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+  overflow: clip;
+  overflow-clip-margin: 3px;
+}
+.kmv-view-choices {
+  display: contents;
+}
+.kmv-bar .kmv-pair {
+  display: flex;
+  flex: 1 1 auto;
+  max-width: 100%;
+  border-radius: 12px;
+}
+.kmv-bar .ui-seg-btn,
+.kmv-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  box-sizing: border-box;
+  color: var(--text-2, #beb9d3);
+  background: transparent;
+  cursor: pointer;
+  font: 800 0.85rem/1.1 var(--font-sans, system-ui, sans-serif);
+}
+.kmv-bar .ui-seg-btn {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: 100%;
+  gap: 4px;
+}
+.kmv-bar .kmv-pair:has(.kmv-edit) .kmv-tab {
+  padding-inline-end: 24px;
+}
+.kmv-bar .ui-seg-btn:hover {
+  color: white;
+  background: #ffffff0a;
+}
+.kmv-bar .kmv-tab[aria-selected="true"],
+.kmv-preview,
+.kmv-popup .kmv-tab[aria-pressed="true"] {
+  background: linear-gradient(
+    180deg,
+    var(--gold-1, #fff0bd),
+    var(--gold-2, #f1c66b)
+  );
+  color: var(--accent-ink, #261b0d);
+}
+.kmv-bar .kmv-create,
+.kmv-popup .kmv-create {
+  color: var(--gold-2, #f1c66b);
+  background: #eab94910;
+}
+.kmv-bar .kmv-save {
+  color: var(--gold-1, #ffe9ab);
+}
+.kmv-bar :is(.kmv-save, .kmv-create) {
+  flex: none;
+}
+.kmv-bar .kmv-save-actions {
+  display: flex;
+  gap: 3px;
+  flex: none;
+  margin-inline-start: auto;
+}
+.kmv-bar .kmv-view-choices + .kmv-save-actions {
+  padding-inline-start: 9px;
+}
+.kmv-bar .kmv-pin::before,
+.kmv-view-choices:has(+ .kmv-save-actions) > .kmv-pair:last-child::after {
+  content: "";
+  position: absolute;
+  inset-block: 8px;
+  border-inline-start: 1px solid rgb(190 185 211 / 22%);
+  pointer-events: none;
+}
+/* A wrapped action group leaves the last view at the row edge, clipping its divider. */
+.kmv-view-choices:has(+ .kmv-save-actions) > .kmv-pair:last-child::after {
+  inset-inline-start: calc(100% + 6px);
+}
+.kmv-bar .kmv-pin,
+.kmv-pair .kmv-edit,
+.kmv-head .kmv-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  line-height: 1;
+  color: var(--text-2, #beb9d3);
+  cursor: pointer;
+}
+.kmv-bar .kmv-pin {
+  --kmv-pin-highlight: #ff767e;
+  position: relative;
+  align-self: stretch;
+  min-height: 44px;
+}
+.kmv-bar .kmv-pin::before {
+  inset-inline-start: 0;
+}
+.kmv-pin:is(:hover, :focus-visible) > svg {
+  color: var(--kmv-pin-highlight, var(--gold-2, #f1c66b));
+  stroke-width: 2.2;
+}
+.kmv-pair .kmv-edit {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.kmv-bar .kmv-edit {
+  inset-inline-end: 1px;
+  padding: 4px;
+  opacity: 0;
+}
+.kmv-bar .kmv-pair:hover .kmv-edit,
+.kmv-bar .kmv-pair:focus-within .kmv-edit {
+  opacity: 1;
+}
+.kmv-tab:is([aria-selected="true"], [aria-pressed="true"]) + .kmv-edit {
+  --kmv-pencil-highlight: #00665e;
+  color: var(--accent-ink, #261b0d);
+}
+.kmv-edit:is(:hover, :focus-visible) .kmv-icon {
+  color: var(--kmv-pencil-highlight, #42efdc);
+  font-variation-settings: "FILL" 1;
+}
+.kmv-edit .kmv-icon {
+  font-size: 14px;
+}
+.kmv-bar button:focus-visible {
+  outline: 3px solid var(--focus, #ffe29b);
+  outline-offset: -3px;
+}
+.kmv-popup .kmv-tabs {
+  display: flex;
+  gap: 4px;
+}
+.kmv-popup :is(.kmv-tab, .kmv-save, .kmv-create) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.kmv-preview {
+  width: 100%;
+  cursor: default;
+  margin-block: 6px;
+}
+.kmv-icon-message:not(:empty) {
+  display: block;
+  color: #ffb7b7;
+}
+#collection-views .album-name > .kmv-icon {
+  vertical-align: middle;
+  margin-inline-end: 6px;
+}
+.kmv-bar .kmv-status {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 100%;
+  color: var(--gold-1, #ffe9ab);
+  background: #1c172e;
+  padding: 2px 6px;
+  border-radius: 4px;
+  z-index: 1;
+}
+@media (max-width: 700px) {
+  .kmv-bar .ui-seg-btn {
+    font-size: 0.8rem;
+  }
+  .kmv-bar .kmv-icon {
+    font-size: 16px;
+  }
+  .kmv-bar .kmv-pair:has(.kmv-edit) .kmv-tab {
+    padding-inline: 6px 24px;
+  }
+}
+@media (hover: none) {
+  .kmv-bar .kmv-edit {
+    opacity: 1;
+  }
+}
+.kmv-trigger.kosmore-label {
+  background: transparent;
+  border: 0;
+  color: #dec17f;
+  font: 600 10px/1.5 system-ui;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.kmv-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border-radius: 12px;
+  padding: 12px;
+  width: min(300px, calc(100vw - 16px));
+  max-height: 70vh;
+  overflow: auto;
+  box-shadow: 0 8px 28px #08041388;
+}
+.kmv-popup .kmv-tabs {
+  align-items: stretch;
+  flex-direction: column;
+  margin: 8px 0;
+}
+.kmv-popup .kmv-tab {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.kmv-popup .kmv-pair:has(.kmv-edit) .kmv-tab {
+  padding-inline-end: 36px;
+}
+.kmv-popup .kmv-edit {
+  inset-inline-end: 4px;
+  width: 28px;
+  height: 24px;
+}
+.kmv-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: 88vh;
+  margin: auto;
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--kmv-surface, #171426);
+  box-shadow: 0 12px 48px #0008;
+}
+.kmv-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.kmv-dialog::backdrop {
+  background: var(--kmv-backdrop, #090615b8);
+}
+.kmv-dialog h2 {
+  font: 600 23px/1.25 Georgia, serif;
+  margin: 0;
+  padding: 16px 20px 12px;
+  color: var(--kmv-text, #fff1d4);
+}
+.kmv-dialog label {
+  display: block;
+  margin: 7px 0;
+  color: inherit;
+}
+.kmv-dialog input:not([type="checkbox"], [type="radio"]),
+.kmv-dialog select {
+  box-sizing: border-box;
+  width: 100%;
+  display: block;
+  border: 1px solid var(--kmv-border, #ffffff29);
+  border-radius: 9px;
+  background: var(--kmv-inset, #15122b);
+  color: var(--kmv-text, #f7f1ff);
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.kmv-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+}
+.kmv-dialog .kmv-editor-body {
+  overflow: auto;
+  padding: 2px 16px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kmv-scrollbar, #635674) transparent;
+}
+.kmv-dialog .kmv-details,
+.kmv-dialog .kmv-tab-section {
+  background: var(--kmv-panel, #221d37);
+  border: 1px solid var(--kmv-border, #ffffff15);
+  border-radius: 12px;
+}
+.kmv-dialog .kmv-tab-section {
+  margin-top: 12px;
+}
+.kmv-dialog .kmv-icon-row,
+.kmv-dialog .kmv-catalog {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.kmv-dialog .kmv-details {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+.kmv-dialog .kmv-preferences {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--kmv-divider, #ffffff12);
+}
+.kmv-dialog .kmv-preference {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+@media (max-width: 440px) {
+  .kmv-dialog .kmv-preference {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+.kmv-dialog .kmv-details :is(label, p) {
+  margin: 0;
+}
+.kmv-dialog .kmv-detail-field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.kmv-dialog .kmv-preview {
+  height: 34px;
+  margin: 0;
+  display: flex;
+}
+.kmv-dialog
+  :is(
+    .kmv-icon-message,
+    [role="status"],
+    [role="alert"],
+    .kmv-catalog-status
+  ):empty {
+  display: none;
+}
+.kmv-dialog .kmv-editor-tabs {
+  display: flex;
+  padding: 0 14px;
+  gap: 16px;
+  border-bottom: 1px solid var(--kmv-divider, #ffffff1a);
+}
+.kmv-dialog .kmv-editor-tabs button {
+  padding: 10px 4px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--kmv-muted, #beb5cf);
+  font-weight: 700;
+  background: transparent;
+}
+.kmv-dialog .kmv-editor-tabs [aria-selected="true"] {
+  border-bottom-color: var(--kmv-accent, #f1c66b);
+  color: var(--kmv-accent, #ffe2a0);
+}
+.kmv-dialog .kmv-segments [aria-pressed="true"],
+.kmv-dialog .kmv-segments input:checked + span {
+  background: var(--kmv-selected, linear-gradient(#fff0bd, #f1c66b));
+  color: var(--kmv-on-accent, #251b0e);
+}
+.kmv-dialog [role="tabpanel"] {
+  padding: 8px 14px 14px;
+}
+.kmv-dialog .kmv-overlay-panel > label:first-child {
+  margin-top: 0;
+}
+.kmv-dialog .kmv-filter-group,
+.kmv-dialog .kmv-segment-row,
+.kmv-dialog .kmv-overlay-controls {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.kmv-dialog .kmv-filters {
+  display: grid;
+  gap: 16px;
+}
+.kmv-dialog .kmv-field-caption,
+.kmv-dialog .kmv-filters :is(.kmv-filter-group legend, h3, .kmv-field-label) {
+  color: var(--kmv-muted, #b7afcf);
+  font:
+    700 11px/1.4 system-ui,
+    sans-serif;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  margin: 0;
+  padding: 0;
+}
+.kmv-dialog .kmv-field-label :is(input, select) {
+  margin-top: 6px;
+  color: var(--kmv-text, #faf6ff);
+  font:
+    600 14px/1.4 system-ui,
+    sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.kmv-dialog .kmv-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.kmv-dialog .kmv-pills button {
+  border: 1px solid var(--kmv-border, #ffffff26);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: var(--kmv-tint, #ffffff09);
+  color: var(--kmv-muted, #cac4dd);
+  font-weight: 650;
+}
+.kmv-dialog .kmv-pills .kmv-icon {
+  font-size: 15px;
+  vertical-align: -2px;
+  margin-right: 5px;
+  font-variation-settings: "FILL" 1;
+}
+.kmv-dialog .kmv-show-detail {
+  clear: both;
+  margin: 0 0 4px 26px;
+  font-size: 12px;
+  color: var(--kmv-muted, #b7afcf);
+}
+.kmv-dialog .kmv-pills [aria-pressed="true"] {
+  border-color: var(--kmv-accent, #f1c66b);
+  color: var(--kmv-accent, #fff4d8);
+  background: var(--kmv-accent-tint, #f1c66b1c);
+}
+.kmv-dialog .kmv-show {
+  display: grid;
+  gap: 8px;
+}
+.kmv-dialog .kmv-segment-row {
+  position: relative;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--kmv-tint, #ffffff09);
+  box-shadow: inset 0 0 0 1px var(--kmv-divider, #ffffff12);
+  padding: 12px;
+}
+.kmv-dialog .kmv-segment-row legend {
+  float: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.kmv-dialog .kmv-segment-row .kmv-icon {
+  color: var(--kmv-accent, #f1c66b);
+}
+.kmv-dialog .kmv-segments {
+  clear: both;
+  display: flex;
+  background: var(--kmv-inset, #15122b);
+  padding: 3px;
+  border-radius: 12px;
+}
+.kmv-dialog .kmv-segment-row .kmv-segments {
+  margin-top: 4px;
+}
+.kmv-dialog .kmv-segments button,
+.kmv-dialog .kmv-segments label > span {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  font-weight: 650;
+}
+.kmv-dialog fieldset.kmv-segments {
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--kmv-divider, #ffffff12);
+}
+.kmv-dialog .kmv-segments label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.kmv-dialog .kmv-segments label > span {
+  display: block;
+  padding: 5px 3px;
+  font-size: inherit;
+  color: var(--kmv-muted, #cac4dd);
+  white-space: normal;
+}
+.kmv-dialog .kmv-segments input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.kmv-dialog .kmv-segments input:focus-visible + span {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.kmv-dialog input[type="checkbox"] {
+  accent-color: var(--kmv-accent, #eac66e);
+  margin-right: 8px;
+}
+.kmv-dialog .kmv-overlay-child {
+  padding-inline-start: 18px;
+}
+.kmv-dialog label:has(input:disabled),
+.kmv-dialog fieldset:disabled,
+.kmv-dialog button:disabled {
+  opacity: 0.6;
+}
+.kmv-dialog .kmv-editor-footer {
+  flex: none;
+  padding: 10px 16px;
+  background: var(--kmv-footer, #1c172e);
+  border-top: 1px solid var(--kmv-divider, #ffffff18);
+}
+.kmv-trigger.kosmore-label {
+  cursor: pointer;
+}
+.kmv-trigger.kosmore-label:is(:hover, :focus-visible),
+.kmv-trigger.kosmore-label:is(:hover, :focus-visible) .kosmore-star {
+  color: #42efdc;
+}
+.kmv-pair.kmv-drop-target {
+  outline: 2px solid #42efdc;
+  border-radius: 10px;
+}
+.kmv-pair.kmv-dragging {
+  opacity: 0.55;
+}
+
+.kmv-dialog .kmv-actions button {
+  min-height: 34px;
+  padding-inline: 15px;
+}
+.kmv-dialog .kmv-primary {
+  background: var(--kmv-primary, linear-gradient(180deg, var(--gold-1, #fff0bd), var(--gold-2, #f1c66b)));
+  color: var(--kmv-on-accent, var(--accent-ink, #261b0d));
+}
+.kmv-dialog .kmv-delete {
+  color: #ffc1c5;
+  margin-right: auto;
+}
+.kmv-dialog [role="alert"],
+.kmv-error {
+  color: #ffb7b7;
+}
+.kmv-dialog .hotkey-actions {
+  display: flex;
+  gap: 6px;
+}
+.kmv-dialog .shortcut-clear:enabled {
+  border-color: #e0808b;
+}
+.kmv-dialog .kmv-tooltip-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+  margin-bottom: 10px;
+}
+.kmv-dialog .kmv-tooltip-numbers input {
+  margin-top: 6px;
+}
+.kmv-dialog [hidden] {
+  display: none;
+}

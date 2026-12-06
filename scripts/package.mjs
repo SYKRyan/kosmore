@@ -47,6 +47,8 @@ const required = new Set(
     "services-config.json",
     "link-complete.html",
     "link-complete.js",
+    "fonts/material/LICENSE.txt",
+    ...manifest.web_accessible_resources.flatMap((entry) => entry.resources),
     manifest.background.service_worker,
     manifest.options_ui.page,
     ...manifest.content_scripts.flatMap((entry) => [

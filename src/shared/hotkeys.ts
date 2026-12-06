@@ -130,6 +130,7 @@ export function hotkeyConflict(
   albumHotkeys: PinnedAlbumHotkeys = {},
   albumNames?: ReadonlyMap<string, string>,
   tooltipHotkeys: Hotkeys<HoverTooltipId> = {},
+  views: import("./collection-views").CollectionAccounts = {},
 ): string | undefined {
   const used = new Map<string, string>();
   const entries = [
@@ -145,12 +146,15 @@ export function hotkeyConflict(
   ];
   const conflict = checkConflicts(entries, used);
   if (conflict) return conflict;
-  for (const [account, albums] of Object.entries(albumHotkeys)) {
+  for (const account of new Set([...Object.keys(albumHotkeys), ...Object.keys(views)])) {
+    const albums = Object.hasOwn(albumHotkeys, account) ? albumHotkeys[account] : {};
     const conflict = checkConflicts(
-      Object.entries(albums).map(([id, shortcut]) => ({
+      [...Object.entries(albums).map(([id, shortcut]) => ({
         label: albumNames?.get(id) ?? `Pinned album ${id} (${account})`,
         shortcut,
-      })),
+      })), ...(Object.hasOwn(views, account) ? views[account].views : []).map(view => ({
+        label: "Collection View · " + view.name, shortcut: view.shortcut,
+      }))],
       new Map(used),
     );
     if (conflict) return conflict;

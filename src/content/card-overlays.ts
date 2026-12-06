@@ -385,10 +385,21 @@ export class CardOverlays {
   start() {
     this.lookAhead.start();
     const style = el("style");
-    style.textContent = `[${FUSION_WARNING}], [${PACK_WARNING}], [${COLLECTION_WARNING}], [${ALBUMS_WARNING}] {
-      outline: 3px solid #ff454f !important;
+    const warnedCard = `:is([${FUSION_WARNING}], [${PACK_WARNING}], [${COLLECTION_WARNING}], [${ALBUMS_WARNING}])`;
+    const warnedNewFrame = `.ko-new-box.ko-new-on:not(.ko-new-star):has(${warnedCard})`;
+    const warningRed = "#ff454f";
+    style.textContent = `${warnedCard} {
+      outline: 3px solid ${warningRed} !important;
       outline-offset: 2px;
       box-shadow: 0 0 8px 3px #ff334bb3, 0 0 18px 4px #f3233f66 !important;
+    }
+    ${warnedNewFrame}::after {
+      border-color: ${warningRed};
+      --ring: 0 0 8px 3px #ff334bb3, inset 0 0 14px #ff454f4d;
+    }
+    ${warnedNewFrame} + .ko-new-caption:not(.ko-new-off, .ko-new-disc) {
+      color: ${warningRed};
+      text-shadow: 0 0 10px #ff454fb3, 0 1px 2px #000c;
     }`;
     document.head.append(style);
     observePage((changes) => {
@@ -433,6 +444,9 @@ export class CardOverlays {
         settings.disableCardOverlaysInPulsar ||
       this.settings?.disableCardOverlaysInVortex !==
         settings.disableCardOverlaysInVortex ||
+      this.settings?.disableCardOverlaysOnFullArts !== settings.disableCardOverlaysOnFullArts ||
+      this.settings?.disableCardOverlaysOnUserProfiles !== settings.disableCardOverlaysOnUserProfiles ||
+      this.settings?.disableCardOverlaysInTomes !== settings.disableCardOverlaysInTomes ||
       this.settings?.showOnSaleOverlay !== settings.showOnSaleOverlay ||
       this.settings?.showActiveAuctionsOverlay !==
         settings.showActiveAuctionsOverlay ||
@@ -554,7 +568,7 @@ export class CardOverlays {
     return this.provider.get(
       context.subjectId,
       {
-        ...settingsForPage(settings, location.pathname),
+        ...settingsForPage(settings, location.pathname, context),
         showOnSaleOverlay: false,
         showSaleHistoryOverlay: false,
         showLastSalePriceOverlay: false,
@@ -623,6 +637,7 @@ export class CardOverlays {
       for (const root of cardOverlayCandidates(document, scope)) {
         yield;
         const context = overlayContext(root, document, albumWarnings);
+        if (context?.variant.fullArt && this.settings?.disableCardOverlaysOnFullArts) continue;
         if (context && (!summaryOnly || (context.surface === "summary" && this.summaryStatus?.grid.contains(root)))) {
           if (!isCollectionPage() && this.entries.get(root)?.context.subjectId !== context.subjectId)
             discovered.add(context.subjectId);

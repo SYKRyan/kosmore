@@ -490,14 +490,12 @@ export class PackOpeningHotkeys {
       this.nextPackSkip = undefined;
     const summary = event.target.closest(SUMMARY);
     const next = summary && nextPackButton(summary);
-    const { packOpeningHotkeysEnabled, autoSkipOpening } = this.settings();
     // Both mouse and the Next Pack hotkey activate the same native button.
     if (
       next &&
       next.contains(event.target) && available(next) &&
       !event.defaultPrevented &&
-      packOpeningHotkeysEnabled &&
-      autoSkipOpening &&
+      this.settings().autoSkipOpening &&
       !modal()
     ) {
       this.nextPackSkip = { sourceId: openingId, expires: Date.now() + 15_000 };
@@ -522,12 +520,7 @@ export class PackOpeningHotkeys {
   private autoSkip() {
     const pending = this.nextPackSkip;
     if (!pending) return;
-    const { packOpeningHotkeysEnabled, autoSkipOpening } = this.settings();
-    if (
-      location.pathname !== OPENING_PATH ||
-      !packOpeningHotkeysEnabled ||
-      !autoSkipOpening
-    ) {
+    if (location.pathname !== OPENING_PATH || !this.settings().autoSkipOpening) {
       this.nextPackSkip = undefined;
       return;
     }
@@ -588,9 +581,8 @@ export class PackOpeningHotkeys {
   }
 
   private autoDismissEnabled() {
-    const { packOpeningsEnabled, packOpeningHotkeysEnabled, autoDismissFoundPack } = this.settings();
-    return location.pathname === OPENING_PATH && packOpeningsEnabled &&
-      packOpeningHotkeysEnabled && autoDismissFoundPack;
+    const { packOpeningsEnabled, autoDismissFoundPack } = this.settings();
+    return location.pathname === OPENING_PATH && packOpeningsEnabled && autoDismissFoundPack;
   }
 
   dismissFoundPackAutomatically(dialog?: HTMLElement) {

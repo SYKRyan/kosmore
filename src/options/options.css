@@ -346,7 +346,7 @@ h2 {
 }
 .settings-group-content {
   min-width: 0;
-  margin-block: 0;
+  margin: 0;
   padding: 0;
   border: 0;
 }
@@ -547,6 +547,38 @@ input.section-switch:checked::before {
   grid-row: 1;
   grid-column: 1;
   margin: 0;
+}
+#collection-views .stat-choice .label {
+  grid-template-columns: var(--settings-switch-width) minmax(0, 1fr);
+  column-gap: var(--settings-label-gap);
+  align-items: center;
+}
+#collection-views .album-count {
+  white-space: nowrap;
+  margin-inline-start: 3px;
+}
+/* The shared view editor takes its settings palette here. Its tab preview
+   continues to show the tab as it appears on Collection. */
+.kmv-dialog {
+  --kmv-surface: var(--settings-background);
+  --kmv-panel: #102332;
+  --kmv-footer: #0b1a27;
+  --kmv-inset: var(--settings-background);
+  --kmv-button: linear-gradient(160deg, #1c425b, #112b40);
+  --kmv-primary: linear-gradient(#7ff6e8, #38e8d1 48%, #19b6b2);
+  --kmv-text: var(--settings-text);
+  --kmv-muted: var(--settings-muted);
+  --kmv-accent: var(--settings-highlight-color);
+  --kmv-selected: var(--settings-highlight-color);
+  --kmv-on-accent: var(--settings-background);
+  --kmv-accent-tint: #167b824d;
+  --kmv-tint: #2e617c29;
+  --kmv-border: var(--settings-border);
+  --kmv-divider: var(--settings-border);
+  --kmv-scrollbar: #446375;
+}
+.kmv-dialog::backdrop {
+  --kmv-backdrop: #010910bf;
 }
 .stat-info {
   display: contents;
@@ -994,6 +1026,7 @@ input.section-switch:checked::before {
 .quick-price-add button {
   justify-self: end;
 }
+button.icon-edit,
 button.icon-remove,
 button.icon-pin {
   display: inline-grid;
@@ -1002,11 +1035,16 @@ button.icon-pin {
   height: 31px;
   padding: 0;
 }
+button.icon-edit,
+button.icon-edit:hover:not(:disabled),
 button.icon-remove,
 button.icon-remove:hover:not(:disabled) {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
+}
+button.icon-edit:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--settings-highlight-color);
 }
 button.icon-remove:is(:hover, :focus-visible):not(:disabled) {
   color: #ff767e;

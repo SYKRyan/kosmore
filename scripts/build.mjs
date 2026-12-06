@@ -52,6 +52,13 @@ await build({
 });
 await build({
   ...common,
+  build: { ...common.build, lib: {
+    entry: resolve("src/collection-entry.ts"), name: "KosMoreCollection",
+    formats: ["iife"], fileName: () => "collection.js",
+  } },
+});
+await build({
+  ...common,
   publicDir: "public",
   build: { ...common.build, rollupOptions: { input: resolve("options.html") } },
 });

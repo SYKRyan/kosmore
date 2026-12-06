@@ -425,12 +425,12 @@ export function installPageRelay(win: Window = window) {
         url.origin === win.location.origin &&
         ((method === "GET" &&
           url.pathname === "/api/market/listings/batch" &&
-          (preferences?.saleFamily !== false ||
+          (preferences?.saleMarketPrices || preferences?.saleFamily !== false ||
             preferences?.listingPrices !== false)) ||
           (method === "PUT" &&
             win.location.pathname === "/market/sell/batch" &&
             url.pathname === "/api/market/sell-draft" &&
-            (preferences?.saleFamily !== false ||
+            (preferences?.saleMarketPrices || preferences?.saleFamily !== false ||
               preferences?.listingPrices !== false)))
       ) {
         const page = win.location.href,
@@ -456,7 +456,7 @@ export function installPageRelay(win: Window = window) {
             const includeCopies =
               preferences?.listingPrices !== false && copies.length > 0;
             if (
-              preferences?.saleFamily !== false ||
+              preferences?.saleMarketPrices || preferences?.saleFamily !== false ||
               includeCopies ||
               (source === "draft" && preferences?.listingPrices !== false)
             )
