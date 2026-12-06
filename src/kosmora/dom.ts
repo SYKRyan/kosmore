@@ -39,9 +39,10 @@ export function fusionReviewVisible() {
 export const MARKET_ACTIVITY_LINK =
   "a.mk-act-main, a.md-lot-link, .md-ledger > li > a";
 export const MARKET_ACTIVITY_ROW = ".mk-act, .md-lot, .md-ledger > li";
+const PROFILE_BIO = '.pf-banner [data-testid="bio"]';
 export function cardOverlaysAllowed(root: Element): boolean {
   return !root.closest(
-    ".md-turn, .md-bids, .md-sale, .mk-act, .md-lot, .md-ledger, .bsell-row",
+    `${PROFILE_BIO}, .md-turn, .md-bids, .md-sale, .mk-act, .md-lot, .md-ledger, .bsell-row`,
   );
 }
 export function* cardOverlayCandidates(
@@ -167,6 +168,8 @@ export function resolveCard(
   }
   if (!id) return null;
   const face = root.querySelector(".kc") ?? root;
+  const bioLink = linked?.matches(`${PROFILE_BIO} a.pt-card`) ? linked : null;
+  const bioFace = bioLink?.querySelector<HTMLElement>(".pt-face");
   const url = new URL(doc.location.href);
   const pageCopy =
     url.pathname === `/card/${id}` ? url.searchParams.get("copy") : null;
@@ -198,8 +201,8 @@ export function resolveCard(
   const anchor = (summary ?? reveal ?? root) as HTMLElement;
   return {
     subjectId: id,
-    rarity: cardRarity(face, batchRow),
-    numberOne: !!face.querySelector(".kc-no1"),
+    rarity: bioLink ? RARITIES.find(rarity => rarity === bioLink.dataset.rarity) : cardRarity(face, batchRow),
+    numberOne: bioFace?.dataset.one === "true" || !!face.querySelector(".kc-no1"),
     name:
       (batchRow?.querySelector(".bsell-name")?.textContent?.trim() ||
         undefined) ??
@@ -210,14 +213,15 @@ export function resolveCard(
         ?.textContent?.trim() ||
         undefined) ??
       root.querySelector(".kc-name")?.textContent?.trim() ??
+      bioLink?.querySelector(".pt-name")?.textContent?.trim() ??
       link?.getAttribute("aria-label") ??
       `Card ${id}`,
     copyId: copyId && /^[a-f0-9-]{36}$/i.test(copyId) ? copyId : undefined,
     variant: {
       veil:
-        face.classList.contains("kc-veil") ||
+        bioFace?.dataset.finish === "veil" || face.classList.contains("kc-veil") ||
         !!reveal?.classList.contains("ko-card-veil"),
-      fullArt: face.classList.contains("kc-fa"),
+      fullArt: bioFace?.dataset.finish === "fullart" || face.classList.contains("kc-fa"),
     },
     surface,
     anchor,

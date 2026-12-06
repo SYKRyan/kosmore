@@ -805,6 +805,38 @@ test("tooltip icon tabs remember the last selection across cards, dismissal, ref
   expect(writeRequests).toBe(0);
 });
 
+test("profile bio cards open on hover while showcase and card detail overlays stay available", async () => {
+  const questCard = await mockQuestCard();
+  try {
+    await pulsarSettings({ showQuestOverlay: true, useOverlayButtonInsteadOfHover: true });
+    await page.route("https://kosmora.io/u/batu", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><header class="pf-banner"><div class="pb" data-testid="bio" role="group">
+        <p class="pb-text">My favourite card is <a class="pt-v pt-card" href="/card/42" data-rarity="Rare">
+          <span class="pt-face r-rare" data-finish="veil" aria-hidden="true"><span class="pt-face-pic"><img class="kc-img" src="/media/cards/42/fixture/card.webp" width="32" height="32"></span></span>
+          <span class="pt-name">Northern Lights</span></a></p></div><ul class="pf-stats"><li>42 cards</li></ul></header>
+        <div class="pf-showcase"><a href="/card/42">${face()}</a></div></main>`,
+    }));
+    await page.route("https://kosmora.io/card/42", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><div class="cd-card cd-spin">${face()}</div></main>`,
+    }));
+    await page.goto("https://kosmora.io/u/batu");
+    const bio = page.getByTestId("bio");
+    const showcase = page.locator(".pf-showcase");
+    await expect(showcase.locator("[data-kosmore-card-overlays] .quest")).toBeVisible();
+    await expect(showcase.locator("[data-kosmore-tooltip-buttons]")).toBeVisible();
+    await bio.locator(".kc-img").hover();
+    await expect(page.locator("#kosmore-root h2")).toHaveText("Northern Lights");
+    await expect(bio.locator("[data-kosmore-card-overlays], [data-kosmore-tooltip-buttons]")).toHaveCount(0);
+    await bio.locator(".pt-name").click();
+    await expect(page.locator(".cd-card [data-kosmore-card-overlays] .quest")).toBeVisible();
+    await expect(page.locator(".cd-card [data-kosmore-tooltip-buttons]")).toBeVisible();
+  } finally {
+    await questCard.evaluate(remove => remove());
+  }
+});
+
 test("overlay button: setting defaults off, cancels drafts, saves independently, and follows the tooltip master", async () => {
   await page.goto("https://kosmora.io/collection");
   await expect(tooltipButtonLayer()).toHaveCount(0);
