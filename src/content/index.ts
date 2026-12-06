@@ -46,6 +46,8 @@ import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
 import { singleSaleCard } from "../kosmora/sales";
+import { settingsWithViewOverrides, selectionChanged, tooltipLayoutTarget } from "./collection-overlay-context";
+import { COLLECTION_PAGE_CHANGED } from "../shared/collection-entry-gate";
 import { observePage } from "./page-changes";
 import { AlbumPageMembership } from "./album-page-membership";
 import { FriendTooltip } from "./friend-tooltip";
@@ -234,7 +236,8 @@ window.addEventListener("message", (event) => {
         .catch(() => {});
   });
 });
-let settings = defaults();
+let globalSettings = defaults();
+let settings = globalSettings;
 let browserZoom: number | undefined;
 function tracksSaleStatus() {
   return settings.cardOverlaysEnabled && settings.showOnSaleOverlay;
@@ -332,7 +335,7 @@ function visiblePin() {
   return fusionReview?.pin ?? pinnedState;
 }
 function popupSettings() {
-  return { ...pageSettings(), popupPosition: visiblePin().position ?? settings.popupPosition };
+  return { ...pageSettings(), popupPosition: tooltipLayoutTarget(globalSettings) ? settings.popupPosition : visiblePin().position ?? settings.popupPosition };
 }
 const navigationHotkeys = new NavigationHotkeys(
   () => settings,
@@ -366,7 +369,8 @@ const preferencesReady = Promise.all([
   browserZoom ??= initialZoom;
   friendTooltip.setBrowserZoom(browserZoom);
   marketFinishes = finishes;
-  settings = savedSettings;
+  globalSettings = savedSettings;
+  settings = settingsWithViewOverrides(globalSettings);
   pinnedState = state;
   preferencesLoaded = true;
   albumPage.scan(settings.pinnedAlbumsEnabled);
@@ -658,7 +662,7 @@ async function show(
 }
 function pinPosition() {
   const scale = tooltipScale(settings.tooltipUiScale, settings.lockTooltipToBrowserZoom, browserZoom ?? 1);
-  return visiblePin().position ?? settings.popupPosition ?? {
+  return popupSettings().popupPosition ?? {
     left: Math.max(12 * scale, innerWidth - (settings.popupWidth + 12) * scale),
     top: 12 * scale,
   };
@@ -777,19 +781,18 @@ function createView(
 }
 function saveLayout(view: Popup, change: PopupLayoutChange) {
   const pin = visiblePin();
+  const target = tooltipLayoutTarget(globalSettings);
   Object.assign(pin, {
     ...(change.tab ? { tab: change.tab } : {}),
     pinned: change.pinned ?? pin.pinned,
-    position: change.position ?? pin.position,
+    position: target ? pin.position : change.position ?? pin.position,
   });
   if (fusionReview) return;
-  settings = {
-    ...settings,
-    popupPosition: change.position ?? settings.popupPosition,
-    popupWidth: change.width ?? settings.popupWidth,
-    popupHeight: change.height ?? settings.popupHeight,
-  };
-  void request<PopupState>({ op: "popupLayout", change }).catch((error) =>
+  settings = { ...settings, popupPosition: change.position ?? settings.popupPosition,
+    popupWidth: change.width ?? settings.popupWidth, popupHeight: change.height ?? settings.popupHeight };
+  if (!target) globalSettings = { ...globalSettings, popupPosition: settings.popupPosition,
+    popupWidth: settings.popupWidth, popupHeight: settings.popupHeight };
+  void request<PopupState>({ op: "popupLayout", change, view: target }).catch((error) =>
     view.layoutFailed(error),
   );
 }
@@ -1230,6 +1233,7 @@ window.addEventListener("pageshow", async (event) => {
   if (!syncFusionReview()) navigationAway();
 });
 observePage(changes => {
+  if (isCollectionPage()) document.dispatchEvent(new Event(COLLECTION_PAGE_CHANGED));
   if (lastUrl !== location.href) {
     checkUrl();
     return;
@@ -1342,6 +1346,9 @@ window.addEventListener("focus", recheckAccount);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) recheckAccount();
 });
+window.addEventListener(selectionChanged, () => {
+  if (preferencesLoaded) applySettings(settingsWithViewOverrides(globalSettings));
+});
 function applySettings(next: Settings) {
   const previous = settings;
   settings = next;
@@ -1422,8 +1429,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (popup && current && activeRequest)
       loadHeaderSignals(popup, current, activeRequest.signal);
   }
-  if (area === "local" && changes[SETTINGS_KEY])
-    applySettings(parseSettings(changes[SETTINGS_KEY].newValue));
+  if (area === "local" && changes[SETTINGS_KEY]) {
+    globalSettings = parseSettings(changes[SETTINGS_KEY].newValue);
+    applySettings(settingsWithViewOverrides(globalSettings));
+  }
   if (
     area === "local" &&
     changes[MARKET_FINISHES_KEY] &&

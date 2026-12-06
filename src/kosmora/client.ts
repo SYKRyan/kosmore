@@ -26,7 +26,7 @@ import {
   requestPriority,
   setRequestPriority,
 } from "../shared/request-scheduler";
-import { parseFamilyChoices } from "./families";
+import { cachedFamilies, parseFamilyChoices } from "./families";
 import {
   parseFamilyCounts,
   parseFamilyCountsPage,
@@ -1073,7 +1073,7 @@ export class GameClient implements KosmoraClient {
     const load = async () =>
       parseFamilyChoices(await this.read("/atlas/families"));
     return this.nativeReads
-      ? this.nativeReads.get("families", FAMILIES_TTL, load, signal, false)
+      ? cachedFamilies(this.nativeReads, load, signal)
       : this.familyCatalog.get("families", load, false, signal);
   }
   expediteCard(id: string) {

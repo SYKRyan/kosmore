@@ -1,3 +1,4 @@
+import { readCollections } from "./collection-views";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
 import {
@@ -114,6 +115,16 @@ export const defaults = (): Settings => ({
   warnUndercutListings: false,
   showFriendInterestOverlay: true,
   showQuestOverlay: true,
+  collectionViewsEnabled: true,
+  collectionViewsRestore: false,
+  collectionViewsControls: true,
+  collectionViewsCreate: true,
+  collectionViewsUpdate: true,
+  collectionViewsEdit: true,
+  collectionViewsHotkeys: true,
+  collectionViewsAnywhere: true,
+  collectionViewsPinned: true,
+  collectionViews: {},
   fusionSettingsEnabled: true,
   fusionShowPriceWarning: true,
   fusionWarningThreshold: 200,
@@ -138,6 +149,7 @@ export function parseSettings(value: unknown): Settings {
   if (!value || typeof value !== "object") return d;
   const v = value as Partial<Settings>;
   if (v.schemaVersion !== 1) return d;
+  d.collectionViews = readCollections(v.collectionViews);
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);
   d.packOpeningHotkeys = parsePackOpeningHotkeys(
@@ -190,6 +202,8 @@ export function parseSettings(value: unknown): Settings {
     "tradeNotesPinned",
     "showTradeFamilyOverlay",
     "showVortexFamilyOverlay",
+    "collectionViewsEnabled", "collectionViewsRestore", "collectionViewsControls", "collectionViewsCreate",
+    "collectionViewsUpdate", "collectionViewsEdit", "collectionViewsHotkeys", "collectionViewsAnywhere", "collectionViewsPinned",
     "fusionSettingsEnabled",
     "fusionShowPriceWarning",
     "fusionReviewOverlayButton",
@@ -329,6 +343,11 @@ export async function readSettings(): Promise<Settings> {
   return parseSettings(
     (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY],
   );
+}
+// Options pages and the extension worker share this origin lock. Keep each
+// read/modify/write together, including restores and game-tab view changes.
+export function withSettingsLock<T>(write: () => Promise<T>): Promise<T> {
+  return navigator.locks.request(SETTINGS_KEY, write);
 }
 export async function saveSettings(settings: Settings): Promise<void> {
   await chrome.storage.local.set({ [SETTINGS_KEY]: parseSettings(settings) });

@@ -1,6 +1,6 @@
 {
   "name": "kosmore",
-  "version": "2.1.25",
+  "version": "2.1.39",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.25.0",

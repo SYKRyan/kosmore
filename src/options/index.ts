@@ -4,9 +4,13 @@ import "../content/stat-box.css";
 import { StatSettings } from "./stat-settings";
 import { HotkeySettings, shortcutControls } from "./hotkey-settings";
 import { settingsNavigation } from "./settings-navigation";
+import { CollectionViewSettings } from "./collection-view-settings";
+import { accountViews, collectionSwitches } from "../shared/collection-views";
+import { mergeViews, sameView } from "../shared/collection-write";
 import { settingsTabs } from "./settings-tabs";
 import { tooltipScaleControls } from "./tooltip-scale";
 import { segmentedControl } from "./segmented-control";
+import { appendCheckboxSetting } from "./checkbox-setting";
 import { SalesSettings, SALES_SETTINGS_KEYS } from "./sales-settings";
 import { BackupSettings } from "./backup-settings";
 import { TradeSettings, TRADE_SETTINGS_KEYS } from "./trade-settings";
@@ -28,6 +32,7 @@ import { headerIcon, pinIcon } from "../content/icons";
 import {
   readSettings,
   saveSettings,
+  withSettingsLock,
   defaults,
   parseSettings,
   SETTINGS_KEY,
@@ -56,6 +61,7 @@ type FeatureKey =
   | "cardOverlaysEnabled"
   | "familyImpactOverlaysEnabled"
   | "fusionSettingsEnabled"
+  | "collectionViewsEnabled"
   | "salesOverlaysEnabled"
   | "statBoxesEnabled"
   | "pinnedAlbumsEnabled";
@@ -64,12 +70,6 @@ const featureGroups = new Map<
   { key: FeatureKey; input: HTMLInputElement }
 >();
 const savingGroups = new Set<HTMLElement>();
-let settingsWrites: Promise<unknown> = Promise.resolve();
-function queueSettingsWrite<T>(write: () => Promise<T>): Promise<T> {
-  const result = settingsWrites.then(write);
-  settingsWrites = result.catch(() => {});
-  return result;
-}
 let saved: Settings = defaults(),
   draft: Settings = defaults(),
   selected: Session | undefined,
@@ -410,6 +410,7 @@ function renderGroupState(host: HTMLElement) {
     input.disabled =
       !settingsReady ||
       saving ||
+      (featureGroups.get(host)?.key === "collectionViewsEnabled" && !collectionPanel.account) ||
       (host === familyImpact && !FAMILY_IMPACT_AVAILABLE);
   host.classList.toggle("settings-group-disabled", disabled);
   const content = host.querySelector<HTMLFieldSetElement>(
@@ -431,6 +432,7 @@ function renderGroupState(host: HTMLElement) {
   if (state) state.hidden = !disabled;
 }
 function groupDisabled(host: HTMLElement) {
+  if (featureGroups.get(host)?.key === "collectionViewsEnabled" && !collectionPanel.account) return true;
   if (host === familyImpact && !FAMILY_IMPACT_AVAILABLE) return true;
   return featureGroups.get(host)?.input.checked === false;
 }
@@ -584,19 +586,7 @@ function checkboxSetting(
   role: "checkbox" | "switch" = "checkbox",
   divider = true,
 ) {
-  const row = el("div", "row"),
-    input = el("input", role === "switch" ? "section-switch" : ""),
-    text = el("label", "label settings-toggle", label);
-  input.type = "checkbox";
-  input.id = id;
-  if (role === "switch") input.setAttribute("role", role);
-  text.prepend(input);
-  row.append(text);
-  if (hint) row.append(el("span", "hint", hint));
-  input.addEventListener("change", () => update(input.checked));
-  if (divider) host.append(el("div", "rule"));
-  host.append(row);
-  return input;
+  return appendCheckboxSetting(host, id, label, hint, update, role, divider);
 }
 function priceWarningControls(
   host: HTMLElement,
@@ -943,13 +933,17 @@ const statsEnabled = sectionToggle(
 delay.addEventListener("input", () => {
   draft.hoverDelayMs = Number(delay.value);
 });
+let latestStoredSettings: Settings | undefined;
+const collectionPanel = new CollectionViewSettings(() => draft, () => latestStoredSettings ?? saved);
 const connection = el("section", "panel"),
   connectionContent = el("div", "settings-group-content");
 connection.append(el("h2", "", "Connected Account"), connectionContent);
-connectionContent.append(servicesConnection(({ handle, blocked }) => {
+connectionContent.append(servicesConnection(({ handle, playerId, blocked }) => {
   const connected = !!handle && !blocked;
   accountBadge.textContent = connected ? `Connected to ${handle}` : "Connect Account";
   document.body.classList.toggle("connection-required", !connected);
+  collectionPanel.setLinkedAccount(connected && playerId ? handle!.toLowerCase() : "");
+  if (featureGroups.has(collectionPanel.host)) renderGroupState(collectionPanel.host);
 }));
 connection.setAttribute("aria-label", "connected account");
 const albumSettings = el("section", "panel");
@@ -1204,6 +1198,18 @@ groupControls({
     renderAlbums();
   },
 });
+// The options draft can contain unsaved edits. View resets use the latest persisted settings.
+const collectionMaster = sectionToggle(
+  collectionPanel.host, "collectionViewsEnabled", "Enable Collection Views",
+);
+const viewKeys = Object.keys(collectionSwitches) as (keyof typeof collectionSwitches)[];
+groupControls({
+  host: collectionPanel.host,
+  name: "collection view settings",
+  keys: [...viewKeys, "collectionViews"],
+  render: () => collectionPanel.render(),
+  validateSave: validateShortcuts,
+});
 const backupSettings = new BackupSettings({
   isDirty: () =>
     familyBlacklistSettings.pendingInput ||
@@ -1261,6 +1267,10 @@ const settingsGroups = [
     path: "M4 4h7l9 9-7 7-9-9V4Z M8 8h.01 M12 12l4 4",
   },
   {
+    id: "collection-views", label: "Collection Views", host: collectionPanel.host,
+    path: "M3 5h18v14H3Z M3 10h18 M9 5v5 M15 5v5",
+  },
+  {
     id: "fusion",
     label: "Fusion",
     host: fusion,
@@ -1312,6 +1322,9 @@ app.append(
   ),
 );
 function renderSettings() {
+  collectionMaster.checked = draft.collectionViewsEnabled;
+  collectionPanel.render();
+  renderGroupState(collectionPanel.host);
   socialEnabled.checked = draft.socialEnabled;
   socialRemindersMaster.checked = draft.socialRemindersMasterEnabled;
   renderReminderSettings();
@@ -1446,6 +1459,7 @@ function validateShortcuts(next: Settings) {
     next.pinnedAlbumHotkeys,
     new Map(albums.map(({ id, name }) => [id, name])),
     next.hoverTooltipHotkeys,
+    next.collectionViews,
   );
 }
 const ALBUM_ACCOUNT_SETTINGS = ["pinnedAlbums", "pinnedAlbumHotkeys"] as const;
@@ -1632,7 +1646,7 @@ async function persist(
   renderGroupState(group.host);
   backupSettings.refreshControls();
   save.disabled = true;
-  const changedKeys = group.host === hotkeysPanel
+  const changedKeys = group.host === hotkeysPanel || group.host === collectionPanel.host
     ? group.keys.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(saved[key]))
     : group.keys;
   const values = Object.fromEntries(
@@ -1640,9 +1654,16 @@ async function persist(
   );
   const albumAccounts =
     group.host === albumSettings ? changedAlbumAccounts() : undefined;
+  const viewAccount = group.host === collectionPanel.host ? collectionPanel.account : undefined;
   try {
-    const next = await queueSettingsWrite(async () => {
+    const next = await withSettingsLock(async () => {
       const next = await readSettings();
+      if (viewAccount !== undefined) {
+        const linked = await request<ConnectionStatus>({ op: "servicesStatus" });
+        if (!viewAccount || linked.blocked || !linked.playerId ||
+            linked.handle?.toLowerCase() !== viewAccount || collectionPanel.account !== viewAccount)
+          throw new Error("The linked account changed. Review the current account’s settings and try again.");
+      }
       if (albumAccounts) {
         // Save the changed accounts' pins and bindings together while retaining other accounts.
         for (const key of ALBUM_ACCOUNT_SETTINGS) {
@@ -1659,6 +1680,14 @@ async function persist(
           };
         }
       }
+      if (viewAccount && values.collectionViews) {
+        const base = accountViews(saved.collectionViews, viewAccount);
+        const edited = accountViews(values.collectionViews as Settings["collectionViews"], viewAccount);
+        values.collectionViews = {
+          ...next.collectionViews,
+          [viewAccount]: mergeViews(base, edited, accountViews(next.collectionViews, viewAccount)),
+        };
+      }
       Object.assign(next, values);
       const conflict = group.validateSave?.(next);
       if (conflict) throw new Error(conflict);
@@ -1667,6 +1696,10 @@ async function persist(
     });
     for (const key of changedKeys)
       Object.assign(saved, { [key]: structuredClone(next[key]) });
+    if (group.host === collectionPanel.host) {
+      draft.collectionViews = structuredClone(next.collectionViews);
+      collectionPanel.render();
+    }
     if (group.host === general) friendUiScale.render();
     if (group.host === hotkeysPanel) renderGroupState(packBehavior);
     if (albumAccounts) {
@@ -1704,7 +1737,7 @@ async function persistFeature(
   status.textContent = "Saving…";
   backupSettings.refreshControls();
   try {
-    await queueSettingsWrite(async () => {
+    await withSettingsLock(async () => {
       const next = await readSettings();
       next[key] = value;
       await saveSettings(next);
@@ -1755,6 +1788,22 @@ chrome.storage.onChanged.addListener((changes, area) => {
     void discoverAlbums();
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const next = parseSettings(changes[SETTINGS_KEY].newValue);
+  latestStoredSettings = next;
+  for (const key of viewKeys) {
+    if (draft[key] === saved[key]) draft[key] = next[key];
+    saved[key] = next[key];
+  }
+  for (const key of new Set([...Object.keys(saved.collectionViews),...Object.keys(next.collectionViews)])) {
+    if (!sameView(accountViews(saved.collectionViews,key),accountViews(draft.collectionViews,key))) continue;
+    if (Object.hasOwn(next.collectionViews,key)) {
+      saved.collectionViews = {...saved.collectionViews,[key]:structuredClone(next.collectionViews[key])};
+      draft.collectionViews = {...draft.collectionViews,[key]:structuredClone(next.collectionViews[key])};
+    } else {
+      delete saved.collectionViews[key];
+      delete draft.collectionViews[key];
+    }
+  }
+  collectionPanel.render();
   for (const [host, { key, input }] of featureGroups) {
     if (draft[key] === saved[key]) draft[key] = next[key];
     saved[key] = next[key];

@@ -96,7 +96,7 @@ export type Request =
   | { requestId: string; op: "popupState" }
   | { requestId: string; op: "popupActive" }
   | { requestId: string; op: "browserZoom" }
-  | { requestId: string; op: "popupLayout"; change: PopupLayoutChange }
+  | { requestId: string; op: "popupLayout"; change: PopupLayoutChange; view?: {account: string; id: string} }
   | { requestId: string; op: "friendPopupState" }
   | { requestId: string; op: "friendPopupLayout"; change: PopupLayoutChange }
   | { requestId: string; op: "sessions" }
@@ -200,7 +200,9 @@ export function isRequest(x: unknown): x is Request {
       (r.op === "openOptions" &&
         (r.section === undefined || r.section === "stat-boxes")) ||
       ["sessions", "popupState", "popupActive", "friendPopupState", "browserZoom"].includes(r.op) ||
-      (r.op === "popupLayout" && isPopupLayoutChange(r.change)) ||
+      (r.op === "popupLayout" && isPopupLayoutChange(r.change) &&
+        (r.view === undefined || (typeof r.view?.account === "string" && /^[a-z0-9_]{1,24}$/.test(r.view.account) &&
+          typeof r.view.id === "string" && /^[\w-]{1,80}$/.test(r.view.id)))) ||
       (r.op === "friendPopupLayout" &&
         isPopupLayoutChange(r.change, { minWidth: 240, minHeight: 160 })) ||
       ((r.op === "albums" || r.op === "families") &&

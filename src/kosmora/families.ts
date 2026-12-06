@@ -1,7 +1,12 @@
+import {
+  FAMILIES_TTL,
+  type NativeReadCache,
+} from "../shared/native-read-cache";
 import { object, text } from "./contracts";
 export interface FamilyChoice {
   id: string;
   name: string;
+  domainId?: string;
   domainName: string;
 }
 export const foldFamilyName = (name: string) =>
@@ -33,12 +38,25 @@ export function parseFamilyChoices(value: unknown): FamilyChoice[] {
         (previous.name !== name || previous.domainName !== domainName)
       )
         throw new Error("Kosmora returned conflicting family identifiers.");
-      families.set(id, { id, name, domainName });
+      families.set(id, {
+        id,
+        name,
+        domainName,
+        domainId: typeof domain.id === "string" ? domain.id : undefined,
+      });
     }
   }
   return [...families.values()].sort(
     (a, b) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id),
   );
+}
+// Versioned because older catalog entries did not contain native domain IDs.
+export function cachedFamilies(
+  cache: NativeReadCache,
+  load: () => Promise<FamilyChoice[]>,
+  signal?: AbortSignal,
+) {
+  return cache.get("families.v2", FAMILIES_TTL, load, signal, false);
 }
 export function matchFamily(
   choices: FamilyChoice[],

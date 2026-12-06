@@ -1,3 +1,4 @@
+import type { CollectionAccounts, ViewSwitches } from "./collection-views";
 import type { DiscountMode, SaleRarity } from "./sales-prices";
 
 export type Finish = "plain" | "veil" | "fullart";
@@ -118,7 +119,9 @@ export interface OpeningCard {
   rarity: string;
   variant: Variant;
 }
-export interface Settings {
+export interface Settings extends ViewSwitches {
+  collectionViewsEnabled: boolean;
+  collectionViews: CollectionAccounts;
   schemaVersion: 1;
   enabled: boolean;
   disableHoverTooltipInPulsar: boolean;

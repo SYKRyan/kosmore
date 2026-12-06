@@ -1,0 +1,57 @@
+import type { Settings } from "./types";
+import { validWarningThreshold } from "./sales-prices";
+
+// The Card Overlays preferences that apply to My cards → Collection.
+export const overlaySwitches = {
+  cardOverlaysEnabled: "Enable card overlays",
+  showActiveAuctionsOverlay: "Show active auctions icon on cards",
+  showLowestListingPriceOverlay: "Show lowest listed price",
+  showAuctionBidCounts: "Show bid counts",
+  showOnSaleOverlay: "Show For Sale label on cards",
+  highlightLowestListings: "Highlight my lowest listings",
+  warnUndercutListings: "Warn when my listing is undercut",
+  showSaleHistoryOverlay: "Show sale history icon on cards",
+  showLastSalePriceOverlay: "Show price",
+  useMedianOverlayPrice: "Use median price",
+  showFriendInterestOverlay: "Show interested friends icon on cards",
+  showQuestOverlay: "Show quest icon on cards",
+  showPriceWarning: "Show price warning",
+  collectionShowPriceWarning: "Show in Collection",
+  collectionWarningOmitMythic: "Exclude Mythics",
+};
+export type OverlaySwitch = keyof typeof overlaySwitches;
+export const overlayKeys = Object.keys(overlaySwitches) as OverlaySwitch[];
+export type ViewOverlaySettings = Pick<
+  Settings,
+  OverlaySwitch | "collectionWarningThreshold"
+>;
+export interface ViewOverlayOverride {
+  enabled: boolean;
+  settings: ViewOverlaySettings;
+}
+export function snapshotOverlays(s: ViewOverlaySettings): ViewOverlaySettings {
+  return {
+    ...Object.fromEntries(overlayKeys.map((k) => [k, s[k]])),
+    collectionWarningThreshold: s.collectionWarningThreshold,
+  } as ViewOverlaySettings;
+}
+export function readOverlayOverride(
+  raw: unknown,
+): ViewOverlayOverride | undefined {
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    !("enabled" in raw) ||
+    typeof raw.enabled !== "boolean" ||
+    !("settings" in raw)
+  )
+    return;
+  const s = raw.settings as ViewOverlaySettings | null;
+  if (
+    !s ||
+    !overlayKeys.every((k) => typeof s[k] === "boolean") ||
+    !validWarningThreshold(s.collectionWarningThreshold)
+  )
+    return;
+  return { enabled: raw.enabled, settings: snapshotOverlays(s) };
+}

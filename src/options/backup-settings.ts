@@ -1,3 +1,4 @@
+import { withSettingsLock } from "../shared/settings";
 import { button, el } from "../content/ui";
 import { messageOf } from "../shared/types";
 import {
@@ -236,15 +237,16 @@ export class BackupSettings {
           : "No account-specific records",
       ],
       ["Pinned albums", String(p.pinnedAlbums)],
+      ["Collection Views", String(p.collectionViews)],
       ["Friend reminders", String(p.friends)],
       ["Card notes", String(p.cardNotes)],
     ])
       this.summary.append(el("dt", "", label), el("dd", "", value));
-    this.impact.textContent = `${p.added} entries added · ${p.overwritten} overwritten · ${p.removed} removed · ${p.unchanged} unchanged. Entries include preferences, market filters, account pin lists, friend reminders, and card notes.`;
+    this.impact.textContent = `${p.added} entries added · ${p.overwritten} overwritten · ${p.removed} removed · ${p.unchanged} unchanged. Entries include preferences, market filters, account pin lists, Collection Views, friend reminders, and card notes.`;
     const replace = prepared.mode === "replace";
     this.description.textContent = replace
       ? "Replace restores this backup's settings and notes. Existing entries absent from the backup will be removed. Export the current browser's backup first if you want to keep a copy."
-      : "Merge uses backup preferences and matching notes. Entries absent from the backup are kept; matching notes and family lists are replaced, not combined. Pin order comes from the backup for each included account.";
+      : "Merge uses backup preferences and matching notes. Entries absent from the backup are kept; matching notes and family lists are replaced, not combined. Pin and view order come from the backup for each included account.";
     this.confirmRow.hidden = !replace;
     this.preview.hidden = false;
     this.refreshControls();
@@ -300,7 +302,8 @@ export class BackupSettings {
     );
     let applied = false;
     try {
-      await applyImport(this.prepared);
+      const prepared = this.prepared;
+      await withSettingsLock(() => applyImport(prepared));
       applied = true;
       await this.actions.imported();
       this.backup = undefined;

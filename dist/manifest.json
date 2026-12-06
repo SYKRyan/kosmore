@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KosMore",
-  "version": "2.1.25",
+  "version": "2.1.39",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvPkORTFo9zmE8tNehOyAHkD0QWM1PJyBAApkGblIuf1vueA+UEQP3fxmXTEYEcCSo0FHUrDcWR7OLrFB8ESdS/7QRulrhkbCHyFRRcphxV1l99mEqreDHZ3///7TvEV9gJ9nC0y5SgVdA1s0UJV61YB1sCHKgLmYNRLfZVoVhzny9C14X2+PnfNYqfVWKGoPUrOSI5ep5sQGjzWf8JQYRCoNMYsnTBfoV6ucmYT5CRw+kV7noVGSYoEmKdfJOZRZ2uxsI5eAtKfPwOwVZQIf61Og0CKu2ifYA8OuYjTdhu/dBS7d1Bm2ZQVsB7SMgjPfTmS/yInulz6uClj19PWU8wIDAQAB",
   "description": "Card insights and pinned album shortcuts for Kosmora, including pack reveals and summaries.",
   "minimum_chrome_version": "120",
@@ -22,6 +22,10 @@
   ],
   "web_accessible_resources": [
     {
+      "resources": ["fonts/material/symbols-outlined.woff2", "fonts/material/icons-regular.ttf", "fonts/material/icons-two-tone.otf"],
+      "matches": ["https://kosmora.io/*"]
+    },
+    {
       "resources": ["link-complete.html"],
       "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
     }
@@ -35,6 +39,11 @@
       "js": ["page-hook.js"],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": ["https://kosmora.io/*"],
+      "js": ["collection.js"],
+      "run_at": "document_start"
     },
     {
       "matches": ["https://kosmora.io/*"],

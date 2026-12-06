@@ -2,7 +2,9 @@
 import { installPageRelay } from "./page-relay-install";
 import { BEFORE_PACK_CARD_FOCUS } from "./shared/page-relay";
 
+import { installCollectionGate } from "./shared/collection-entry-gate";
 installPageRelay();
+installCollectionGate(window);
 
 // Native focus events run after the previous control has already lost focus.
 // Give the content script a chance to retain focus when the summary updates.

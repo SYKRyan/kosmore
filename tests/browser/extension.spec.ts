@@ -4358,6 +4358,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
       ["Card Overlays", "card-overlays"],
       ["Pack Openings", "pack-openings"],
       ["Sales Overlay", "sales-overlay"],
+      ["Collection Views", "collection-views"],
       ["Fusion", "fusion"],
       ["Social", "social"],
       ["Hotkeys", "hotkeys"],
@@ -4428,7 +4429,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
     ).not.toBeChecked();
     await expect(
       options.locator(".settings-group-heading").getByRole("switch", { includeHidden: true }),
-    ).toHaveCount(15);
+    ).toHaveCount(16);
     for (const [name, id] of [
       ["Show on social page", "socialRemindersEnabled"],
       ["Show on profile page", "profileRemindersEnabled"],

@@ -33,7 +33,7 @@ export function shortcutControls(
       update(undefined);
       record.focus();
     },
-    "ghost small",
+    "ghost small shortcut-clear",
   );
   function stopRecording() {
     recording = false;
