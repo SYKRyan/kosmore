@@ -369,7 +369,7 @@
 }
 .kmv-dialog .kmv-editor-body {
   overflow: auto;
-  padding: 2px 16px 14px;
+  padding: 2px var(--kmv-editor-inset, 16px) 14px;
   scrollbar-width: thin;
   scrollbar-color: var(--kmv-scrollbar, #635674) transparent;
 }

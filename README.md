@@ -13,6 +13,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 | Reopen my doubles, quest cards, or another filtered collection | [Collection Views](#collection-views) |
 | Spot auctions, undercuts, valuable cards, and friend or quest matches | [Card Overlays](#card-overlays) |
 | Set starting prices on one card or across a whole batch | [Sales Overlay](#sales-overlay) |
+| Write, test, or share rules for calculating a starting price | [Custom Pricing guide](docs/CUSTOM-PRICING.md) |
 | Step through a pack, inspect the summary, or skip the next reveal | [Pack Openings](#pack-openings) |
 | Check prices while choosing which cards to keep | [Fusion](#fusion) |
 | Remember what someone collects and find cards to offer them | [Social and trade reminders](#social) |
@@ -131,7 +132,9 @@ On **Sell** or **Sell Several Cards**, price helpers appear under the starting-p
 
 **Price a batch.** On **Sell Several Cards → Every Card → Quick Prices**, choose a source to apply it across the selection, including filtered and offscreen cards. Each card gets its own price, adjustment, and game rarity minimum. A row with a missing value keeps its price and shows which source was unavailable. The last successful change shows its source and amount, including changes made with Kosmora’s own price buttons. Warnings for different sources can appear together. Editing a row manually clears its feedback. Review the rows, then submit with Kosmora’s usual sale controls.
 
-**Use a preset or set a warning.** Enable **Show Custom Quick Prices** to add and reorder fixed prices for individual cards on either sell screen. **Use Custom Rarity Minimums** warns beside the price and near Submit when an amount is below your personal minimum. You can still submit a price that meets Kosmora’s minimum. Discount, presets, and personal minimums start off. The separate bulk **Use Custom Pricing** button is marked **Coming Soon**.
+**Use a preset or set a warning.** Enable **Show Custom Quick Prices** to add and reorder fixed prices for individual cards on either sell screen. **Use Custom Rarity Minimums** warns beside the price and near Submit when an amount is below your personal minimum. You can still submit a price that meets Kosmora’s minimum. Discount, presets, and personal minimums start off.
+
+**Custom Pricing.** Open **Settings → Sales Overlay → Pricing Policies** to build rules visually or write expressions. On first use, **Example Policy** undercuts the lowest active listing or falls back to recent sale prices. On a sell screen, click **Custom Pricing** to apply your default policy, or use the chevron to choose another for that click. See the guide for rule examples, minimums, cache-only testing, and sharing. [Custom Pricing guide](docs/CUSTOM-PRICING.md)
 
 ### Pack Openings
 
@@ -197,3 +200,9 @@ Use Node.js 22.12 or later and the pnpm version in `package.json`. For 2.0.0 and
 3. Refresh Kosmora tabs and reopen Settings. The version displayed in Settings comes from `dist/manifest.json` when loading from this checkout.
 
 The integration guide describes where card, market, and account data come from and how KosMore uses them. [Extension integrations on GitHub](https://github.com/SYKRyan/kosmore/blob/main/docs/INTEGRATION.md)
+
+### Packaging the example pricing policy
+
+The build defaults to `first-use`. It adds **Example Policy** only when the installation has no policies and no recorded policy history. Deleting the last policy leaves the list empty. An older installation with an empty list and no history marker counts as first use.
+
+To build a test package that adds the example whenever it is missing, set `$env:KOSMORE_EXAMPLE_POLICY_MODE = "always"` in PowerShell before running `pnpm build` or `pnpm package`. Set the variable back to `"first-use"` for the standard behavior.

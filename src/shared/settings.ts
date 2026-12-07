@@ -1,5 +1,5 @@
 import { readCollections } from "./collection-views";
-import { readPricingPolicies } from "./pricing-policies";
+import { includeExamplePolicy, readPricingPolicies } from "./pricing-policies";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
 import {
@@ -19,7 +19,7 @@ import {
 } from "./sales-prices";
 import { normalizeFamilyTokens } from "./friend-reminders";
 export const SETTINGS_KEY = "kosmore.settings";
-export const defaults = (): Settings => ({
+const baseSettings = (): Settings => ({
   schemaVersion: 1,
   enabled: true,
   disableHoverTooltipInPulsar: false,
@@ -100,6 +100,7 @@ export const defaults = (): Settings => ({
   salesDiscountThreshold: 5,
   salesCustomPricingEnabled: true,
   salesPricingPolicies: [],
+  hasHadPricingPolicy: false,
   salesCustomMinimumsEnabled: false,
   salesCustomMinimums: { ...SALE_MINIMUMS },
   salesQuickPricesEnabled: false,
@@ -153,13 +154,14 @@ export const defaults = (): Settings => ({
   pinnedAlbums: {},
   pinnedAlbumHotkeys: {},
 });
-export function parseSettings(value: unknown): Settings {
-  const d = defaults();
+export function parseSavedSettings(value: unknown): Settings {
+  const d = baseSettings();
   if (!value || typeof value !== "object") return d;
   const v = value as Partial<Settings>;
   if (v.schemaVersion !== 1) return d;
   d.collectionViews = readCollections(v.collectionViews);
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
+  d.hasHadPricingPolicy = v.hasHadPricingPolicy === true || d.salesPricingPolicies.length > 0;
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);
   d.packOpeningHotkeys = parsePackOpeningHotkeys(
@@ -356,6 +358,13 @@ export function parseSettings(value: unknown): Settings {
   );
   return d;
 }
+export function parseSettings(value: unknown): Settings {
+  const settings = parseSavedSettings(value);
+  settings.salesPricingPolicies = includeExamplePolicy(settings.salesPricingPolicies, settings.hasHadPricingPolicy);
+  settings.hasHadPricingPolicy ||= settings.salesPricingPolicies.length > 0;
+  return settings;
+}
+export const defaults = (): Settings => parseSettings(undefined);
 export async function readSettings(): Promise<Settings> {
   return parseSettings(
     (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY],
@@ -366,6 +375,8 @@ export async function readSettings(): Promise<Settings> {
 export function withSettingsLock<T>(write: () => Promise<T>): Promise<T> {
   return navigator.locks.request(SETTINGS_KEY, write);
 }
-export async function saveSettings(settings: Settings): Promise<void> {
-  await chrome.storage.local.set({ [SETTINGS_KEY]: parseSettings(settings) });
+export async function saveSettings(settings: Settings): Promise<Settings> {
+  const saved = parseSettings(settings);
+  await chrome.storage.local.set({ [SETTINGS_KEY]: saved });
+  return saved;
 }

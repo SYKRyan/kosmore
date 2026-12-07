@@ -959,9 +959,9 @@ const pricingPolicies = new PricingPolicySettings((base, policies) => withSettin
     throw new Error("Pricing policies changed in another Settings page. Reopen the policy or retry the move.");
   }
   current.salesPricingPolicies = readPricingPolicies(policies);
-  await saveSettings(current);
-  syncPricingPolicies(current.salesPricingPolicies);
-}));
+  const stored = await saveSettings(current);
+  syncPricingPolicies(stored.salesPricingPolicies);
+}), () => draft);
 const salesSettings = new SalesSettings((update) => Object.assign(draft, update), pricingPolicies);
 const salesEnabled = sectionToggle(
   salesSettings.host,

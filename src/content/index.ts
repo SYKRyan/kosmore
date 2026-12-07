@@ -162,6 +162,10 @@ window.addEventListener("message", (event) => {
         overlays.prepareFusion(event.data.ids.filter(validCardId));
       else if (!isCollectionPage()) void client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
       const detail = CARD_DETAILS_PATH.exec(url.pathname);
+      if (settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled && event.data.data &&
+          (detail || url.pathname === "/api/collection")) {
+        void client.cachePricingCollection(event.data.data, !!detail, event.data.startedAt).catch(() => {});
+      }
       if (detail) {
         const at = event.data.startedAt;
         void client
@@ -246,7 +250,7 @@ function tracksListingPrices() {
   return (
     settings.enabled ||
     (settings.salesOverlaysEnabled &&
-      (settings.showSalesMyLastListing || settings.salesDiscountEnabled))
+      (settings.showSalesMyLastListing || settings.salesDiscountEnabled || settings.salesCustomPricingEnabled))
   );
 }
 function gridNeedsCards() {
@@ -306,6 +310,7 @@ function syncRelayPreferences() {
       type: RELAY_READY,
       preferences: {
         servicesCards: needsServicesCards(),
+        pricingCollection: settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled,
         packOpenings: pageSettings().enabled,
         inventory: showRemainingPackCount(),
         fusion: family && settings.showFusionFamilyOverlay,
@@ -318,7 +323,7 @@ function syncRelayPreferences() {
             settings.showSalesFamilyOverlay),
         saleFamily,
         saleMarketPrices: settings.salesOverlaysEnabled &&
-          (settings.showSalesMedian || settings.showSalesLastSale || settings.showSalesLowestListing),
+          (settings.showSalesMedian || settings.showSalesLastSale || settings.showSalesLowestListing || settings.salesCustomPricingEnabled),
         listingPrices: listingPrices || tracksSaleStatus(),
         listingChanges: listingPrices || saleFamily || tracksSaleStatus(),
       },
@@ -1308,6 +1313,7 @@ function applySaleChanges(next?: SaleStatusCache, before?: SaleStatusCache) {
   if (current && ids.has(current.subjectId)) popup?.showCachedAuction();
 }
 client.onVerifiedAccount = (account) => {
+  void chrome.storage.local.set({ "kosmore.pricingAccount": account.key });
   salesOverlays.refreshAccountPrices();
   overlays.refreshAccountPrices();
   popup?.refreshAccountPrice();

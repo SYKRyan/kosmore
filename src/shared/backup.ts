@@ -1,6 +1,8 @@
 import { readCollections } from "./collection-views";
 import { readPricingPolicies, selectDefault } from "./pricing-policies";
-import { defaults, parseSettings, SETTINGS_KEY } from "./settings";
+import { compile } from "./expressions";
+import { pricingCatalog } from "./pricing-evaluator";
+import { defaults, parseSavedSettings, parseSettings, SETTINGS_KEY } from "./settings";
 import { MARKET_FINISHES_KEY, parseMarketFinishes } from "./market-preferences";
 import {
   normalizeFamilyTokens,
@@ -105,6 +107,12 @@ function backupSettings(value: unknown): Settings {
   if (Object.hasOwn(raw, "salesPricingPolicies") &&
       stable(raw.salesPricingPolicies) !== stable(readPricingPolicies(raw.salesPricingPolicies)))
     throw new Error("Invalid pricing policies. Check the policy names, default, and rules.");
+  for (const policy of readPricingPolicies(raw.salesPricingPolicies))
+    for (const rule of policy.rules)
+      if (rule.expression) {
+        try { compile(rule.expression.source, pricingCatalog); }
+        catch (error) { throw new Error("Invalid expression in " + policy.name + " / " + rule.name + ". " + messageOf(error)); }
+      }
   for (const [key, section] of [["fusionWarningThreshold", "Fusion"], ["packWarningThreshold", "Pack"],
     ["collectionWarningThreshold", "Collection"], ["albumsWarningThreshold", "Albums"]] as const)
     if (Object.hasOwn(raw, key) && !validWarningThreshold(raw[key]))
@@ -272,7 +280,7 @@ function backupSettings(value: unknown): Settings {
     readCollections(raw.collectionViews,true),
   );
   if (conflict) throw new Error(conflict);
-  const parsed = parseSettings(raw);
+  const parsed = parseSavedSettings(raw);
   // Keep legacy omissions through preview/revalidation so Merge retains these preferences.
   for (const key of ["salesPricingPolicies", "salesCustomPricingEnabled"] as const)
     if (!Object.hasOwn(raw, key)) Reflect.deleteProperty(parsed, key);
@@ -459,7 +467,9 @@ export function createBackup(
     cardNotes,
   });
   // New exports explicitly describe pricing even when upgrading an older installation.
-  backup.settings.salesPricingPolicies ??= [];
+  const pricing = parseSettings(backup.settings);
+  backup.settings.salesPricingPolicies = pricing.salesPricingPolicies;
+  backup.settings.hasHadPricingPolicy = pricing.hasHadPricingPolicy;
   backup.settings.salesCustomPricingEnabled ??= defaults().salesCustomPricingEnabled;
   return backup;
 }
@@ -490,8 +500,8 @@ function importValues(
   current: StoredValues,
 ) {
   const writes = backupValues(backup);
+  const existing = parseSavedSettings(current[SETTINGS_KEY]);
   if (mode === "merge") {
-    const existing = parseSettings(current[SETTINGS_KEY]);
     const incoming = backup.settings.salesPricingPolicies ?? [];
     const importedIds = new Set(incoming.map(policy => policy.id));
     const pinnedAlbumHotkeys = { ...existing.pinnedAlbumHotkeys };
@@ -525,6 +535,8 @@ function importValues(
     if (conflict) throw new Error(conflict);
     writes[SETTINGS_KEY] = settings;
   }
+  const restored = writes[SETTINGS_KEY] as Settings;
+  writes[SETTINGS_KEY] = parseSettings({ ...restored, hasHadPricingPolicy: existing.hasHadPricingPolicy || restored.hasHadPricingPolicy });
   const remove =
     mode === "replace"
       ? Object.keys(supported(current)).filter(
@@ -537,7 +549,7 @@ function importValues(
 function entries(values: StoredValues): StoredValues {
   const result = supported(values);
   if (Object.hasOwn(result, SETTINGS_KEY)) {
-    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, salesPricingPolicies, ...preferences } = parseSettings(
+    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, salesPricingPolicies, ...preferences } = parseSavedSettings(
       result[SETTINGS_KEY],
     );
     result[SETTINGS_KEY] = preferences;

@@ -8,10 +8,25 @@ import {
   POPUP_SESSION_PREFIX,
   FRIEND_POPUP_SESSION_PREFIX,
 } from "./shared/popup-layout";
-import { readSettings, saveSettings, withSettingsLock } from "./shared/settings";
+import { parseSettings, readSettings, saveSettings, SETTINGS_KEY, withSettingsLock } from "./shared/settings";
 import { installListingBackground } from "./listing-background";
 import { installServicesBackground } from "./services-background";
+import { installPricingCollection } from "./pricing-collection";
+installPricingCollection();
 installListingBackground(installServicesBackground());
+chrome.runtime.onInstalled.addListener(() => {
+  void withSettingsLock(async () => {
+    const stored = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY];
+    if (stored !== undefined && (!stored || typeof stored !== "object" || !("schemaVersion" in stored) || stored.schemaVersion !== 1)) return;
+    const raw = stored as Record<string, unknown> | undefined;
+    const { salesPricingPolicies, hasHadPricingPolicy } = parseSettings(raw);
+    if (raw?.hasHadPricingPolicy === hasHadPricingPolicy &&
+        JSON.stringify(raw?.salesPricingPolicies) === JSON.stringify(salesPricingPolicies)) return;
+    await chrome.storage.local.set({ [SETTINGS_KEY]: {
+      schemaVersion: 1, ...raw, salesPricingPolicies, hasHadPricingPolicy,
+    } });
+  });
+});
 let layoutWrites = Promise.resolve();
 
 chrome.runtime.onMessage.addListener((message,sender,respond) => {

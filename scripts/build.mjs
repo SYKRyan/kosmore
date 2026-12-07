@@ -1,7 +1,11 @@
 import { build } from "vite";
 import { resolve } from "node:path";
 const watch = process.argv.includes("--watch");
+const examplePolicyMode = process.env.KOSMORE_EXAMPLE_POLICY_MODE ?? "first-use";
+if (!["always","first-use"].includes(examplePolicyMode))
+  throw new Error("KOSMORE_EXAMPLE_POLICY_MODE must be always or first-use.");
 const common = {
+  define: { __KOSMORE_EXAMPLE_POLICY_MODE__: JSON.stringify(examplePolicyMode) },
   configFile: false,
   base: "./",
   publicDir: false,

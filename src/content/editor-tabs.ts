@@ -5,6 +5,7 @@ export function editorTabs(
   label: string,
   labels: string[],
   panels: HTMLElement[],
+  onSelect?: (index: number) => void,
 ) {
   const tabs = el("div", "kmv-editor-tabs");
   tabs.setAttribute("role", "tablist");
@@ -16,6 +17,7 @@ export function editorTabs(
       tab.tabIndex = i === index ? 0 : -1;
       tab.setAttribute("aria-selected", String(i === index));
     });
+    onSelect?.(index);
   };
   labels.forEach((label, i) => {
     const tab = button(label, () => selectPanel(i)),

@@ -37,6 +37,10 @@ import { el } from "./ui";
 import { observePage, affected, type PageChanges } from "./page-changes";
 import { BatchQuickPrices, customPricingButton, ROW_PRICE_WARNINGS, SALE_BADGES, updateRowPriceWarning, type PriceSource } from "./batch-quick-prices";
 import { loadingStarCss } from "./loading-star";
+import { SPLIT_STYLE } from "./batch-quick-prices";
+import { preparePolicy, runPolicy } from "../shared/pricing-evaluator";
+import { pricingValues } from "../shared/pricing-card";
+import type { PricingPolicy } from "../shared/pricing-policies";
 
 const STYLE = `:host{display:block;margin:6px 0 10px;font:12px/1.4 system-ui,sans-serif;color:#ece7f3}:host([hidden]){display:none}.badges{display:flex;flex-wrap:wrap;gap:6px}.price-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;box-sizing:border-box;padding:4px 8px;border:1px solid;border-radius:6px;font:inherit;box-shadow:0 1px 5px #0005}button{cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:3px}button:disabled{cursor:default;opacity:.65}svg{display:block;flex-shrink:0}.history-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.history-check{padding:4px;color:#ead6ab;background:#211831;border-color:#584869}.amount{overflow-wrap:anywhere}[data-kosmore-sales-warning="row"]{display:block;font-weight:600;margin-bottom:6px}.quick-prices{margin-top:6px}.badges:empty+.quick-prices{margin-top:0}.quick-prices-label{display:block;margin-bottom:4px;color:#d4c6e4}.discount,.custom,.quick-price{color:#ffe3af;background:#2c2039;border-color:#796143}.status{font-size:11px;color:#b9dcbc;margin-top:4px}.status:empty{display:none}.status.loading{color:#c3b2d4}.status.error{color:#f3a6b1}${MARKET_BADGE_CSS}`;
 interface OverlaySize {
@@ -120,9 +124,9 @@ export class SalesOverlays {
   private batchScope = new AbortController();
   private batchPage?: string;
   private priceSequence = 0;
-  private batchPrices = new BatchQuickPrices(source => {
+  private batchPrices = new BatchQuickPrices((source, policy) => {
     const revision = ++this.priceSequence;
-    return signal => this.applyBatchPrice(source, signal, revision);
+    return signal => this.applyBatchPrice(source, signal, revision, policy);
   });
   private provider: CardSignalProvider;
   private settings?: Settings;
@@ -171,7 +175,7 @@ export class SalesOverlays {
     batch?: { revision: number; keys: string[]; copies: Map<string, string> };
     draft?: { revision: number; keys: string[]; copies: Map<string, string> };
   };
-  constructor(private client: KosmoraClient & Pick<GameClient, "readBatchSalePrices">) {
+  constructor(private client: KosmoraClient & Pick<GameClient, "readBatchSalePrices" | "pricingData">) {
     this.provider = new CardSignalProvider(client);
     this.intersection = new IntersectionObserver((records) => {
       for (const record of records) {
@@ -207,7 +211,7 @@ export class SalesOverlays {
       if (revision <= (this.batchCopies[source]?.revision ?? 0)) return;
       this.batchCopies[source] = { revision, keys: event.data.keys, copies: new Map(copies) };
       if (this.batchPage === page) this.preloadKeys(event.data.keys);
-      if (this.settings?.salesDiscountEnabled && this.enabled())
+      if ((this.settings?.salesDiscountEnabled || this.settings?.salesCustomPricingEnabled) && this.enabled())
         this.schedule();
     });
     const updateWarnings = () => {
@@ -265,6 +269,7 @@ export class SalesOverlays {
     const changed =
       !this.settings ||
       quickChanged ||
+      JSON.stringify(this.settings.salesPricingPolicies) !== JSON.stringify(settings.salesPricingPolicies) ||
       KEYS.some((key) => this.settings![key] !== settings[key]) ||
       JSON.stringify(this.settings.salesCustomMinimums) !==
         JSON.stringify(settings.salesCustomMinimums);
@@ -464,7 +469,7 @@ export class SalesOverlays {
         style = el("style"),
         body = el("div", "badges"),
         status = el("div", "status");
-      style.textContent = STYLE + PRICE_SOURCE_STYLE + loadingStarCss;
+      style.textContent = STYLE + PRICE_SOURCE_STYLE + loadingStarCss + SPLIT_STYLE;
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
       shadow.append(style, body, status);
@@ -611,7 +616,7 @@ export class SalesOverlays {
     };
   }
   private selectedCopy(target: SalesTarget) {
-    if (!this.settings?.salesDiscountEnabled) return;
+    if (!this.settings?.salesDiscountEnabled && !this.settings?.salesCustomPricingEnabled) return;
     if (target.copyId) return target.copyId;
     if (this.batchCopies?.page !== location.href) return;
     const { batch, draft } = this.batchCopies;
@@ -977,7 +982,10 @@ export class SalesOverlays {
         controls.append(this.verifyAccountButton(entry));
       if (controls.childElementCount) entry.body.append(controls);
     }
-    if (s.salesCustomPricingEnabled) entry.body.append(customPricingButton());
+    if (s.salesCustomPricingEnabled) entry.body.append(customPricingButton(s.salesPricingPolicies, async policy => {
+      const revision = entry.priceRevision = ++this.priceSequence;
+      await this.applyCustom(entry, preparePolicy(policy), this.batchScope.signal, revision);
+    }, !entry.editable));
     this.updateVisibility(entry);
   }
   private verifyAccountButton(entry: Entry) {
@@ -1099,7 +1107,36 @@ export class SalesOverlays {
   private updateBatchWarning() {
     this.batchPrices.showWarning(!!document.querySelector(ROW_PRICE_WARNINGS));
   }
-  private async applyBatchPrice(source: PriceSource, signal: AbortSignal, revision: number) {
+  private async applyCustom(entry: Entry, prepared: ReturnType<typeof preparePolicy>, signal: AbortSignal, revision: number) {
+    const initial = entry.target.input.value, copy = this.selectedCopy(entry.target), generation = this.generation;
+    const settings = this.settings!;
+    const valid = () => !signal.aborted && this.valid(entry,generation) && editableSalesInput(entry.target.input) &&
+      entry.priceRevision === revision && entry.target.input.value === initial && this.selectedCopy(salesTarget(entry.target.input)!) === copy;
+    if (!valid()) return;
+    let message: string | undefined;
+    try {
+      const owner = await this.client.account(signal,false);
+      if (!valid() || owner.key !== this.client.displayAccount?.key) return;
+      const target = {...entry.target.context, copyId:copy};
+      const data = await this.client.pricingData(target, prepared.fields, settings.salesDiscountThreshold, signal);
+      if (!valid() || owner.key !== this.client.displayAccount?.key) return;
+      const run = runPolicy(prepared, pricingValues(target,data,settings),settings);
+      let result = run.next();
+      while (!result.done) result = run.next();
+      if (result.value.price !== undefined) this.setPrice(entry,result.value.price,prepared.policy.name);
+      else message = result.value.message;
+    } catch (error) {
+      if (!valid()) return;
+      message = messageOf(error);
+    }
+    if (entry.batchRow) {
+      entry.priceWarnings = updateRowPriceWarning(entry.batchRow,"Custom Pricing",!!message,message);
+      this.mountPriceFeedback(entry); this.updateBatchWarning();
+    } else if (message) {
+      entry.status.className = "status error"; entry.status.textContent = message;
+    }
+  }
+  private async applyBatchPrice(source: PriceSource, signal: AbortSignal, revision: number, policy?: PricingPolicy) {
     const showAll = document.querySelector<HTMLButtonElement>(".bsell-shown button.link-btn");
     if (showAll) {
       showAll.click();
@@ -1116,6 +1153,17 @@ export class SalesOverlays {
       return { row, entry, initial: entry?.target.input.value, copy: entry?.copyId };
     });
     const privatePrice = source === "My Last Listing" || source === "Discount";
+    if (policy) {
+      const prepared = preparePolicy(policy);
+      for (const {entry, initial, copy, row} of pending) {
+        if (signal.aborted) return;
+        if (entry && entry.target.input.value === initial && entry.copyId === copy)
+          await this.applyCustom(entry,prepared,signal,revision);
+        else if (!entry) updateRowPriceWarning(row,"Custom Pricing",true,"Card details unavailable");
+      }
+      this.updateBatchWarning();
+      return;
+    }
     const account = privatePrice
       ? await this.client.account(signal).then(value => value.key, () => undefined)
       : undefined;

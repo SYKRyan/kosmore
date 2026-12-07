@@ -203,6 +203,7 @@ export interface Settings extends ViewSwitches {
   salesDiscountThreshold: number;
   salesCustomPricingEnabled: boolean;
   salesPricingPolicies: PricingPolicy[];
+  hasHadPricingPolicy: boolean;
   salesCustomMinimumsEnabled: boolean;
   salesCustomMinimums: Record<SaleRarity, number>;
   salesQuickPricesEnabled: boolean;

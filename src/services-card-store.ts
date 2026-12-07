@@ -36,9 +36,10 @@ export class ServicesCardStore {
 
   private open() {
     return (this.db ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("kosmore.services", 1);
+      const request = indexedDB.open("kosmore.services", 2);
       request.onupgradeneeded = () => {
-        request.result.createObjectStore("connection");
+        if (!request.result.objectStoreNames.contains("connection"))
+          request.result.createObjectStore("connection");
         for (const name of ["cards", "listings"]) {
           if (request.result.objectStoreNames.contains(name)) continue;
           const store = request.result.createObjectStore(name, {
@@ -46,6 +47,14 @@ export class ServicesCardStore {
           });
           store.createIndex("fetchedAt", "fetchedAt");
         }
+        request
+          .transaction!.objectStore("cards")
+          .createIndex("search", [
+            "key",
+            "card.name",
+            "card.id",
+            "card.rarity",
+          ]);
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -87,6 +96,40 @@ export class ServicesCardStore {
             request.onerror = () => reject(request.error);
           }),
       ),
+    );
+  }
+
+  /** Read only index keys so searching old entries never loads their full market histories. */
+  async searchCards(
+    base: string,
+    words: string[],
+    limit: number,
+    signal: AbortSignal,
+  ) {
+    const db = await this.open();
+    const prefix = JSON.stringify([base]).slice(0, -1) + ",";
+    return new Promise<Pick<ServicesCard, "id" | "name" | "rarity">[]>(
+      (resolve, reject) => {
+        const matches: Pick<ServicesCard, "id" | "name" | "rarity">[] = [];
+        const cursor = db
+          .transaction("cards")
+          .objectStore("cards")
+          .index("search")
+          .openKeyCursor(IDBKeyRange.bound([prefix], [prefix + "\uffff"]));
+        cursor.onerror = () => reject(cursor.error);
+        cursor.onsuccess = () => {
+          const row = cursor.result;
+          if (!row || signal.aborted || matches.length >= limit) {
+            resolve(matches);
+            return;
+          }
+          const [, name, id, rarity] = row.key as string[];
+          const terms = (name + " " + id + " " + rarity).toLowerCase();
+          if (words.every((w) => terms.includes(w)))
+            matches.push({ id, name, rarity });
+          row.continue();
+        };
+      },
     );
   }
 

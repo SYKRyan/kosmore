@@ -1,4 +1,5 @@
 import { withSettingsLock } from "../shared/settings";
+import { downloadJson } from "./download-json";
 import { button, el } from "../content/ui";
 import { messageOf } from "../shared/types";
 import {
@@ -263,18 +264,7 @@ export class BackupSettings {
         chrome.runtime.getManifest().version,
         now,
       );
-      const url = URL.createObjectURL(
-        new Blob([serializeBackup(backup)], {
-          type: "application/json;charset=utf-8",
-        }),
-      );
-      const link = el("a");
-      link.href = url;
-      link.download = backupFilename(now);
-      this.host.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      downloadJson(serializeBackup(backup), backupFilename(now));
       this.setStatus(
         "Backup downloaded. It contains saved values and readable private notes.",
       );

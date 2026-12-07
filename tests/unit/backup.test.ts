@@ -181,9 +181,9 @@ it("restores ordered pricing policies and rules and merges policies by ID", asyn
   const shared = { id: "shared", name: "Old", isDefault: false, rules: [] };
   const source = backup();
   source.settings.salesPricingPolicies = [
-    { ...shared, name: "Updated", rules: [
+    { ...shared, name: "Updated", description:"Use for shiny cards.", minimums: {FullArt: 250000, Rare: 12.5}, rules: [
       { id: "second", name: "Floor", enabled: false },
-      { id: "first", name: "Median", enabled: true },
+      { id: "first", name: "Median", description:"Use the median.\nStop after this rule.", enabled: true, stopProcessing:true, expression:{version:1,source:"return Card.Median;"} },
     ] },
     { ...local, id: "incoming", name: "Imported" },
   ];
@@ -203,6 +203,7 @@ it("restores ordered pricing policies and rules and merges policies by ID", asyn
 it("keeps local pricing when merging a pre-policy backup and honors Replace", async () => {
   const legacy = JSON.parse(serializeBackup(backup()));
   delete legacy.settings.salesPricingPolicies;
+  delete legacy.settings.hasHadPricingPolicy;
   delete legacy.settings.salesCustomPricingEnabled;
   const imported = parseBackup(JSON.stringify(legacy));
   const local = [{ id: "local", name: "Local", isDefault: true, rules: [] }];
@@ -213,6 +214,7 @@ it("keeps local pricing when merging a pre-policy backup and honors Replace", as
     await applyImport(prepared, dest.storage);
     expect(parseSettings(dest.data()[SETTINGS_KEY])).toMatchObject({
       salesPricingPolicies: mode === "merge" ? local : [],
+      hasHadPricingPolicy: true,
       salesCustomPricingEnabled: mode === "replace",
     });
   }

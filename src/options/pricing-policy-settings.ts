@@ -4,13 +4,21 @@ import { deleteButton } from "../content/delete-confirmation";
 import { materialIcon } from "../content/material-icon";
 import { button, el } from "../content/ui";
 import { messageOf } from "../shared/types";
+import type { Settings } from "../shared/types";
+import { SALE_MINIMUMS, validSalePrice } from "../shared/sales-prices";
+import { minimumFor, pricingCatalog } from "../shared/pricing-evaluator";
+import { expressionEditor } from "./expression-editor";
+import { pricingTest } from "./pricing-test";
+import { exportPricingPolicy, importPricingPolicy } from "../shared/pricing-policy-file";
+import { downloadJson } from "./download-json";
 import {
   selectDefault,
+  variantMinimums, type MinimumCategory, type PolicyMinimums,
   type PricingPolicy,
   type PricingRule,
 } from "../shared/pricing-policies";
 
-type NamedItem = { id: string; name: string };
+type NamedItem = { id: string; name: string; description?: string };
 
 /** Policy rows and rule rows use the same Saved Views layout and focus behavior. */
 function orderedList<T extends NamedItem>(
@@ -29,7 +37,9 @@ function orderedList<T extends NamedItem>(
   const empty = el("p", "empty", emptyText);
   const error = el("div", "error");
   error.setAttribute("role", "alert");
-  toolbar.append(el("span", "hint", hint), create);
+  const toolbarActions = el("div", "pricing-toolbar-actions");
+  toolbarActions.append(create);
+  toolbar.append(el("span", "hint", hint), toolbarActions);
   host.append(el("legend", "", title), toolbar, list, empty, error);
   const controls = new Map<string, HTMLButtonElement>();
   function focus(id?: string, action = "edit") {
@@ -80,11 +90,19 @@ function orderedList<T extends NamedItem>(
         controls.set(direction + item.id, move);
         actions.append(move);
       }
-      row.append(label(item), actions);
+      const text = el("div","pricing-item-text");
+      text.append(label(item));
+      if(item.description) {
+        const help=el("p","pricing-description",item.description);
+        help.id = list.getAttribute("aria-label")!.replaceAll(" ","-")+"-help-"+index;
+        pencil.setAttribute("aria-describedby",help.id);
+        text.append(help);
+      }
+      row.append(text, actions);
       list.append(row);
     }
   }
-  return { host, render, focus };
+  return { host, render, focus, toolbarActions, error };
 }
 
 function toggle(label: string, checked: boolean) {
@@ -99,9 +117,10 @@ function toggle(label: string, checked: boolean) {
 
 function editorForm(
   kind: "Policy" | "Rule",
-  initial: string,
+  initial: NamedItem | undefined,
+  enabled: HTMLLabelElement,
   cancel: () => void,
-  save: (name: string) => void | Promise<void>,
+  save: (name: string, description: string) => void | Promise<void>,
   remove?: () => void | Promise<void>,
 ) {
   const heading = el("h2", "", `${remove ? "Edit" : "New"} ${kind}`);
@@ -110,10 +129,18 @@ function editorForm(
   const details = el("div", "kmv-details");
   const name = el("input");
   name.required = true;
-  name.value = initial;
-  const field = el("label", "kmv-detail-field");
-  field.append(el("span", "kmv-field-caption", kind + " name"), name);
-  details.append(field);
+  name.value = initial?.name ?? "";
+  const nameRow = el("div", "pricing-name-row");
+  const caption = el("label", "kmv-field-caption", kind + " name");
+  name.id = "pricing-" + kind.toLowerCase() + "-name";
+  caption.htmlFor = name.id;
+  nameRow.append(caption, name, enabled);
+  const description=el("textarea","pricing-description-input");
+  description.rows=3;
+  description.value=initial?.description ?? "";
+  const descriptionField=el("label","kmv-detail-field");
+  descriptionField.append(el("span","kmv-field-caption",kind+" description (optional)"),description);
+  details.append(nameRow,descriptionField);
   body.append(details);
   const footer = el("div", "kmv-editor-footer");
   const error = el("p");
@@ -131,7 +158,7 @@ function editorForm(
     }
   }
   const actions = el("div", "kmv-actions");
-  if (remove) actions.append(deleteButton(kind, initial, () => void commit(remove)));
+  if (remove) actions.append(deleteButton(kind, initial?.name ?? "", () => void commit(remove)));
   const submit = el("button", "kmv-primary", "Save");
   submit.type = "submit";
   actions.append(button("Cancel", cancel), submit);
@@ -145,9 +172,9 @@ function editorForm(
       name.reportValidity();
       return;
     }
-    void commit(() => save(name.value.trim()));
+    void commit(() => save(name.value.trim(),description.value.trim()));
   };
-  return { heading, form, body, details, name };
+  return { heading, form, body, details, name, description, commit };
 }
 
 function editRule(
@@ -161,15 +188,22 @@ function editRule(
   const dialog = el("dialog", "kmv-dialog pricing-rule-dialog");
   dialog.setAttribute("aria-label", title);
   const enabled = toggle("Enabled", rule?.enabled ?? true);
+  const stop = toggle("Stop Processing", rule ? rule.stopProcessing === true : true);
+  const expression = expressionEditor(rule?.expression?.source ?? "", pricingCatalog);
   const editor = editorForm(
     "Rule",
-    rule?.name ?? "",
+    rule,
+    enabled.field,
     () => dialog.close(),
-    (name) => {
+    (name, description) => {
+      const source = expression.source();
       save({
         id: rule?.id ?? crypto.randomUUID(),
         name,
+        ...(description && {description}),
         enabled: enabled.input.checked,
+        ...(source && {expression: {version: 1 as const, source}}),
+        ...(stop.input.checked && {stopProcessing: true}),
       });
       dialog.close();
     },
@@ -179,12 +213,12 @@ function editRule(
         dialog.close();
       }),
   );
-  editor.details.append(enabled.field);
+  editor.details.append(stop.field);
   const tabs = editorTabs(
     "pricing-rule",
     "Rule expression",
     ["Expression Builder", "Expression Editor"],
-    [el("div"), el("div")],
+    [expression.builder, expression.script],
   );
   editor.body.append(tabs.tabSection);
   dialog.append(editor.heading, editor.form);
@@ -214,21 +248,43 @@ export class PricingPolicySettings {
   );
   readonly host = this.list.host;
 
-  constructor(private save: (base: PricingPolicy[], policies: PricingPolicy[]) => Promise<void>) {}
+  constructor(private save: (base: PricingPolicy[], policies: PricingPolicy[]) => Promise<void>, private settings: () => Settings) {
+    const file = el("input");
+    file.type = "file";
+    file.accept = ".json,application/json";
+    file.hidden = true;
+    const open = button("Import Policy", () => file.click(), "small ghost");
+    file.onchange = async () => {
+      const selected = file.files?.[0];
+      file.value = "";
+      if (!selected) return;
+      this.list.error.textContent = "";
+      try {
+        this.edit(importPricingPolicy(await selected.text()), open);
+      } catch (error) {
+        this.list.error.textContent = messageOf(error);
+        open.focus();
+      }
+    };
+    this.list.toolbarActions.prepend(open, file);
+  }
 
   render(policies: PricingPolicy[]) {
     this.policies = policies;
     if (policies.length) installViewStyles();
     this.list.render(policies, (policy) => {
       const name = el("span", "album-name", policy.name);
+      if (policy.enabled === false)
+        name.append(" ", el("em", "album-count policy-disabled", "Disabled"));
       if (policy.isDefault)
         name.append(" ", el("em", "album-count", "Default"));
       return name;
     });
   }
 
-  private edit(policy?: PricingPolicy) {
+  private edit(policy?: PricingPolicy, importButton?: HTMLButtonElement) {
     const base = this.policies;
+    const existing = importButton ? undefined : policy;
     installViewStyles();
     const page = el("section", "kmv-dialog pricing-policy-page");
     const app = this.host.closest("main")!;
@@ -240,26 +296,37 @@ export class PricingPolicySettings {
       page.remove();
       delete app.dataset.editingGroup;
       window.scrollTo(0, scroll);
-      this.list.focus(policy?.id);
+      if (importButton && !this.policies.some(p => p.id === policy?.id)) importButton.focus();
+      else this.list.focus(policy?.id);
     };
     const isDefault = toggle(
       "Default",
-      !this.policies.length || !!policy?.isDefault,
+      !this.policies.some(p => p.enabled !== false) || !!policy?.isDefault,
     );
     isDefault.input.disabled = isDefault.input.checked;
     let rules = structuredClone(policy?.rules ?? []);
+    const enabled = toggle("Enabled", policy?.enabled !== false);
+    const minimums: PolicyMinimums = {...policy?.minimums};
+    const id = policy?.id ?? crypto.randomUUID();
+    const current = (name = policy?.name ?? "", description = policy?.description): PricingPolicy => ({
+      id, name, rules, ...(description && {description}), isDefault: enabled.input.checked && isDefault.input.checked,
+      ...(!enabled.input.checked && {enabled:false}), ...(Object.keys(minimums).length && {minimums}),
+    });
+    const syncDefault = () => {
+      if (!enabled.input.checked) isDefault.input.checked = false;
+      else if (!base.some(p => p.id !== id && p.enabled !== false)) isDefault.input.checked = true;
+      isDefault.input.disabled = !enabled.input.checked || isDefault.input.checked && (!!policy?.isDefault || !base.some(p => p.id !== id && p.enabled !== false));
+    };
+    enabled.input.onchange = syncDefault;
+    syncDefault();
     const editor = editorForm(
       "Policy",
-      policy?.name ?? "",
+      policy,
+      enabled.field,
       close,
-      async (name) => {
-        const next = {
-          id: policy?.id ?? crypto.randomUUID(),
-          name,
-          rules,
-          isDefault: isDefault.input.checked,
-        };
-        const policies = policy
+      async (name, description) => {
+        const next = current(name, description);
+        const policies = existing
           ? base.map((p) => (p.id === next.id ? next : p))
           : [...base, next];
         await this.save(base,
@@ -267,10 +334,10 @@ export class PricingPolicySettings {
         );
         close();
       },
-      policy &&
+      existing &&
         (async () => {
           await this.save(base,
-            selectDefault(base.filter((p) => p.id !== policy.id)),
+            selectDefault(base.filter((p) => p.id !== existing.id)),
           );
           close();
         }),
@@ -308,9 +375,51 @@ export class PricingPolicySettings {
       });
     }
     setRules(rules);
+    const floors = el("div", "policy-minimums");
+    function minimumGroup(title:string) {
+      const group=el("section","minimum-group"),header=el("div","minimum-row minimum-head");
+      header.append(el("span","","Category"),el("span","","Default"),el("span","","Override"),el("span"));
+      group.append(el("h3","",title),header);floors.append(group);return group;
+    }
+    const rarityFloors=minimumGroup("Rarity minimums"), specialFloors=minimumGroup("Special copies");
+    for (const category of Object.keys({...SALE_MINIMUMS,...variantMinimums}) as MinimumCategory[]) {
+      const row = el("div","minimum-row"), label = category === "NumberOne" ? "#1" : category === "FullArt" ? "Full art" : category;
+      const input = el("input");
+      input.type = "number"; input.step = "0.000001";
+      const min = Object.hasOwn(SALE_MINIMUMS, category) ? SALE_MINIMUMS[category as keyof typeof SALE_MINIMUMS] : 0.000001;
+      input.min = String(min);
+      const inherited = minimumFor(category, {...current(), minimums:{}}, this.settings());
+      input.placeholder = "Use default";
+      input.value = minimums[category]?.toString() ?? "";
+      input.setAttribute("aria-label", label + " minimum");
+      const reset=button("↺",()=>{input.value="";input.dispatchEvent(new Event("input"));input.focus();},"minimum-reset");
+      reset.title="Reset "+label+" minimum";reset.setAttribute("aria-label",reset.title);reset.disabled=!input.value;
+      input.oninput = () => {
+        reset.disabled=!input.value && !input.validity.badInput;
+        const valid = !input.validity.badInput && (!input.value || validSalePrice(input.valueAsNumber, min));
+        input.setCustomValidity(valid ? "" : "Enter a valid minimum of at least " + min + ".");
+        if (valid && input.value) minimums[category] = input.valueAsNumber;
+        else delete minimums[category];
+      };
+      row.append(el("strong","",label),el("span","minimum-default",inherited.toLocaleString(undefined,{maximumFractionDigits:6})),input,reset);
+      (Object.hasOwn(SALE_MINIMUMS,category)?rarityFloors:specialFloors).append(row);
+    }
+    const test = pricingTest(current, this.settings, navigation.signal);
     editor.details.append(isDefault.field);
-    editor.body.append(ruleList.host);
-    page.append(editor.heading, editor.form);
+    editor.body.append(editorTabs("pricing-policy","Policy settings",["Rules","Minimums","Test"],[ruleList.host,floors,test.host],
+      index => { if(index===2)void test.enter(); else test.leave(); }).tabSection);
+    const heading = el("div", "pricing-page-heading");
+    if (importButton) editor.heading.textContent = "Import Policy";
+    const share = button("Export Policy", () => {
+      if (!editor.form.reportValidity()) return;
+      void editor.commit(() => {
+        const draft = current(editor.name.value.trim(), editor.description.value.trim());
+        const filename = draft.name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 80) || "policy";
+        downloadJson(exportPricingPolicy(draft), `kosmore-${filename}.json`);
+      });
+    }, "small ghost");
+    heading.append(editor.heading, share);
+    page.append(heading, editor.form);
     app.append(page);
     app.dataset.editingGroup = this.host.closest("section[id]")!.id;
     // Reveal the target group before Settings follows its link.

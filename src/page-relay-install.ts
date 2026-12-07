@@ -197,6 +197,30 @@ export function installPageRelay(win: Window = window) {
         }).catch(() => {});
       }
       const trackCopies = copySubject && preferences?.listingPrices !== false;
+      const collectionGrid = method === "GET" && url.origin === win.location.origin &&
+        url.pathname === "/api/collection" && /^\/collection\/?$/.test(win.location.pathname) && url.searchParams.get("sendable") !== "1";
+      if (collectionGrid && (!ready || preferences?.pricingCollection)) {
+        // Observe the game's own decode. Cloning and parsing the first page a
+        // second time competes with collection paint on large grids.
+        void response.then(res => {
+          if (!res.ok) return;
+          const json = res.json;
+          res.json = function () {
+            const parsed = json.call(this);
+            void parsed.then(data => {
+              const deliver = () => {
+                if (!preferences?.pricingCollection || !Array.isArray(data?.items)) return;
+                const items = data.items.filter((item: {quantity?:number; available?:number; oneCopy?:boolean} | null) =>
+                  item && ((item.quantity ?? item.available ?? 0) > 0 || item.oneCopy === true));
+                if (items.length) relay({type:RELAY_CARDS,path:url.pathname + url.search,ids:[],startedAt:submittedAt,data:{items}});
+              };
+              if (ready) win.setTimeout(deliver,0);
+              else {buffer.push(deliver);if(buffer.length>RELAY_BUFFER)buffer.shift();}
+            }).catch(()=>{});
+            return parsed;
+          };
+        }).catch(()=>{});
+      }
       if (
         method === "POST" &&
         url.origin === win.location.origin &&
@@ -227,10 +251,7 @@ export function installPageRelay(win: Window = window) {
         method === "GET" &&
         url.origin === win.location.origin &&
         CARD_FEED_PATH.test(url.pathname) &&
-        // The Collection grid supplies visible IDs after paint. Only the specialized
-        // sendable feed needs its response body for family/interest lookups.
-        !(url.pathname === "/api/collection" && /^\/collection\/?$/.test(win.location.pathname) &&
-          url.searchParams.get("sendable") !== "1") &&
+        !collectionGrid &&
         (!ready || preferences?.servicesCards || trackCopies)
       ) {
         void response
@@ -308,7 +329,7 @@ export function installPageRelay(win: Window = window) {
                 url.pathname,
               ) ||
               (url.pathname === "/api/collection" &&
-                url.searchParams.get("sendable") === "1");
+                (url.searchParams.get("sendable") === "1" || !ready || preferences?.pricingCollection));
             if (!ids.length && !needsNativeData) return;
             const deliver = () => {
               if (!preferences?.servicesCards) return;
