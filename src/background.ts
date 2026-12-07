@@ -12,6 +12,8 @@ import { parseSettings, readSettings, saveSettings, SETTINGS_KEY, withSettingsLo
 import { installListingBackground } from "./listing-background";
 import { installServicesBackground } from "./services-background";
 import { installPricingCollection } from "./pricing-collection";
+import { ReleaseChecker } from "./release-check";
+const releaseChecker = new ReleaseChecker();
 installPricingCollection();
 installListingBackground(installServicesBackground());
 chrome.runtime.onInstalled.addListener(() => {
@@ -60,6 +62,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   const isOptions =
     sender.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("options.html");
   const isGame = !!sender.tab && sender.url?.startsWith("https://kosmora.io/");
+  if (message.op === "checkRelease") {
+    if (!isOptions && !(isGame && sender.frameId === 0)) return false;
+    void releaseChecker.check(isOptions).then(
+      data => respond({ requestId: message.requestId, ok: true, data }),
+      error => respond({ requestId: message.requestId, ok: false, error: messageOf(error) }),
+    );
+    return true;
+  }
   if (message.op === "browserZoom" && isGame && sender.tab?.id !== undefined) {
     void chrome.tabs.getZoom(sender.tab.id).then(
       (data) => respond({ requestId: message.requestId, ok: true, data }),

@@ -4484,6 +4484,33 @@ test("pinning a keyboard-opened tooltip preserves card focus and uses the saved 
   await expect(notes).toBeFocused();
 });
 
+test("settings list labels have room above their actions on phones", async () => {
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    const policies = options.getByRole("group", { name: "Pricing Policies", exact: true });
+    const policy = policies.locator(".stat-choice").first();
+    await expect(policy).toBeVisible();
+    for (const width of [320, 390, 600, 1440]) {
+      await options.setViewportSize({ width, height: 844 });
+      for (const row of [policy, options.locator(".stat-settings .stat-choice").first()]) {
+        const label = (await row.locator(":scope > :first-child").boundingBox())!;
+        const actions = (await row.locator(".album-actions").boundingBox())!;
+        if (width === 1440) {
+          expect(actions.x).toBeGreaterThanOrEqual(label.x + label.width);
+        } else {
+          expect(actions.y).toBeGreaterThanOrEqual(label.y + label.height);
+          expect(label.width).toBeGreaterThan(150);
+          const target = (await row.getByRole("button").last().boundingBox())!;
+          expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+        }
+      }
+    }
+  } finally {
+    await options.close();
+  }
+});
+
 test("settings groups are ordered with separate account controls and a fixed anchor navigation", async () => {
   await mkdir("test-results/screenshots", { recursive: true });
   await page.goto("https://kosmora.io/collection");

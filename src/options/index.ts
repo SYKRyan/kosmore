@@ -1,4 +1,5 @@
 import "./options.css";
+import { settingsReleaseControls } from "./release-footer";
 import { servicesConnection } from "./services-connection";
 import "../content/stat-box.css";
 import { StatSettings } from "./stat-settings";
@@ -93,7 +94,8 @@ brand.append(el("span", "brand-prefix", "Kos"), "More");
 head.append(brand, title);
 const accountBadge = button("Connect Account", () => location.assign("#connected-account"), "account-badge");
 accountBadge.setAttribute("aria-controls", "connected-account");
-header.append(head, accountBadge);
+const releaseControls = settingsReleaseControls();
+header.append(head, accountBadge, releaseControls.header);
 app.append(header);
 const general = el("section", "panel");
 general.append(el("h2", "", "Hover Tooltip"));
@@ -1367,13 +1369,7 @@ for (const event of ["input", "change", "click"])
   app.addEventListener(event, () =>
     queueMicrotask(() => backupSettings.refreshControls()),
   );
-app.append(
-  el(
-    "p",
-    "bottom",
-    `KosMore ${chrome.runtime.getManifest().version} · Settings stay in this browser. Card and market data come from Kosmora.`,
-  ),
-);
+app.append(releaseControls.footer);
 function renderSettings() {
   collectionMaster.checked = draft.collectionViewsEnabled;
   collectionPanel.render();

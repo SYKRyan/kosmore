@@ -37,6 +37,7 @@ export function settingsNavigation(
     return link;
   });
   let scheduled = false;
+  let previousNavWidth = 0;
   const update = () => {
     scheduled = false;
     const bottom =
@@ -48,6 +49,15 @@ export function settingsNavigation(
     if (bottom) current = groups.length - 1;
     const editingGroup = document.getElementById("app")?.dataset.editingGroup;
     if (editingGroup) current = groups.findIndex(group => group.id === editingGroup);
+    const activeLink = links[current];
+    const resized = nav.clientWidth !== previousNavWidth;
+    previousNavWidth = nav.clientWidth;
+    if (activeLink && (resized || !activeLink.hasAttribute("aria-current")) && nav.scrollWidth > nav.clientWidth) {
+      const item = activeLink.getBoundingClientRect();
+      const bar = nav.getBoundingClientRect();
+      if (item.left < bar.left) nav.scrollLeft += item.left - bar.left;
+      else if (item.right > bar.right) nav.scrollLeft += item.right - bar.right;
+    }
     links.forEach((link, index) => {
       groups[index].host.classList.toggle(
         "settings-group-current",

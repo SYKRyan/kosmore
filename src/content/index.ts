@@ -84,6 +84,7 @@ import {
 } from "../shared/hotkeys";
 import { RemainingPacks } from "./remaining-packs";
 import { startGiftHandoff } from "./gift-handoff";
+import { startReleaseNavigation } from "./release-navigation";
 
 function pageSettings(card?: CardContext | null) {
   return settingsForPage(settings, location.pathname, card);
@@ -95,6 +96,11 @@ const client = new GameClient(
   new AlbumCache(chrome.storage.local),
 );
 startGiftHandoff(client);
+let stopReleaseNavigation = startReleaseNavigation(options);
+window.addEventListener("pagehide", () => stopReleaseNavigation());
+window.addEventListener("pageshow", event => {
+  if (event.persisted) stopReleaseNavigation = startReleaseNavigation(options);
+});
 const albumPage = new AlbumPageMembership(client);
 const friendTooltip = new FriendTooltip(client, () => {
   if (popup && !popup.isPinned) laterHide();

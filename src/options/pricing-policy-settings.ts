@@ -401,7 +401,12 @@ export class PricingPolicySettings {
         if (valid && input.value) minimums[category] = input.valueAsNumber;
         else delete minimums[category];
       };
-      row.append(el("strong","",label),el("span","minimum-default",inherited.toLocaleString(undefined,{maximumFractionDigits:6})),input,reset);
+      const defaultValue = el("span", "minimum-default");
+      defaultValue.append(
+        el("span", "minimum-default-caption", "Default "),
+        inherited.toLocaleString(undefined, { maximumFractionDigits: 6 }),
+      );
+      row.append(el("strong", "", label), defaultValue, input, reset);
       (Object.hasOwn(SALE_MINIMUMS,category)?rarityFloors:specialFloors).append(row);
     }
     const test = pricingTest(current, this.settings, navigation.signal);
