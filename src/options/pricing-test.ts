@@ -1,0 +1,471 @@
+import { button, el } from "../content/ui";
+import { ListingHistoryStore } from "../listing-history-store";
+import type { TestCopy } from "../pricing-collection";
+import { ServicesCardStore } from "../services-card-store";
+import { ListingCacheService } from "../shared/listing-cache";
+import {
+  discountBase,
+  pricingValues,
+  type PricingData,
+} from "../shared/pricing-card";
+import { compile } from "../shared/expressions";
+import {
+  decimal,
+  decimalText,
+  type Values,
+  type Value,
+} from "../shared/expression-values";
+import {
+  preparePolicy,
+  pricingCatalog,
+  runPolicy,
+} from "../shared/pricing-evaluator";
+import type { PricingPolicy } from "../shared/pricing-policies";
+import { FINISH_LABEL, type Settings } from "../shared/types";
+import {
+  pricingCardSearch,
+  matchDetails,
+  type CardMatch,
+} from "./pricing-card-search";
+import serviceConfig from "../../public/services-config.json";
+import { visualBuilder, readOnlyOperand } from "./expression-builder";
+
+const marketStore = new ServicesCardStore(),
+  personalStore = new ListingHistoryStore();
+async function active() {
+  const [connection, state] = await Promise.all([
+    marketStore.connection(),
+    chrome.storage.local.get([
+      "kosmore.gameAccountHint",
+      "kosmore.pricingAccount",
+    ]),
+  ]);
+  const verified = state["kosmore.pricingAccount"],
+    hint = state["kosmore.gameAccountHint"];
+  const linked = connection?.session?.handle?.toLowerCase();
+  const account =
+    hint === undefined
+      ? (verified ?? linked)
+      : hint === verified || hint === linked
+        ? hint
+        : undefined;
+  return {
+    account: typeof account === "string" && account ? account : undefined,
+    connection,
+  };
+}
+async function loadValues(
+  copy: TestCopy,
+  account: string | undefined,
+  settings: Settings,
+) {
+  const current = await active();
+  if (current.account !== account)
+    throw new Error("The active account changed. Reopen Test.");
+  const id = copy.target.subjectId,
+    base = current.connection?.base ?? serviceConfig.defaultBaseUrl,
+    session = current.connection?.session;
+  const linked =
+    !!session && !session.blocked && session.handle?.toLowerCase() === account;
+  const scope = linked ? JSON.stringify([base, session.playerId]) : undefined;
+  const listings = new ListingCacheService(
+    chrome.storage.local,
+    chrome.storage.session,
+  );
+  const [shared, latest, tracked, privateRows] = await Promise.all([
+    base ? marketStore.get("cards", JSON.stringify([base, id])) : undefined,
+    account ? personalStore.latest(account, scope, id) : undefined,
+    account ? listings.tracked(account, id) : undefined,
+    linked
+      ? Promise.all(
+          ["all", id].map((k) =>
+            marketStore.get(
+              "listings",
+              JSON.stringify([base, session.playerId, k]),
+            ),
+          ),
+        )
+      : [],
+  ]);
+  const mine = privateRows
+    .flatMap((row) => (row ? [row] : []))
+    .sort(
+      (a, b) => (b.startedAt ?? b.fetchedAt) - (a.startedAt ?? a.fetchedAt),
+    )[0];
+  const asOf = shared?.fetchedAt ?? mine?.fetchedAt ?? Date.now();
+  const open = mine?.listings.filter(
+    (r) => r.subjectId === id && Date.parse(r.endsAt) > asOf,
+  );
+  const data: PricingData = {
+    native: copy.native,
+    asOf,
+    myLast: latest?.startPrice,
+    view: {
+      card: shared?.card,
+      listings: open,
+      stale: false,
+      until: Infinity,
+      listingsUntil: Infinity,
+    },
+    discountKnown: open !== undefined && !!copy.target.copyId,
+    discountBase:
+      open && !open.length && tracked
+        ? discountBase(tracked.listings, settings.salesDiscountThreshold)
+        : undefined,
+  };
+  return pricingValues(copy.target, data, settings);
+}
+function kosmo(price: string) {
+  const [integer, fraction] = price.split(".");
+  return (
+    integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",") +
+    (fraction ? "." + fraction : "") +
+    " Kosmo"
+  );
+}
+export function pricingTest(
+  policy: () => PricingPolicy,
+  settings: () => Settings,
+  signal: AbortSignal,
+) {
+  const host = el("div", "pricing-test"),
+    info = el("p", "test-card-meta"),
+    inspector = el("details", "test-inspector"),
+    fields = el("div", "test-fields"),
+    trace = el("div", "policy-trace"),
+    summary = el("section", "policy-result"),
+    finish = el("select"),
+    finishField = el("label", "test-finish", "Test finish");
+  for (const [key, label] of Object.entries(FINISH_LABEL))
+    finish.add(new Option(label, key));
+  finishField.append(finish);
+  summary.setAttribute("role", "status");
+  let selected: CardMatch | undefined,
+    baseline: Values = {},
+    values: Values = {},
+    account: string | undefined,
+    base = serviceConfig.defaultBaseUrl,
+    revision = 0,
+    selection = 0,
+    activePanel = false;
+  const boxes: {
+    box: HTMLElement;
+    status: HTMLElement;
+    icon: HTMLElement;
+    decisions: HTMLElement;
+  }[] = [];
+  const search = pricingCardSearch(
+    marketStore,
+    () => ({ account, base }),
+    (match) => {
+      if (!match && !selected) return;
+      selected = match;
+      finish.value = "plain";
+      void choose();
+    },
+  );
+  const run = button("Run", () => void execute(), "test-run"),
+    reset = button("Reset overrides", () => {
+      initializeFields();
+      resetTrace();
+    });
+  run.disabled = reset.disabled = true;
+  inspector.hidden = finishField.hidden = true;
+  finish.onchange = () => void choose();
+  inspector.append(
+    el("summary", "", "Card values and overrides"),
+    fields,
+    reset,
+  );
+  function resetTrace() {
+    revision++;
+    summary.hidden = true;
+    summary.replaceChildren();
+    boxes.length = 0;
+    trace.replaceChildren();
+    for (const rule of policy().rules) {
+      const box = el("section", "test-rule"),
+        header = el("header"),
+        icon = el("span", "test-icon", "○"),
+        status = el("span", "rule-state", rule.enabled ? "Ready" : "Disabled"),
+        decisions = el("ol", "decision-list"),
+        definition = el("details", "rule-definition");
+      icon.setAttribute("aria-hidden", "true");
+      header.append(icon, el("strong", "", rule.name), status);
+      definition.append(el("summary", "", "Rule expression"));
+      try {
+        definition.append(
+          visualBuilder(
+            compile(rule.expression?.source ?? "", pricingCatalog).body,
+            pricingCatalog,
+          ),
+        );
+      } catch (error) {
+        definition.append(el("p", "error", (error as Error).message));
+      }
+      box.append(header);
+      if(rule.description)box.append(el("p","pricing-description",rule.description));
+      box.append(decisions, definition);
+      trace.append(box);
+      boxes.push({ box, status, icon, decisions });
+    }
+  }
+  function initializeFields(overrides: Values = {}) {
+    values = { ...baseline, ...overrides };
+    fields.replaceChildren();
+    for (const [name, field] of Object.entries(pricingCatalog.fields)) {
+      if (name === "CurrentPrice") continue;
+      const row = el("div", "test-field"),
+        enable = el("input"),
+        caption = el("label"),
+        value = values[name] ?? null;
+      enable.type = "checkbox";
+      enable.checked = Object.hasOwn(overrides, name);
+      enable.setAttribute("aria-label", "Override " + name);
+      const input = field.type === "boolean" ? el("select") : el("input");
+      if (input instanceof HTMLSelectElement)
+        for (const s of ["", "true", "false"])
+          input.add(new Option(s || "Unavailable", s));
+      else input.placeholder = "Unavailable";
+      const format = (v: Value) =>
+        v === null
+          ? ""
+          : typeof v === "bigint"
+            ? decimalText(v)
+            : Array.isArray(v)
+              ? JSON.stringify(v)
+              : String(v);
+      input.value = format(value);
+      input.disabled = !enable.checked;
+      input.setAttribute("aria-label", name);
+      input.setAttribute("form", "pricing-test-overrides");
+      caption.title = field.description;
+      caption.append(
+        enable,
+        document.createTextNode(
+          name.slice(5).replace(/([a-z])([A-Z])/g, "$1 $2"),
+        ),
+      );
+      enable.onchange = () => {
+        input.disabled = !enable.checked;
+        if (enable.checked) input.focus();
+        else {
+          values[name] = baseline[name];
+          input.value = format(values[name] ?? null);
+          input.setCustomValidity("");
+        }
+        resetTrace();
+      };
+      input.oninput = () => {
+        try {
+          const s = input.value;
+          let v: Value = s;
+          if (!s) v = null;
+          else if (field.type === "decimal") v = decimal(s);
+          else if (field.type === "boolean") v = s === "true";
+          else if (field.type === "list") {
+            const parsed: unknown = JSON.parse(s);
+            if (
+              !Array.isArray(parsed) ||
+              !parsed.every((x) => typeof x === "string")
+            )
+              throw new Error("Use a JSON list of text values.");
+            v = parsed;
+          }
+          values[name] = v;
+          input.setCustomValidity("");
+        } catch (error) {
+          input.setCustomValidity((error as Error).message);
+        }
+        resetTrace();
+      };
+      row.append(caption, input);
+      fields.append(row);
+    }
+  }
+  async function choose() {
+    const version = ++selection;
+    resetTrace();
+    fields.replaceChildren();
+    run.disabled = reset.disabled = true;
+    inspector.hidden = true;
+    info.textContent = selected ? matchDetails(selected) : "";
+    finishField.hidden = selected?.source !== "Card cache";
+    if (!selected) return;
+    try {
+      const copy =
+        selected.source === "Collection"
+          ? selected
+          : {
+              ...selected,
+              target: {
+                ...selected.target,
+                variant: {
+                  veil: finish.value === "veil",
+                  fullArt: finish.value === "fullart",
+                },
+              },
+            };
+      const snapshot = await loadValues(copy, account, settings());
+      if (version !== selection || signal.aborted) return;
+      baseline = snapshot;
+      initializeFields({ "Card.IsNumberOne": false });
+      run.disabled = reset.disabled = false;
+      inspector.hidden = false;
+    } catch (error) {
+      if (version === selection) info.textContent = (error as Error).message;
+    }
+  }
+  async function execute() {
+    for (const field of fields.querySelectorAll<HTMLInputElement>(
+      "input,select",
+    ))
+      if (!field.checkValidity()) {
+        inspector.open = true;
+        field.reportValidity();
+        return;
+      }
+    resetTrace();
+    const version = revision;
+    const iterator = runPolicy(
+      preparePolicy(policy()),
+      { ...values },
+      settings(),
+    );
+    for (let step = iterator.next(); ; step = iterator.next()) {
+      if (version !== revision || signal.aborted) return;
+      if (step.done) {
+        const { price, raw, minimum, exit, message } = step.value;
+        const heading = el("div", "result-price"),
+          details = el("dl");
+        heading.append(
+          el("span", "", "Final price"),
+          el("strong", "", price ? kosmo(price) : "No price"),
+        );
+        const row = (key: string, value: string) =>
+          details.append(el("dt", "", key), el("dd", "", value));
+        if (raw) row("Rule return", kosmo(raw));
+        if (minimum && price)
+          row("Minimum applied", minimum + " · " + kosmo(price));
+        if (!price) row("Reason", message);
+        row("Exit", exit);
+        summary.append(heading, details);
+        summary.hidden = false;
+        return;
+      }
+      const event = step.value,
+        box = boxes[event.index];
+      box.icon.textContent = {
+        running: "▶",
+        disabled: "–",
+        unreached: "○",
+        skipped: "↷",
+        returned: "✓",
+      }[event.state];
+      box.box.dataset.state = event.state;
+      box.status.textContent = {
+        running: "Running",
+        disabled: "Disabled",
+        unreached: "Not reached",
+        skipped: "Skipped",
+        returned: "Returned",
+      }[event.state];
+      const steps = (event.path ?? []).map((decision) => {
+        const step = el("li", ""),
+          line = el("div", "trace-decision");
+        line.append(el("span", "decision-branch", decision.branch));
+        if (decision.condition)
+          line.append(readOnlyOperand(decision.condition, pricingCatalog));
+        if (decision.result) {
+          const result = el("strong", "decision-result", decision.result);
+          result.dataset.result = decision.result;
+          line.append(result);
+        }
+        step.append(line);
+        return step;
+      });
+      if (event.state === "skipped" || event.state === "returned")
+        steps.push(
+          el(
+            "li",
+            "rule-outcome",
+            event.message.replace(
+              /^Returned ([\d.-]+) Kosmo$/,
+              (_, n: string) => "Returned " + kosmo(n),
+            ),
+          ),
+        );
+      box.decisions.replaceChildren(...steps);
+      if (event.state === "running")
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+    }
+  }
+  async function enter(force = false) {
+    activePanel = true;
+    const version = ++selection;
+    resetTrace();
+    const reuse = !force && selected && !run.disabled;
+    search.resetPending();
+    run.disabled = reset.disabled = true;
+    try {
+      const next = await active();
+      if (version !== selection || signal.aborted) return;
+      search.ready();
+      const nextBase = next.connection?.base ?? serviceConfig.defaultBaseUrl;
+      if (reuse && next.account === account && base === nextBase) {
+        run.disabled = reset.disabled = false;
+        return;
+      }
+      account = next.account;
+      base = nextBase;
+      selected = undefined;
+      search.reset();
+      void choose();
+    } catch (error) {
+      if (version === selection) {
+        search.ready();
+        info.textContent = (error as Error).message;
+      }
+    }
+  }
+  function leave() {
+    activePanel = false;
+    search.close();
+    selection++;
+    revision++;
+  }
+  const accountChanged = (changes: Record<string, unknown>) => {
+    if (
+      activePanel &&
+      [
+        "kosmore.gameAccountHint",
+        "kosmore.pricingAccount",
+        "kosmore.servicesConnectionChanged",
+      ].some((k) => Object.hasOwn(changes, k))
+    )
+      void enter(true);
+  };
+  chrome.storage.onChanged.addListener(accountChanged);
+  signal.addEventListener(
+    "abort",
+    () => {
+      search.close();
+      chrome.storage.onChanged.removeListener(accountChanged);
+    },
+    { once: true },
+  );
+  const tools = el("div", "test-controls");
+  tools.append(search.host, run);
+  host.append(
+    tools,
+    info,
+    finishField,
+    summary,
+    inspector,
+    el("h3", "", "Rule trace"),
+    trace,
+  );
+  return { host, enter, leave };
+}

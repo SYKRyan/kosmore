@@ -1,6 +1,7 @@
 import { button, el } from "../content/ui";
 import { headerIcon } from "../content/icons";
 import { segmentedControl } from "./segmented-control";
+import { PricingPolicySettings } from "./pricing-policy-settings";
 import type { Settings } from "../shared/types";
 import {
   SALE_MINIMUMS,
@@ -30,6 +31,7 @@ export const SALES_SETTINGS_KEYS = [
   "salesDiscountAmount",
   "salesDiscountMode",
   "salesDiscountThreshold",
+  "salesCustomPricingEnabled",
   "salesCustomMinimumsEnabled",
   "salesCustomMinimums",
   "salesQuickPricesEnabled",
@@ -68,6 +70,7 @@ const OPTIONS = [
 
 type SubgroupKey =
   | "salesDiscountEnabled"
+  | "salesCustomPricingEnabled"
   | "salesCustomMinimumsEnabled"
   | "salesQuickPricesEnabled";
 
@@ -97,7 +100,7 @@ export class SalesSettings {
     click: HTMLInputElement;
     adjustment: HTMLInputElement;
   }[] = [];
-  constructor(private change: (update: Partial<Settings>) => void) {
+  constructor(private change: (update: Partial<Settings>) => void, private policies: PricingPolicySettings) {
     this.host.append(
       el("h2", "", "Sales Overlay"),
       el(
@@ -156,6 +159,13 @@ export class SalesSettings {
         hint: "Consecutive unsold listings needed to enable the discount.",
       },
     );
+
+    const custom = this.subgroup(
+      "salesCustomPricingEnabled",
+      "Show Custom Pricing button",
+      "Show Custom Pricing alongside the system quick prices on sale screens.",
+    );
+    custom.append(this.policies.host);
 
     const minimums = this.subgroup(
       "salesCustomMinimumsEnabled",
@@ -339,6 +349,7 @@ export class SalesSettings {
     this.discountAmount.value = String(settings.salesDiscountAmount);
     this.discountMode.select(settings.salesDiscountMode);
     this.discountThreshold.value = String(settings.salesDiscountThreshold);
+    this.policies.render(settings.salesPricingPolicies);
     this.minimumValues = settings.salesCustomMinimums;
     for (const [rarity, input] of this.minimums)
       input.value = String(this.minimumValues[rarity]);

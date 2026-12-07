@@ -12,6 +12,8 @@ import { tooltipScaleControls } from "./tooltip-scale";
 import { segmentedControl } from "./segmented-control";
 import { appendCheckboxSetting } from "./checkbox-setting";
 import { SalesSettings, SALES_SETTINGS_KEYS } from "./sales-settings";
+import { PricingPolicySettings } from "./pricing-policy-settings";
+import { readPricingPolicies } from "../shared/pricing-policies";
 import { BackupSettings } from "./backup-settings";
 import { TradeSettings, TRADE_SETTINGS_KEYS } from "./trade-settings";
 import { FamilyBlacklistSettings } from "./family-blacklist-settings";
@@ -945,9 +947,22 @@ const familyBlacklistSettings = new FamilyBlacklistSettings(
   },
 );
 familyImpact.append(el("div", "rule"), familyBlacklistSettings.host);
-const salesSettings = new SalesSettings((update) =>
-  Object.assign(draft, update),
-);
+function syncPricingPolicies(policies: Settings["salesPricingPolicies"]) {
+  saved.salesPricingPolicies = policies;
+  draft.salesPricingPolicies = structuredClone(policies);
+  pricingPolicies.render(draft.salesPricingPolicies);
+}
+const pricingPolicies = new PricingPolicySettings((base, policies) => withSettingsLock(async () => {
+  const current = await readSettings();
+  if (JSON.stringify(current.salesPricingPolicies) !== JSON.stringify(base)) {
+    syncPricingPolicies(current.salesPricingPolicies);
+    throw new Error("Pricing policies changed in another Settings page. Reopen the policy or retry the move.");
+  }
+  current.salesPricingPolicies = readPricingPolicies(policies);
+  const stored = await saveSettings(current);
+  syncPricingPolicies(stored.salesPricingPolicies);
+}), () => draft);
+const salesSettings = new SalesSettings((update) => Object.assign(draft, update), pricingPolicies);
 const salesEnabled = sectionToggle(
   salesSettings.host,
   "salesOverlaysEnabled",
@@ -1690,7 +1705,7 @@ async function persist(
   renderGroupState(group.host);
   backupSettings.refreshControls();
   save.disabled = true;
-  const changedKeys = group.host === hotkeysPanel || group.host === collectionPanel.host
+  const changedKeys = group.host === hotkeysPanel || group.host === collectionPanel.host || group.host === salesSettings.host
     ? group.keys.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(saved[key]))
     : group.keys;
   const values = Object.fromEntries(
@@ -1833,6 +1848,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const next = parseSettings(changes[SETTINGS_KEY].newValue);
   latestStoredSettings = next;
+  if (JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies))
+    syncPricingPolicies(next.salesPricingPolicies);
   for (const key of viewKeys) {
     if (draft[key] === saved[key]) draft[key] = next[key];
     saved[key] = next[key];

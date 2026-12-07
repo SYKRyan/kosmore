@@ -105,15 +105,15 @@ export function parseInsights(v: unknown): CardInsights {
         subjectId: id,
         state: text(c.state),
         auctionId: c.auction_id == null ? undefined : uuid(c.auction_id),
-        ...(c.inAlbum ? { lockedInAlbum: true } : {}),
-        ...(c.exclusive === true ? { exclusive: true } : {}),
-        ...(typeof c.id === "string" && offeredCopies.has(c.id.toLowerCase())
-          ? { inTrade: true }
+        ...(Object.hasOwn(c,"inAlbum") ? { lockedInAlbum: !!c.inAlbum } : {}),
+        ...(typeof c.exclusive === "boolean" ? { exclusive: c.exclusive } : {}),
+        ...(Array.isArray(d.trades) && typeof c.id === "string"
+          ? { inTrade: offeredCopies.has(c.id.toLowerCase()) }
           : {}),
         variant: variantOf(c),
         ...(typeof c.veil !== "boolean" && !c.fullArt && { finishKnown: false as const }),
         serial: typeof c.serial === "number" ? c.serial : undefined,
-        ...(c.numberOne === true && { numberOne: true }),
+        ...(typeof c.numberOne === "boolean" && { numberOne: c.numberOne }),
         acquiredAt:
           typeof c.acquired_at === "string" ? c.acquired_at : undefined,
       };

@@ -14,7 +14,7 @@ import {
   type KosMoreBackup,
   type StoredValues,
 } from "../../src/shared/backup";
-import { defaults, SETTINGS_KEY } from "../../src/shared/settings";
+import { defaults, parseSettings, SETTINGS_KEY } from "../../src/shared/settings";
 import { MARKET_FINISHES_KEY } from "../../src/shared/market-preferences";
 import { ALBUM_A, ALBUM_B } from "../fixtures/data";
 
@@ -174,6 +174,50 @@ it("exports usable defaults from a new installation and names files by local tim
   expect(backupFilename(new Date(2026, 10, 5, 9, 8, 7))).toBe(
     "KosMore-backup-2026-11-05-090807.json",
   );
+});
+
+it("restores ordered pricing policies and rules and merges policies by ID", async () => {
+  const local = { id: "local", name: "Local", isDefault: true, rules: [] };
+  const shared = { id: "shared", name: "Old", isDefault: false, rules: [] };
+  const source = backup();
+  source.settings.salesPricingPolicies = [
+    { ...shared, name: "Updated", description:"Use for shiny cards.", minimums: {FullArt: 250000, Rare: 12.5}, rules: [
+      { id: "second", name: "Floor", enabled: false },
+      { id: "first", name: "Median", description:"Use the median.\nStop after this rule.", enabled: true, stopProcessing:true, expression:{version:1,source:"return Card.Median;"} },
+    ] },
+    { ...local, id: "incoming", name: "Imported" },
+  ];
+  const imported = parseBackup(serializeBackup(source));
+  for (const mode of ["merge", "replace"] as const) {
+    const dest = memory({ [SETTINGS_KEY]: { ...defaults(), salesPricingPolicies: [local, shared] } });
+    const prepared = prepareImport(imported, mode, dest.data());
+    expect(prepared.preview.pricingPolicies).toBe(2);
+    await applyImport(prepared, dest.storage);
+    expect(parseSettings(dest.data()[SETTINGS_KEY]).salesPricingPolicies).toEqual([
+      ...source.settings.salesPricingPolicies,
+      ...(mode === "merge" ? [{ ...local, isDefault: false }] : []),
+    ]);
+  }
+});
+
+it("keeps local pricing when merging a pre-policy backup and honors Replace", async () => {
+  const legacy = JSON.parse(serializeBackup(backup()));
+  delete legacy.settings.salesPricingPolicies;
+  delete legacy.settings.hasHadPricingPolicy;
+  delete legacy.settings.salesCustomPricingEnabled;
+  const imported = parseBackup(JSON.stringify(legacy));
+  const local = [{ id: "local", name: "Local", isDefault: true, rules: [] }];
+  for (const mode of ["merge", "replace"] as const) {
+    const dest = memory({ [SETTINGS_KEY]: { ...defaults(), salesCustomPricingEnabled: false, salesPricingPolicies: local } });
+    const prepared = prepareImport(imported, mode, dest.data());
+    expect(prepared.preview.pricingPolicies).toBe(0);
+    await applyImport(prepared, dest.storage);
+    expect(parseSettings(dest.data()[SETTINGS_KEY])).toMatchObject({
+      salesPricingPolicies: mode === "merge" ? local : [],
+      hasHadPricingPolicy: true,
+      salesCustomPricingEnabled: mode === "replace",
+    });
+  }
 });
 it("ignores retired Next Batch settings in legacy backups", () => {
   const source = backup();

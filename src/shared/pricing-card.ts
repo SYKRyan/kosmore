@@ -1,0 +1,143 @@
+import {
+  FINISH_LABEL,
+  type CardInsights,
+  type OwnedCopy,
+  type Settings,
+  type Variant,
+} from "./types";
+import { decimal, type Values } from "./expression-values";
+import { finishOf } from "./sale-observations";
+import { latestSale } from "./last-sale";
+import { summarizeAuctions } from "./auction-summary";
+import {
+  discountedSalePrice,
+  SALE_MINIMUMS,
+  type SaleRarity,
+} from "./sales-prices";
+import type { CardView } from "./services";
+import type { TrackedListing } from "../kosmora/my-listings";
+
+export interface PricingCopy {
+  subjectId: string;
+  name: string;
+  rarity?: string;
+  copyId?: string;
+  variant?: Variant;
+  numberOne?: boolean;
+  serial?: number;
+}
+export interface PricingData {
+  native?: CardInsights;
+  view?: CardView;
+  myLast?: string;
+  discountBase?: string;
+  discountKnown?: boolean;
+  asOf?: number;
+}
+export function discountBase(listings: TrackedListing[], threshold: number) {
+  let failed = 0,
+    price: string | undefined;
+  for (const row of listings) {
+    if (/cancel/i.test(row.state ?? "")) continue;
+    if (row.group !== "unsold") break;
+    price ??= row.startPrice;
+    if (++failed >= threshold) return price;
+  }
+}
+export function pricingValues(
+  target: PricingCopy,
+  data: PricingData,
+  settings: Settings,
+): Values {
+  const native = data.native,
+    card = data.view?.card;
+  const copy = native?.copies.find(
+    (c) => c.id.toLowerCase() === target.copyId?.toLowerCase(),
+  );
+  const serial = copy?.serial ?? target.serial;
+  const variant =
+    copy?.finishKnown !== false
+      ? (copy?.variant ?? target.variant)
+      : target.variant;
+  const finish = variant && finishOf(variant);
+  const history = finish && card?.markets[finish],
+    sale = history && latestSale(history);
+  const auctions =
+    finish &&
+    data.view &&
+    card &&
+    summarizeAuctions(data.view, data.view, finish, data.asOf ?? Date.now());
+  const families = card?.families ?? native?.families,
+    rarity = card?.rarity ?? native?.rarity ?? target.rarity;
+  const scaled = (n: number | undefined | null) =>
+    n == null ? null : decimal(n.toFixed(6));
+  const price = (s: string | undefined | null) =>
+    s == null ? null : BigInt(s);
+  const flag = (key: "inTrade" | "lockedInAlbum" | "exclusive") =>
+    copy?.[key] ?? null;
+  const result: Values = {
+    Id: target.subjectId,
+    Name: card?.name ?? native?.name ?? target.name,
+    CopyId: target.copyId,
+    Rarity: rarity,
+    Finish: finish && FINISH_LABEL[finish],
+    IsStandard: variant && !variant.fullArt && !variant.veil,
+    IsShiny: variant?.veil,
+    IsFullArt: variant?.fullArt,
+    IsNumberOne:
+      copy?.numberOne ??
+      (serial !== undefined ? serial === 1 : target.numberOne),
+    Serial: scaled(serial),
+    State: copy?.state,
+    IsInTrade: flag("inTrade"),
+    IsAlbumLocked: flag("lockedInAlbum"),
+    IsExclusive: flag("exclusive"),
+    AcquiredAt: copy?.acquiredAt,
+    Families: families?.map((f) => f.name),
+    FamilyIds: families?.map((f) => f.id),
+    IsQuest: card ? !!card.quests.length : native?.questMember,
+    QuestIds: card?.quests,
+    OwnedCopyCount: scaled(
+      native && native.copiesKnown !== false ? native.copies.length : null,
+    ),
+    Interest: scaled(native?.interested),
+    Readership: scaled(native?.readership),
+    LastSale: price(sale?.price),
+    LastSaleDate: sale?.soldAt,
+    Median: price(history?.median),
+    LowSale: price(history?.low),
+    HighSale: price(history?.high),
+    SaleCount: scaled(history?.count),
+    LowestListed: price(auctions?.lowestListing?.price),
+    ActiveListingCount: scaled(auctions?.count),
+    LowestListingBids: scaled(auctions?.lowestListing?.bids),
+    MyLastListing: price(data.myLast),
+    IsEligibleForDiscount: data.discountKnown ? !!data.discountBase : null,
+    DiscountPrice: data.discountBase
+      ? decimal(
+          discountedSalePrice(
+            data.discountBase,
+            settings.salesDiscountAmount,
+            settings.salesDiscountMode,
+            SALE_MINIMUMS[rarity as SaleRarity] ?? 1,
+          ),
+        )
+      : null,
+  };
+  return Object.fromEntries(
+    Object.entries(result).map(([k, v]) => ["Card." + k, v ?? null]),
+  );
+}
+export function targetCopy(native: CardInsights, copy: OwnedCopy): PricingCopy {
+  return {
+    subjectId: native.subjectId,
+    name: native.name,
+    rarity: native.rarity,
+    copyId: copy.id,
+    serial: copy.serial,
+    variant: copy.finishKnown !== false ? copy.variant : undefined,
+    numberOne:
+      copy.numberOne ??
+      (copy.serial !== undefined ? copy.serial === 1 : undefined),
+  };
+}

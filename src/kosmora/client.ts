@@ -193,6 +193,7 @@ export class GameClient implements KosmoraClient {
   private familyCountReads = new ReadCache(40, 300_000);
   private scheduler = new RequestScheduler(3);
   private accountVersion = 0;
+  private accountChangedAt = 0;
   onVerifiedAccount?: (account: Account) => void;
   private accountListeners = new Set<() => void>();
   private historyListeners = new Set<
@@ -320,6 +321,7 @@ export class GameClient implements KosmoraClient {
   }
   private clearPrivateReads() {
     this.accountVersion++;
+    this.accountChangedAt = Date.now();
     this.inventory = undefined;
     this.nativeOpenings.clear();
     this.clearServiceViews();
@@ -582,6 +584,35 @@ export class GameClient implements KosmoraClient {
       if (owner) this.remember(this.observedOwners, card.subjectId, owner);
       else this.observedOwners.delete(card.subjectId);
     } catch {}
+  }
+
+  async cachePricingCollection(raw: unknown, detail: boolean, at: number) {
+    if (!Number.isSafeInteger(at) || at > Date.now()) return;
+    const version = this.accountVersion, previous = this.lastAccount;
+    const owner = previous ?? await this.account(undefined, false);
+    if (this.lastAccount?.key !== owner.key || version !== this.accountVersion || at < this.accountChangedAt) return;
+    await chrome.runtime.sendMessage({ op: "pricingCollectionObserved", account: owner.key, at, detail, raw });
+  }
+
+  async pricingData(target: PricingCopy, fields: Set<string>, threshold: number, signal: AbortSignal): Promise<PricingData> {
+    const id = subjectId(target.subjectId), account = this.lastAccount?.key;
+    const wants = (...names: string[]) => names.some(name => fields.has("Card." + name));
+    const nativeNeeded = wants("Serial","State","IsInTrade","IsAlbumLocked","IsExclusive","AcquiredAt","OwnedCopyCount","Interest","Readership")
+      || target.numberOne === undefined || !target.variant;
+    let native = account && this.observedOwners.get(id) === account ? this.observedCards.get(id) : undefined;
+    const discount = wants("DiscountPrice","IsEligibleForDiscount");
+    const market = !target.rarity || wants("Families","FamilyIds","QuestIds","IsQuest","LastSale","LastSaleDate","Median","HighSale","LowSale","SaleCount","LowestListed","ActiveListingCount","LowestListingBids");
+    const [view, details, myLast, history] = await Promise.all([
+      market ? this.serviceView(id,signal,wants("LowestListed","ActiveListingCount","LowestListingBids")).catch(()=>undefined) : undefined,
+      nativeNeeded && account && !native ? this.read("/collection/"+id,signal).then(parseInsights).catch(()=>undefined) : undefined,
+      wants("MyLastListing") ? this.latestListing(id,signal).catch(()=>undefined) : undefined,
+      discount && target.copyId ? this.cachedListings(id,signal).catch(()=>undefined) : undefined,
+    ]);
+    signal.throwIfAborted();
+    if (account !== this.lastAccount?.key) throw new Error("The Kosmora account changed.");
+    if (details?.subjectId === id) native = details;
+    return { native, view, myLast:myLast?.startPrice, discountKnown: history?.openListingsKnown,
+      discountBase: history?.openListingsKnown ? discountBase(history.listings, threshold) : undefined };
   }
 
   hasObservedCopies(id: string) {
@@ -889,14 +920,7 @@ export class GameClient implements KosmoraClient {
     signal: AbortSignal,
   ) {
     signal.throwIfAborted();
-    let failed = 0;
-    let price: string | undefined;
-    for (const row of listings) {
-      if (/cancel/i.test(row.state ?? "")) continue;
-      if (row.group !== "unsold") break;
-      price ??= row.startPrice;
-      if (++failed >= threshold) return price;
-    }
+    return discountBase(listings, threshold);
   }
   async observeOwnAuction(id: string, raw: unknown, saveHistory = true) {
     const row = object(object(raw).auction);
@@ -1631,3 +1655,4 @@ export class GameClient implements KosmoraClient {
     });
   }
 }
+import { discountBase, type PricingCopy, type PricingData } from "../shared/pricing-card";

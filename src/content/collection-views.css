@@ -369,7 +369,7 @@
 }
 .kmv-dialog .kmv-editor-body {
   overflow: auto;
-  padding: 2px 16px 14px;
+  padding: 2px var(--kmv-editor-inset, 16px) 14px;
   scrollbar-width: thin;
   scrollbar-color: var(--kmv-scrollbar, #635674) transparent;
 }
@@ -645,6 +645,15 @@
 .kmv-dialog .kmv-delete {
   color: #ffc1c5;
   margin-right: auto;
+}
+.kmv-dialog.kmv-confirm-dialog {
+  width: min(400px, calc(100vw - 24px));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.kmv-dialog .kmv-confirm-delete {
+  color: #ffc1c5;
+  border-color: #a65c6a;
 }
 .kmv-dialog [role="alert"],
 .kmv-error {

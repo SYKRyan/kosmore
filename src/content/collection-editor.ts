@@ -1,3 +1,5 @@
+import { editorTabs } from "./editor-tabs";
+import { deleteButton } from "./delete-confirmation";
 import { el, button } from "./ui";
 import { materialGlyph, materialIcon } from "./material-icon";
 import { shortcutControls } from "../options/hotkey-settings";
@@ -155,53 +157,15 @@ export function openViewEditor(options: Editor) {
     hotkey,
     preferences,
   );
-  const tabs = el("div", "kmv-editor-tabs");
-  tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "View settings");
   const panels = [
     filters.panel,
     collectionOverlayEditor(value, options.globalSettings),
     collectionTooltipEditor(value, options.globalSettings),
   ];
-  const selectPanel = (index: number) => {
-    panels.forEach((panel, i) => {
-      panel.hidden = i !== index;
-      const tab = tabs.children[i] as HTMLButtonElement;
-      tab.tabIndex = i === index ? 0 : -1;
-      tab.setAttribute("aria-selected", String(i === index));
-    });
-  };
-  ["Filter", "Card Overlays", "Hover Tooltip"].forEach((label, i) => {
-    const tab = button(label, () => selectPanel(i)),
-      panel = panels[i];
-    tab.id = "kmv-editor-tab-" + i;
-    panel.id = "kmv-editor-panel-" + i;
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-controls", panel.id);
-    panel.setAttribute("role", "tabpanel");
-    panel.setAttribute("aria-labelledby", tab.id);
-    tab.addEventListener("keydown", (event) => {
-      if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key))
-        return;
-      event.preventDefault();
-      const next =
-        event.key === "Home"
-          ? 0
-          : event.key === "End"
-            ? panels.length - 1
-            : (i + (event.key === "ArrowRight" ? 1 : -1) + panels.length) %
-              panels.length;
-      selectPanel(next);
-      (tabs.children[next] as HTMLElement).focus();
-    });
-    tabs.append(tab);
-  });
-  const tabSection = el("div", "kmv-tab-section");
-  tabSection.append(tabs, ...panels);
+  const { tabSection, selectPanel } = editorTabs("kmv-editor", "View settings", ["Filter", "Card Overlays", "Hover Tooltip"], panels);
   const body = el("div", "kmv-editor-body");
   body.append(details, tabSection);
   form.append(body);
-  selectPanel(0);
   form.addEventListener(
     "invalid",
     (event) => {
@@ -230,17 +194,8 @@ export function openViewEditor(options: Editor) {
       form.inert = false;
     }
   }
-  if (options.remove)
-    actions.append(
-      button(
-        "Delete",
-        () => {
-          if (window.confirm("Delete “" + view.name + "”?"))
-            void submit(options.remove!);
-        },
-        "kmv-delete",
-      ),
-    );
+  const remove = options.remove;
+  if (remove) actions.append(deleteButton("View", view.name, () => void submit(remove)));
   actions.append(cancel, save);
   const footer = el("div", "kmv-editor-footer");
   footer.append(alert, actions);

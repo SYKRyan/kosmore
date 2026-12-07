@@ -8948,14 +8948,573 @@ test("sales badges fill only their own controlled batch price fields with indepe
     await page.unroute("**/api/auctions?**");
   }
 });
+test("Custom Pricing can be the only system price on all sale controls", async () => {
+  await pulsarSettings({ showSalesMyLastListing: false, showSalesLastSale: false, showSalesLowestListing: false });
+  for (const batch of [false, true]) {
+    await page.goto("https://kosmora.io/market/sell" + (batch ? "/batch?s=42.v,46.f" : "?subject=42"));
+    const buttons = page.getByRole("button", { name: "Custom Pricing", exact: true });
+    await expect(buttons).toHaveCount(batch ? 3 : 1);
+    for (const btn of await buttons.all()) {
+      await expect(btn).toBeEnabled();
+      await expect(btn.locator("..").getByRole("button",{name:"Choose pricing policy"})).toBeVisible();
+      await btn.click();
+    }
+    const start = batch ? page.locator(".bsell-row input").first() : page.getByTestId("sell-start");
+    await expect(start).toHaveValue("12.00");
+    const btn = buttons.first();
+    const star = btn.locator(".kosmore-star");
+    await expect(star).toHaveCSS("animation-name", "none");
+    await btn.evaluate(el => el.setAttribute("aria-busy", "true"));
+    await expect(star).toHaveCSS("animation-name", "spin");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(star).toHaveCSS("animation-name", "none");
+    await page.emulateMedia({ reducedMotion: null });
+    await pulsarSettings({ salesCustomPricingEnabled: false });
+    await expect(buttons).toHaveCount(0);
+    await pulsarSettings({ salesCustomPricingEnabled: true });
+    await expect(buttons).toHaveCount(batch ? 3 : 1);
+  }
+});
+
+test("pricing expressions agree across Test, single sell, row and Every Card", async () => {
+  const base = { id:"base",name:"Base",enabled:true,expression:{version:1,source:'if (Card.Name == "Northern Lights") { return 6000.125; } else { return 123; }'} };
+  const standard = {id:"normal",name:"Standard policy",isDefault:true,rules:[base]};
+  await pulsarSettings({salesCustomPricingEnabled:true, salesPricingPolicies:[
+    standard,{id:"alt",name:"Override policy",rules:[{...base,expression:{version:1,source:"return 250000;"}}]},
+    {id:"off",name:"Disabled policy",enabled:false,rules:[]},
+  ]});
+  await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
+  await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(page.getByTestId("sell-start")).toHaveValue("6000.125");
+  await page.evaluate(async () => {await (await fetch("/api/collection/42")).json();});
+  const options=await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    const badges = options.locator(".pricing-list .album-count");
+    const disabledBadge = badges.filter({hasText:"Disabled"});
+    await expect(disabledBadge).toHaveCSS("color", "rgb(255, 156, 156)");
+    await expect(badges.filter({hasText:"Default"})).not.toHaveCSS("color", "rgb(255, 156, 156)");
+    await options.getByRole("button",{name:"Edit Standard policy"}).click();
+    const editor=options.locator(".pricing-policy-page");
+    await editor.getByRole("button",{name:"Edit Base"}).click();
+    const rule=options.getByRole("dialog",{name:"Edit Rule"});
+    await rule.getByRole("tab",{name:"Expression Editor"}).click();
+    const script=rule.getByLabel("Rule script");
+    expect((await script.boundingBox())!.height).toBeGreaterThan(330);
+    const original=await script.inputValue();
+    await script.focus();
+    await script.press("Control+a");
+    await script.press("Tab");
+    await expect(script).toHaveValue("  "+original);
+    await script.press("Shift+Tab");
+    await expect(script).toHaveValue(original);
+    await script.press("Home");
+    await script.press("Tab");
+    await expect(script).toHaveValue("  "+original);
+    await script.press("Escape");
+    await script.press("Tab");
+    await expect(script).not.toBeFocused();
+    const multiline="if (Card.IsShiny) {\n  return 10;\n}";
+    await script.fill(multiline);
+    await script.press("Control+a");
+    await script.press("Tab");
+    await expect(script).toHaveValue("  if (Card.IsShiny) {\n    return 10;\n  }");
+    await script.press("Shift+Tab");
+    await expect(script).toHaveValue(multiline);
+    await script.fill(original);
+    await rule.getByLabel("Rule script").fill("if (Card.");
+    await expect(rule.getByRole("listbox")).toContainText("Card.IsShiny");
+    await script.press("Tab");
+    await expect(script).toHaveValue("if (Card.Id");
+    await script.fill("if (Card.");
+    await rule.getByRole("tab",{name:"Expression Builder"}).click();
+    await rule.getByRole("button",{name:"Discard invalid script changes"}).click();
+    await expect(rule.getByRole("combobox")).toHaveCount(0);
+    await rule.getByRole("button",{name:"Edit return value"}).first().click();
+    await expect(rule.getByRole("textbox",{name:"Number value"}).first()).toHaveValue("6000.125");
+    await rule.getByRole("button",{name:"Edit condition"}).first().click();
+    await expect(rule.locator(".expr-edit-panel")).toHaveCount(1);
+    await expect(rule.getByRole("textbox",{name:"Number value"})).toHaveCount(0);
+    await rule.getByRole("button",{name:"Save",exact:true}).click();
+    let requests=0;
+    const count=(request: import("@playwright/test").Request)=>{if(/^https?:/.test(request.url()))requests++;};
+    options.on("request",count);
+    await editor.getByRole("tab",{name:"Test",exact:true}).click();
+    const picker=editor.getByRole("combobox",{name:"Test card"});
+    const stale={...parseServicesCard(serviceDetails("77"),"77"),name:"Archived Nebula"};
+    await options.evaluate(async card=>{
+      const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+        const request=indexedDB.open("kosmore.services");
+        request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+      });
+      try{
+        await new Promise<void>((resolve,reject)=>{
+          const tx=db.transaction(["cards","connection"],"readwrite");
+          tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
+          const connection=tx.objectStore("connection").get("current");
+          connection.onsuccess=()=>tx.objectStore("cards").put({card,key:JSON.stringify([connection.result?.base??"https://kosmore-api.syksystem.com",card.id]),fetchedAt:1,freshUntil:2});
+        });
+      }finally{db.close();}
+    },stale);
+    await picker.fill("archived neb");
+    await expect(editor.getByRole("option",{name:/Archived Nebula/})).toBeVisible();
+    await picker.press("ArrowDown");
+    await picker.press("Enter");
+    const inspector = editor.getByText("Card values and overrides", {exact:true});
+    const overrideNumberOne = editor.getByRole("checkbox", {name:"Override Card.IsNumberOne", exact:true});
+    const numberOne = editor.getByRole("combobox", {name:"Card.IsNumberOne", exact:true});
+    const run = editor.getByRole("button", {name:"Run", exact:true});
+    await inspector.click();
+    await expect(overrideNumberOne).toBeChecked();
+    await expect(numberOne).toHaveValue("false");
+    await run.click();
+    await expect(editor.locator(".result-price")).toHaveText("Final price123 Kosmo");
+    await numberOne.selectOption("true");
+    await run.click();
+    await expect(editor.locator(".result-price")).toHaveText("Final price5,000 Kosmo");
+    await overrideNumberOne.uncheck();
+    await expect(numberOne).toBeDisabled();
+    await expect(numberOne).toHaveValue("");
+    await overrideNumberOne.check();
+    await numberOne.selectOption("true");
+    await editor.getByRole("button", {name:"Reset overrides"}).click();
+    await expect(overrideNumberOne).not.toBeChecked();
+    await expect(numberOne).toHaveValue("");
+    await inspector.click();
+    await editor.getByLabel("Test finish").selectOption("fullart");
+    await editor.getByRole("button",{name:"Run",exact:true}).click();
+    await expect(editor.locator(".result-price")).toHaveText("Final price100,000 Kosmo");
+    await expect(editor.locator(".decision-result")).toHaveText("False");
+    await expect(editor.locator(".decision-branch")).toHaveText(["If","Else"]);
+    await picker.fill("northern");
+    await editor.getByRole("option").filter({hasText:COPY_A}).click();
+    await editor.getByRole("button",{name:"Run",exact:true}).click();
+    await expect(editor.locator(".result-price")).toHaveText("Final price6,000.125 Kosmo");
+    await expect(editor.locator(".decision-list li")).toHaveCount(2);
+    await editor.getByText("Card values and overrides",{exact:true}).click();
+    await expect(overrideNumberOne).toBeChecked();
+    await expect(numberOne).toHaveValue("false");
+    await editor.getByRole("checkbox",{name:"Override Card.IsFullArt",exact:true}).check();
+    await editor.getByRole("combobox",{name:"Card.IsFullArt",exact:true}).selectOption("true");
+    await editor.getByRole("button",{name:"Run",exact:true}).click();
+    await expect(editor.getByRole("status")).toContainText("Full art · 100,000 Kosmo");
+    await editor.getByText("Card values and overrides",{exact:true}).click();
+    expect(requests).toBe(0);
+  } finally {await options.close();}
+  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+  const rows=page.locator(".bsell-row"),first=rows.first(),panel=page.locator("[data-kosmore-batch-prices]");
+  await first.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(first.locator("input")).toHaveValue("6000.125");
+  await panel.getByRole("button",{name:"Choose pricing policy"}).click();
+  const appendExample = process.env.KOSMORE_EXAMPLE_POLICY_MODE === "always";
+  await expect(panel.getByRole("menuitem")).toHaveCount(appendExample ? 3 : 2);
+  await expect(panel.getByRole("menuitem",{name:"Example Policy"})).toHaveCount(appendExample ? 1 : 0);
+  await panel.getByRole("menuitem",{name:"Override policy"}).press("Enter");
+  await expect(rows.last().locator("input")).toHaveValue("250000");
+  await panel.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(first.locator("input")).toHaveValue("6000.125");
+  await expect(rows.last().locator("input")).toHaveValue("100000");
+});
+
+test("pending pricing respects a manual edit and an account switch", async () => {
+  await pulsarSettings({ salesCustomPricingEnabled:true, salesPricingPolicies:[{
+    id:"p",name:"Policy",isDefault:true,rules:[{id:"r",name:"Price",enabled:true,
+      expression:{version:1,source:"return Coalesce(Card.Serial, 55);"}}]
+  }]});
+  for(const change of ["edit","account"]){
+    await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
+    const input=page.getByTestId("sell-start");
+    let release!:()=>void;
+    const pause=new Promise<void>(done=>{release=done;});
+    const path="**/api/collection/42";
+    await page.route(path,async route=>{
+      await pause;
+      await route.fulfill({json:card()}).catch(()=>{});
+    });
+    try {
+      const read=page.waitForRequest(request=>request.url().endsWith("/api/collection/42"));
+      await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+      await read;
+      if(change==="edit")await input.fill("71.25");
+      else {
+        account="OtherPlayer";
+        await page.evaluate(()=>fetch("/api/me").then(r=>r.json()));
+        await expect.poll(()=>worker.evaluate(async()=>(await chrome.storage.local.get("kosmore.gameAccountHint"))["kosmore.gameAccountHint"])).toBe("otherplayer");
+      }
+    } finally {release();await page.unroute(path);}
+    await expect(page.getByRole("button",{name:"Custom Pricing",exact:true})).toHaveAttribute("aria-busy","false");
+    await expect(input).toHaveValue(change==="edit"?"71.25":"12.00");
+  }
+});
+
+test("pricing code editor numbers lines and highlights selections beside the searchable catalog", async () => {
+  const options = await context.newPage();
+  try {
+    await options.setViewportSize({width:1440,height:900});
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    await options.getByRole("button",{name:"New Policy"}).click();
+    await options.getByRole("button",{name:"New Rule"}).click();
+    const rule=options.getByRole("dialog",{name:"New Rule"});
+    await rule.getByRole("tab",{name:"Expression Editor"}).click();
+    const script=rule.getByLabel("Rule script"), pane=rule.getByRole("complementary",{name:"Fields and functions"});
+    const bounds=(await script.boundingBox())!, side=(await pane.boundingBox())!;
+    expect(side.x).toBeGreaterThan(bounds.x+bounds.width);
+    const sample='if (Card.Median > 0) {\n  return Avg(Card.Median, Card.LastSale);\n}\nif (Card.Name == "Median") { return Card.Median; }\n';
+    await script.fill(sample);
+    await script.press("Control+Home");
+    await script.press("ArrowRight",{});
+    await script.evaluate((input:HTMLTextAreaElement)=>{
+      const start=input.value.indexOf("Median");
+      input.setSelectionRange(start,start+6);
+    });
+    const hits=rule.locator(".expr-occurrence");
+    await expect(hits).toHaveText(["Median","Median","Median"]);
+    await expect(rule.locator(".expr-line-numbers")).toHaveText("1\n2\n3\n4\n5");
+    expect(await script.evaluate(input=>getComputedStyle(input,"::selection").backgroundColor))
+      .not.toBe(await hits.first().evaluate(mark=>getComputedStyle(mark).backgroundColor));
+    await rule.locator(".expr-workspace").screenshot({path:test.info().outputPath("code-editor.png")});
+    await script.press("ArrowRight");
+    await expect(hits).toHaveCount(0);
+    await script.fill(sample.repeat(12)+"return Card.");
+    await script.evaluate((input:HTMLTextAreaElement)=>{input.scrollTop=input.scrollHeight;});
+    await expect.poll(()=>script.evaluate((input:HTMLTextAreaElement)=>{
+      const gutter=input.closest(".expr-stage")!.querySelector(".expr-line-numbers")!;
+      return input.scrollTop>0 && Math.abs(new DOMMatrix(getComputedStyle(gutter).transform).m42+input.scrollTop)<1;
+    })).toBe(true);
+    await expect(script).toHaveAttribute("aria-invalid","true");
+    await script.evaluate((input:HTMLTextAreaElement)=>input.setSelectionRange(0,3));
+    await expect(hits.first()).toHaveText("if");
+    await expect(script).toHaveAttribute("aria-invalid","true");
+    await options.setViewportSize({width:390,height:900});
+    await expect(pane).toBeHidden();
+    const toggle=rule.getByRole("button",{name:"Fields and functions",exact:true});
+    await toggle.click();
+    const search=pane.getByRole("textbox",{name:"Search fields and functions"});
+    await expect(search).toBeFocused();
+    await search.fill("Round");
+    const fn=pane.getByRole("option",{name:/^Round\(/});
+    await fn.click();
+    await expect(script).toBeFocused();
+    await expect(pane).toBeHidden();
+    expect(await script.inputValue()).toMatch(/^Round\(/);
+    await script.fill("return Card.Is");
+    await expect(pane).toBeVisible();
+    await expect(rule.locator(".expr-suggestions")).toHaveCount(0);
+    await expect(script).toBeFocused();
+    const choices=pane.getByRole("option");
+    expect(await choices.count()).toBeGreaterThan(1);
+    await expect(choices.first()).toHaveAttribute("aria-selected","true");
+    await script.press("ArrowDown");
+    await expect(choices.nth(1)).toHaveAttribute("aria-selected","true");
+    const field=(await choices.nth(1).getAttribute("aria-label"))!.split(" · ")[0];
+    await script.press("Enter");
+    await expect(script).toHaveValue("return "+field);
+    await expect(pane).toBeHidden();
+    await options.setViewportSize({width:1440,height:900});
+    await script.fill("return Card.Me");
+    await expect(choices).toHaveCount(1);
+    await expect(pane.getByRole("textbox")).toHaveValue("Card.Me");
+    await choices.first().click();
+    await expect(script).toHaveValue("return Card.Median");
+    await script.fill("return ");
+    await script.press("Control+Space");
+    expect(await choices.count()).toBeGreaterThan(20);
+    await expect(choices.first()).toHaveAttribute("aria-selected","true");
+    await script.press("Escape");
+    await expect(pane.locator('[aria-selected="true"]')).toHaveCount(1);
+    await expect(pane.getByRole("textbox")).toHaveValue("Round");
+  } finally { await options.close(); }
+});
+
+test("pricing policies can be shared as files and reviewed before saving", async () => {
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    const editor = options.locator(".pricing-policy-page");
+    await options.getByRole("button", { name: "Edit Example Policy" }).click();
+    await editor.getByLabel("Policy name", { exact: true }).fill("Market fallback");
+    await editor.getByRole("tab", { name: "Minimums" }).click();
+    await editor.getByLabel("Shiny minimum", { exact: true }).fill("5700");
+    const pendingDownload = options.waitForEvent("download");
+    await editor.getByRole("button", { name: "Export Policy" }).click();
+    const download = await pendingDownload;
+    expect(download.suggestedFilename()).toBe("kosmore-Market-fallback.json");
+    const path = (await download.path())!;
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    const importButton = options.getByRole("button", { name: "Import Policy", exact: true });
+    const chooseFile = async () => {
+      const chooser = options.waitForEvent("filechooser");
+      await importButton.click();
+      return chooser;
+    };
+    await (await chooseFile()).setFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+    await expect(options.locator(".pricing-list [role=alert]")).toHaveText("Choose a KosMore expression policy file.");
+    await (await chooseFile()).setFiles(path);
+    await expect(editor.getByLabel("Policy name", { exact: true })).toHaveValue("Market fallback");
+    await expect(editor.getByRole("switch", { name: "Default", exact: true })).not.toBeChecked();
+    await expect(editor.getByRole("button", { name: "Edit Undercut Active Listing" })).toBeVisible();
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(options.getByRole("button", { name: "Edit Market fallback" })).toHaveCount(0);
+    await (await chooseFile()).setFiles(path);
+    await editor.getByRole("tab", { name: "Minimums" }).click();
+    await expect(editor.getByLabel("Shiny minimum", { exact: true })).toHaveValue("5700");
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await options.reload();
+    await expect(options.getByRole("button", { name: "Edit Market fallback" })).toBeVisible();
+    await expect(options.getByRole("listitem").filter({ hasText: "Example Policy" }).getByText("Default", { exact: true })).toBeVisible();
+  } finally {
+    await options.close();
+  }
+});
+
+test("pricing editors share the Settings content area and align their detail switches", async () => {
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    const sales = options.locator("#sales-overlay");
+    const policy = options.locator(".pricing-policy-page");
+    const rule = options.getByRole("dialog", { name: "New Rule" });
+    const checkSwitch = async (scope: typeof policy, label: string) => {
+      const control = scope.getByRole("switch", { name: label, exact: true });
+      const input = (await control.boundingBox())!;
+      const text = (await scope.locator(".pricing-switch").getByText(label, { exact: true }).boundingBox())!;
+      const name = (await scope.getByRole("textbox",{name:/^(Policy|Rule) name$/}).boundingBox())!;
+      const memo = scope.getByRole("textbox",{name:/description \(optional\)/});
+      const description = (await memo.boundingBox())!;
+      expect(await memo.evaluate(el=>el instanceof HTMLTextAreaElement && el.rows>=2)).toBe(true);
+      const enabled=(await scope.getByRole("switch",{name:"Enabled",exact:true}).boundingBox())!;
+      const last=(await scope.getByRole("switch",{name:scope===rule?"Stop Processing":"Default",exact:true}).boundingBox())!;
+      expect(enabled.y+enabled.height/2).toBeCloseTo(name.y+name.height/2,0);
+      expect(enabled.x+enabled.width).toBeCloseTo(description.x+description.width,0);
+      const enabledLabel=(await scope.locator(".pricing-name-row .pricing-switch").boundingBox())!;
+      expect(name.x+name.width).toBeLessThan(enabledLabel.x);
+      expect(enabledLabel.width).toBeLessThan(115);
+      expect(name.y+name.height).toBeLessThan(description.y);
+      expect(description.y+description.height).toBeLessThan(last.y);
+      expect(input.x - (text.x + text.width)).toBeCloseTo(10, 0);
+      expect(input.x + input.width).toBeCloseTo(description.x + description.width, 0);
+    };
+    for (const width of [1440, 390]) {
+      await options.setViewportSize({ width, height: 900 });
+      const toolbar = sales.locator(".pricing-toolbar-actions").first();
+      await expect(toolbar.getByRole("button")).toHaveText(["Import Policy", "New Policy"]);
+      const importBox = (await toolbar.getByRole("button", { name: "Import Policy" }).boundingBox())!;
+      const newBox = (await toolbar.getByRole("button", { name: "New Policy" }).boundingBox())!;
+      expect(importBox.y).toBeCloseTo(newBox.y, 0);
+      expect(importBox.x + importBox.width).toBeLessThan(newBox.x);
+      const content = (await sales.boundingBox())!;
+      await sales.getByRole("button", { name: width === 1440 ? "New Policy" : "Edit Standard" }).click();
+      const editor = (await policy.boundingBox())!;
+      const share = (await policy.getByRole("button", { name: "Export Policy" }).boundingBox())!;
+      const details = (await policy.locator(".kmv-details").boundingBox())!;
+      expect(share.x + share.width).toBeCloseTo(details.x + details.width, 0);
+      expect(editor.x).toBeCloseTo(content.x, 0);
+      expect(editor.width).toBeCloseTo(content.width, 0);
+      await checkSwitch(policy, "Default");
+      await policy.getByRole("button", { name: "New Rule" }).click();
+      await checkSwitch(rule, "Enabled");
+      const modal = (await rule.boundingBox())!;
+      if (width === 1440) {
+        expect(modal.width).toBeGreaterThan(560);
+        expect(modal.width).toBeLessThan(editor.width);
+      }
+      expect(modal.x).toBeGreaterThanOrEqual(12);
+      expect(modal.x + modal.width).toBeLessThanOrEqual(width - 12);
+      await rule.getByRole("tab", {name:"Expression Editor"}).click();
+      await rule.getByLabel("Rule script").fill(
+        "if (Card.ActiveListingCount > 0) { if (Card.LastSale != null && Card.Median != null) { if (Card.LowestListed > Avg(Card.LastSale, Card.Median)) { return Floor(Avg(Card.LastSale, Card.Median)); } else { return Floor(Card.LastSale - 25); } } else { return Floor(Card.LastSale - 25); } }"
+      );
+      await rule.getByRole("tab", {name:"Expression Builder"}).click();
+      const builder=rule.locator(".expression-builder");
+      const nested=builder.locator(".conditional-step").nth(1);
+      const branches=nested.locator(":scope > .expr-branch > .expr-line");
+      const outerIf=(await branches.first().boundingBox())!,outerElse=(await branches.last().boundingBox())!;
+      expect(outerElse.x).toEqual(outerIf.x);
+      expect(outerElse.y).toBeGreaterThan(outerIf.y+outerIf.height);
+      expect(await builder.evaluate(b=>b.scrollWidth-b.clientWidth)).toBeLessThanOrEqual(1);
+      await expect(builder.getByRole("combobox")).toHaveCount(0);
+      await expect(builder.locator(".return-step")).toHaveCount(3);
+      await builder.screenshot({path:test.info().outputPath("rule-blocks-"+width+".png")});
+      await branches.first().getByRole("button",{name:"Collapse If block"}).click();
+      await expect(nested.locator(".return-step:visible")).toHaveCount(1);
+      await branches.first().getByRole("button",{name:"Expand If block"}).click();
+      await expect(nested.locator(".return-step:visible")).toHaveCount(3);
+      if(width===1440) {
+        await branches.first().getByRole("button",{name:"Edit condition"}).click();
+        const group=builder.locator('.expr-edit-panel [data-mode="all"]');
+        await group.getByRole("button",{name:"Add condition"}).click();
+        await expect(group.locator(":scope > .expr-condition")).toHaveCount(3);
+        await group.getByRole("button",{name:"Remove condition 3"}).click();
+        await expect(group.locator(":scope > .expr-condition")).toHaveCount(2);
+      }
+      await rule.getByRole("button", { name: "Cancel" }).click();
+      await policy.getByRole("tab",{name:"Minimums"}).click();
+      const sections=policy.locator(".minimum-group");
+      const rarity=(await sections.first().boundingBox())!,special=(await sections.last().boundingBox())!;
+      if(width===1440)expect(special.y).toEqual(rarity.y);
+      else expect(special.y).toBeGreaterThanOrEqual(rarity.y+rarity.height);
+      if (width === 1440) {
+        await policy.getByLabel("Policy name").fill("Standard");
+        await policy.getByRole("button", { name: "Save", exact: true }).click();
+      } else {
+        await options.getByRole("link", { name: "Sales Overlay", exact: true }).click();
+        await expect(policy).toHaveCount(0);
+        await expect(sales.getByRole("button", { name: "Edit Standard" })).toBeVisible();
+      }
+    }
+  } finally {
+    await options.close();
+  }
+});
+
+test("example pricing policy follows the packaged seeding mode after deletion", async () => {
+  const always = process.env.KOSMORE_EXAMPLE_POLICY_MODE === "always";
+  await pulsarSettings({salesPricingPolicies:[],hasHadPricingPolicy:false});
+  const options=await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    const group=options.getByRole("group",{name:"Pricing Policies",exact:true});
+    const example=group.getByRole("button",{name:"Edit Example Policy"});
+    const details=serviceDetails("42");
+    details.auctions[0].price="123750000";
+    const market=await mockServiceCard(worker,parseServicesCard(details,"42"));
+    try {
+      await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
+      await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+      await expect(page.getByTestId("sell-start")).toHaveValue("122");
+    } finally {await market.evaluate(remove=>remove());await market.dispose();}
+    await example.click();
+    const policy=options.locator(".pricing-policy-page");
+    await expect(policy.getByRole("switch",{name:"Default",exact:true})).toBeChecked();
+    await expect(policy.getByRole("listitem").first()).toContainText("Undercut Active Listing");
+    await expect(policy.getByRole("listitem").nth(1)).toContainText("Undercut Last Sale/Median");
+    await expect(policy.locator(".pricing-description")).toHaveCount(2);
+    await policy.getByRole("button",{name:"Edit Undercut Active Listing"}).click();
+    const rule=options.getByRole("dialog",{name:"Edit Rule"});
+    await expect(rule.getByLabel("Rule description (optional)")).toHaveValue(/lowest price/);
+    await rule.locator(".kmv-details").screenshot({path:test.info().outputPath("rule-details.png")});
+    await rule.getByRole("button",{name:"Cancel"}).click();
+    await policy.getByRole("button",{name:"Delete",exact:true}).click();
+    await options.getByRole("alertdialog").getByRole("button",{name:"Delete",exact:true}).click();
+    await expect(policy).toHaveCount(0);
+    for(const reload of [false,true]){
+      if(reload)await options.reload();
+      await expect(group).toBeVisible();
+      await expect(example).toHaveCount(always?1:0);
+    }
+    expect(await worker.evaluate(async()=>((await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as {hasHadPricingPolicy:boolean}).hasHadPricingPolicy)).toBe(true);
+  } finally { await options.close(); }
+});
+
+test("Custom Pricing policy drafts, defaults and rule priority survive save and cancel at each level", async () => {
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    const sales = options.locator("#sales-overlay");
+    const group = sales.getByRole("group", { name: "Pricing Policies", exact: true });
+    const create = group.getByRole("button", { name: "New Policy" });
+    const policy = options.locator(".pricing-policy-page");
+    const rule = options.getByRole("dialog");
+    const save = (scope: typeof sales) => scope.getByRole("button", { name: "Save", exact: true }).click();
+    const cancel = (scope: typeof sales) => scope.getByRole("button", { name: "Cancel", exact: true }).click();
+    const show = sales.getByRole("checkbox", { name: "Show Custom Pricing button", exact: true });
+    const defaultRow = group.getByRole("listitem").filter({ has: options.getByText("Default", { exact: true }) });
+    await expect(show).toBeChecked();
+    await expect(defaultRow).toContainText("Example Policy");
+    await expect(defaultRow.locator(".pricing-description")).toContainText("Undercut the lowest active listing");
+    await create.click();
+    await policy.getByRole("switch", { name: "Default" }).check();
+    await policy.getByLabel("Policy name").fill("Standard");
+    await policy.getByLabel("Policy description (optional)").fill("Prices for my collection.");
+    for (const name of ["Recent sale", "Floor"]) {
+      await policy.getByRole("button", { name: "New Rule" }).click();
+      await rule.getByLabel("Rule name").fill(name);
+      if(name==="Floor")await rule.getByLabel("Rule description (optional)").fill("Apply my minimum.\nUse the cached sale price.");
+      await expect(rule.getByRole("switch",{name:"Stop Processing"})).toBeChecked();
+      if(name==="Floor")await rule.getByRole("switch",{name:"Stop Processing"}).uncheck();
+      await expect(rule.getByRole("tab", { name: "Expression Builder" })).toHaveAttribute("aria-selected", "true");
+      await rule.getByRole("tab", { name: "Expression Builder" }).press("ArrowRight");
+      await expect(rule.getByRole("tab", { name: "Expression Editor" })).toBeFocused();
+      await expect(rule.getByRole("tabpanel", { name: "Expression Editor" })).toBeVisible();
+      if (name === "Floor") await rule.getByRole("switch", { name: "Enabled" }).uncheck();
+      await save(rule);
+    }
+    await policy.getByRole("button", { name: "Move up Floor" }).click();
+    await expect(policy.getByRole("listitem").first().locator(".pricing-description")).toHaveText("Apply my minimum.\nUse the cached sale price.");
+    await policy.getByRole("button", { name: "Edit Floor" }).click();
+    await expect(rule.getByRole("switch",{name:"Stop Processing"})).not.toBeChecked();
+    await rule.getByLabel("Rule name").fill("Discarded");
+    await cancel(rule);
+    await expect(policy.getByRole("button", { name: "Edit Floor" })).toBeFocused();
+    await save(policy);
+    await expect(defaultRow).toContainText("Standard");
+    await expect(defaultRow.locator(".pricing-description")).toHaveText("Prices for my collection.");
+    await group.getByRole("button",{name:"Move up Standard"}).click();
+    await create.click();
+    await policy.getByLabel("Policy name").fill("Special");
+    await policy.getByRole("switch", { name: "Default" }).check();
+    await save(policy);
+    await expect(defaultRow).toContainText("Special");
+    await group.getByRole("button", { name: "Move up Special" }).click();
+    await expect(group.getByRole("listitem").nth(1)).toContainText("Special");
+    await group.getByRole("button", { name: "Move up Special" }).click();
+    await expect(group.getByRole("listitem").first()).toContainText("Special");
+    await expect(defaultRow).toContainText("Special");
+    await show.uncheck();
+    await expect(create).toBeDisabled();
+    await save(sales);
+    await expect(sales.getByRole("status")).toContainText("Saved.");
+    await options.reload();
+    await expect(create).toBeDisabled();
+    await show.check();
+    await expect(group.getByRole("listitem").first()).toContainText("Special");
+    const edit = group.getByRole("button", { name: "Edit Standard" });
+    await edit.click();
+    await expect(policy.getByRole("listitem").first()).toContainText("Floor");
+    await expect(policy.getByRole("switch", { name: "Enable Floor" })).not.toBeChecked();
+    await policy.getByRole("switch", { name: "Enable Floor" }).check();
+    await policy.getByRole("switch", { name: "Default" }).check();
+    await cancel(policy);
+    await expect(edit).toBeFocused();
+    await expect(defaultRow).toContainText("Special");
+    await edit.click();
+    await expect(policy.getByRole("switch", { name: "Enable Floor" })).not.toBeChecked();
+    await policy.getByRole("button", { name: "Edit Floor" }).click();
+    const removeRule = rule.getByRole("button", { name: "Delete", exact: true });
+    await removeRule.click();
+    const rulePrompt = options.getByRole("alertdialog", { name: "Delete rule “Floor”?" });
+    await rulePrompt.getByRole("button", { name: "Cancel" }).click();
+    await expect(removeRule).toBeFocused();
+    await removeRule.click();
+    await rulePrompt.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(policy.getByRole("button", { name: "Edit Floor" })).toHaveCount(0);
+    await cancel(policy);
+    await group.getByRole("button", { name: "Edit Special" }).click();
+    await policy.getByRole("button", { name: "Delete" }).click();
+    const policyPrompt = options.getByRole("alertdialog", { name: "Delete policy “Special”?" });
+    await policyPrompt.press("Escape");
+    await expect(policy.getByLabel("Policy name")).toHaveValue("Special");
+    await policy.getByRole("button", { name: "Delete" }).click();
+    await policyPrompt.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(defaultRow).toContainText("Standard");
+    await cancel(sales);
+    await expect(defaultRow).toContainText("Standard");
+    await expect(group.getByRole("button", { name: "Edit Special" })).toHaveCount(0);
+    await expect(show).not.toBeChecked();
+  } finally {
+    await options.close();
+  }
+});
+
 test("Every Card quick prices fill shared rows, cap single buttons at half width, and center Duration in the wide layout", async () => {
   await pulsarSettings({ showSalesMedian: true, salesDiscountEnabled: true });
   await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
   const globals = page.locator(".bsell-globals");
   const panel = globals.locator("[data-kosmore-batch-prices]");
-  const buttons = panel.locator(".buttons button");
+  const buttons = panel.locator(".buttons > *");
   await expect(panel.getByText("Quick Prices", { exact: true })).toBeVisible();
-  await expect(buttons).toHaveCount(5);
+  await expect(buttons).toHaveCount(6);
+  await expect(buttons.last().getByRole("button",{name:"Custom Pricing",exact:true})).toBeVisible();
   const originalViewport = page.viewportSize()!;
   try {
     for (const width of [1100, 585, 390, 320]) {
@@ -8974,8 +9533,9 @@ test("Every Card quick prices fill shared rows, cap single buttons at half width
         row.push(box);
         rows.set(box.y, row);
       }
-      if (width === 1100) expect([...rows.values()].map(row => row.length)).toEqual([3, 2]);
-      if (width === 585) expect([...rows.values()].map(row => row.length)).toEqual([4, 1]);
+      const firstRow = [...rows.values()][0];
+      if (width === 1100) expect(firstRow).toHaveLength(3);
+      if (width === 585) expect(firstRow).toHaveLength(4);
       for (const row of rows.values()) {
         expect(Math.abs(row[0].left - every.x)).toBeLessThan(1);
         const expectedWidth = row.length === 1 ? every.width / 2 : every.width;
@@ -8983,12 +9543,9 @@ test("Every Card quick prices fill shared rows, cap single buttons at half width
         for (let i = 1; i < row.length; i++)
           expect(row[i].left - row[i - 1].right).toBeCloseTo(8, 0);
       }
-      const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
-      expect(custom.width).toBeCloseTo(every.width, 0);
+      const custom = (await buttons.last().boundingBox())!;
+      expect(custom.width).toBeLessThanOrEqual(every.width / 2 + 1);
       expect(custom.height).toBe((await buttons.first().boundingBox())!.height);
-      const caption = (await panel.getByText("Coming Soon").boundingBox())!;
-      expect(caption.y).toBeGreaterThan(custom.y);
-      expect(caption.y + caption.height).toBeLessThan(custom.y + custom.height);
     }
   } finally {
     await page.setViewportSize(originalViewport);
@@ -9012,12 +9569,11 @@ test("Every Card quick prices include filtered and offscreen cards and flag miss
   try {
     await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
     const panel = page.locator(".bsell-globals .bsell-all + [data-kosmore-batch-prices]");
-    const custom = panel.getByRole("button", { name: "Use Custom Pricing" });
+    const custom = panel.getByRole("button", { name: "Custom Pricing" });
     await expect(custom).toBeVisible();
     await expect(panel.getByRole("button", { name: "Last Sale", exact: true })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Discount", exact: true })).toHaveCount(0);
-    await expect(custom).toBeDisabled();
-    await expect(custom.getByText("Coming Soon", { exact: true })).toBeVisible();
+    await expect(custom).toBeEnabled();
     const rows = page.locator(".bsell-row");
     await page.evaluate(() => {
       const row = document.querySelector<HTMLElement>(".bsell-row:last-child")!;
@@ -9037,6 +9593,10 @@ test("Every Card quick prices include filtered and offscreen cards and flag miss
     await expect(rows.first().locator("input")).toHaveValue("12.00");
     const warnings = rows.first().getByRole("list", { name: "Unavailable quick prices" });
     await expect(warnings.getByRole("listitem")).toHaveText(["No Median available"]);
+    await custom.click();
+    await rows.first().getByRole("button", { name: "Custom Pricing" }).click();
+    await expect(warnings.getByRole("listitem")).toHaveText(["No Median available"]);
+    await expect(rows.first().locator("input")).toHaveValue("12.00");
     await expect(panel.getByRole("status")).toContainText("Some cards did not have an available value");
     await rows.first().locator("input").fill("7");
     await expect(panel.getByRole("status")).toBeHidden();
@@ -9065,7 +9625,7 @@ test("Every Card retains distinct missing sources when a later quick price succe
     await expect(panel.getByRole("button", { name: "Median", exact: true })).toBeVisible();
     await panel.evaluate(host => {
       const buttons = [...host.shadowRoot!.querySelectorAll<HTMLButtonElement>(".buttons button")];
-      for (const label of ["Last Sale", "Median", "Last Sale", "Lowest Listed"])
+      for (const label of ["Last Sale", "Median", "Last Sale", "Lowest Listed", "Custom Pricing"])
         buttons.find(button => button.textContent === label)!.click();
     });
     const row = page.locator(".bsell-row").nth(1);
@@ -9080,7 +9640,7 @@ test("Every Card retains distinct missing sources when a later quick price succe
     const warnings = (await list.boundingBox())!;
     expect(warnings.y).toBeGreaterThanOrEqual(close.y + close.height);
     expect(warnings.x + warnings.width).toBeCloseTo(close.x + close.width, 0);
-    const custom = (await panel.getByRole("button", { name: "Use Custom Pricing" }).boundingBox())!;
+    const custom = (await panel.getByRole("button", { name: "Custom Pricing" }).boundingBox())!;
     const summary = (await panel.getByRole("status").boundingBox())!;
     expect(summary.y).toBeGreaterThanOrEqual(custom.y + custom.height);
     await panel.getByRole("button", { name: "Median", exact: true }).click();
@@ -9228,6 +9788,7 @@ test("my last listing fills only its card, shares sale settings, and uses starti
     await group
       .getByLabel("Show My Last Listing price", { exact: true })
       .uncheck();
+    await group.getByRole("checkbox", { name: "Show Custom Pricing button", exact: true }).uncheck();
     await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator("[data-kosmore-sales-overlay]")).toHaveCount(0);
   } finally {
@@ -9368,6 +9929,10 @@ test("card and sales overlays remain independent of the hover-tooltip switch", a
 });
 
 test("single-sale badges share settings and respect click toggles, visibility, readonly inputs and minimum prices", async () => {
+  const details = serviceDetails("42");
+  details.sales.plain.lastSale.price = "12000000";
+  details.auctions[0].price = "10000000";
+  const fixture = await mockServiceCard(worker, parseServicesCard(details, "42"));
   const options = await context.newPage();
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html`);
@@ -9422,7 +9987,7 @@ test("single-sale badges share settings and respect click toggles, visibility, r
     await save.click();
     await widget.getByRole("button", { name: /^Last Sale/ }).click();
     await expect(input).toHaveValue("1");
-    await expect(widget.getByRole("status")).toContainText(
+    await expect(widget.locator("[data-kosmore-price-source]")).toContainText(
       "Starting price set to 1 Kosmo",
     );
     await settings
@@ -9474,6 +10039,7 @@ test("single-sale badges share settings and respect click toggles, visibility, r
     );
     expect(writeRequests).toBe(0);
   } finally {
+    await fixture.evaluate(remove => remove());
     await options.close();
   }
 });
@@ -10171,38 +10737,24 @@ test("listed-price links work through multi-select without toggling a card selec
   }
 });
 test("sale screens show only badges for confirmed market history and active auctions", async () => {
-  await pulsarSettings({ showSalesMyLastListing: false });
-  let release!: () => void, started!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
+  await pulsarSettings({ showSalesMyLastListing: false, salesCustomPricingEnabled: false });
+  const first = page.locator(".bsell-row").nth(0),
+    second = page.locator(".bsell-row").nth(1);
+  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+  await expect(first.locator("[data-kosmore-sales-overlay]")).toHaveCount(1);
+  await expect(first.locator(".price-badge")).toHaveCount(0);
+  const cards = ["42", "46", "47"].map(id => {
+    const details = serviceDetails(id);
+    const sales = id === "46" ? details.sales.plain : details.sales.fullart;
+    return { card: parseServicesCard({
+      ...details,
+      sales: { plain: sales, shiny: sales, fullart: sales },
+      auctions: id === "42" ? ["plain", "shiny"].map(finish => ({ ...details.auctions[0], finish })) : [],
+    }, id) };
   });
-  const ready = new Promise<void>((resolve) => {
-    started = resolve;
-  });
-  await page.route("**/api/cards/*/prices?**", async (route) => {
-    const url = new URL(route.request().url()),
-      id = url.pathname.split("/")[3];
-    if (id === "42" && url.searchParams.get("finish") === "fullart") {
-      started();
-      await held;
-    }
-    await route.fulfill({ json: prices(id === "46" ? 1 : 0) });
-  });
-  await page.route("**/api/auctions?**", async (route) => {
-    const first =
-      new URL(route.request().url()).searchParams.get("q") ===
-      "Northern Lights";
-    await route.fulfill({
-      json: { items: first ? [auction(1)] : [], nextOffset: null },
-    });
-  });
+  const fixture = await mockServiceCards(worker, cards);
   try {
-    await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
-    await ready;
-    const first = page.locator(".bsell-row").nth(0),
-      second = page.locator(".bsell-row").nth(1);
-    await expect(first.locator(".price-badge")).toHaveCount(0);
-    release();
+    await page.reload();
     await expect(first.locator(".price-badge.auction")).toBeVisible();
     await expect(second.locator(".price-badge.sale")).toBeVisible();
     await expect(first.locator(".price-badge.sale")).toHaveCount(0);
@@ -10245,9 +10797,7 @@ test("sale screens show only badges for confirmed market history and active auct
     await expect(page.getByTestId("sell-start")).toHaveValue("12.00");
     expect(writeRequests).toBe(0);
   } finally {
-    release();
-    await page.unroute("**/api/cards/*/prices?**");
-    await page.unroute("**/api/auctions?**");
+    await fixture.evaluate(remove => remove());
   }
 });
 test("pack summary star stops when offscreen overlays finish during a card entrance", async () => {
