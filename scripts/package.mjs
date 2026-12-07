@@ -110,6 +110,8 @@ for (const path of files) {
   contents.set(path, data);
 }
 contents.set("README.md", await readFile(resolve(root, "README.md")));
+const pricingGuide = "docs/CUSTOM-PRICING.md";
+contents.set(pricingGuide, await readFile(resolve(root, pricingGuide)));
 contents.set("LICENSE", await readFile(resolve(root, "LICENSE")));
 const releaseNotes = await readFile(
   resolve(root, "docs", "release-notes", `${version}.md`),

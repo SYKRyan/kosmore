@@ -3300,7 +3300,7 @@ test("Pack Openings shows the ready-pack count below the native summary buttons"
         .getByRole("switch", { name: "Enable pack opening hotkeys" }),
     ).not.toBeChecked();
     await expect(pack.getByLabel("Show Pack Spree button")).toHaveCount(0);
-    await expect(pack.locator(":scope > fieldset > :first-child")).toHaveText("Enable Pack Opening under Hotkeys to use the following options.");
+    await expect(pack.getByRole("checkbox", { name: "Any key dismisses found pack" })).toBeDisabled();
     const setting = pack.getByRole("checkbox", {
       name: "Show remaining pack count",
     });
