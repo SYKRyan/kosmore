@@ -712,6 +712,7 @@ function createView(
     },
     dismiss,
     options,
+    percent => request<void>({ op: "setTooltipScale", percent, view: tooltipLayoutTarget(globalSettings) }),
     marketFinishes,
     async (finishes) => {
       marketFinishes = [...finishes];
@@ -1216,7 +1217,7 @@ document.addEventListener(
     if (event.key === "Escape" && popup) {
       event.stopImmediatePropagation();
       event.preventDefault();
-      if (!popup.closeCopyPicker()) dismiss();
+      if (!popup.closePicker()) dismiss();
     }
   },
   true,

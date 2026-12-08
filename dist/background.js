@@ -481,7 +481,7 @@ function M(e, t, n = /* @__PURE__ */ new Set(), r = !1) {
 var N = {
 	1: "Only",
 	hide: "Hide"
-}, P = {
+}, oe = {
 	duplicates: {
 		only: "Doubles",
 		none: "Single copy"
@@ -514,7 +514,7 @@ var N = {
 		interest: "Most interest",
 		median: "Median price"
 	}
-}, oe = [
+}, P = [
 	"Common",
 	"Uncommon",
 	"Rare",
@@ -550,9 +550,9 @@ function ue(e) {
 		let r = e[n];
 		if (typeof r == "string" && r) {
 			if (n === "rarity") {
-				let e = oe.filter((e) => r.split(",").includes(e));
-				e.length && e.length < oe.length && (t[n] = e.join(","));
-			} else (n === "q" || ["domain", "family"].includes(n) && /^[\w.:-]{1,80}$/.test(r) || Object.hasOwn(P[n] ?? {}, r)) && (t[n] = r);
+				let e = P.filter((e) => r.split(",").includes(e));
+				e.length && e.length < P.length && (t[n] = e.join(","));
+			} else (n === "q" || ["domain", "family"].includes(n) && /^[\w.:-]{1,80}$/.test(r) || Object.hasOwn(oe[n] ?? {}, r)) && (t[n] = r);
 		}
 	}
 	return t;
@@ -1031,7 +1031,7 @@ function Je(e) {
 		"friendPopupState",
 		"browserZoom",
 		"checkRelease"
-	].includes(t.op) || t.op === "popupLayout" && y(t.change) && (t.view === void 0 || typeof t.view?.account == "string" && /^[a-z0-9_]{1,24}$/.test(t.view.account) && typeof t.view.id == "string" && /^[\w-]{1,80}$/.test(t.view.id)) || t.op === "friendPopupLayout" && y(t.change, {
+	].includes(t.op) || (t.op === "popupLayout" && y(t.change) || t.op === "setTooltipScale" && Number.isInteger(t.percent) && t.percent >= 20 && t.percent <= 200) && (t.view === void 0 || typeof t.view?.account == "string" && /^[a-z0-9_]{1,24}$/.test(t.view.account) && typeof t.view.id == "string" && /^[\w-]{1,80}$/.test(t.view.id)) || t.op === "friendPopupLayout" && y(t.change, {
 		minWidth: 240,
 		minHeight: 160
 	}) || (t.op === "albums" || t.op === "families") && Number.isInteger(t.tabId) && t.tabId >= 0 && /^[a-z0-9_]{1,24}$/.test(t.accountKey));
@@ -2627,11 +2627,11 @@ function Bt() {
 			listingsUntil: f?.freshUntil
 		};
 	}
-	function P(e, t) {
+	function oe(e, t) {
 		let n = e && /^\d+$/.test(e) ? Number(e) * 1e3 : e ? Date.parse(e) - Date.now() : typeof t == "number" && Number.isFinite(t) ? t * 1e3 : 15e3;
 		return Math.max(1e3, Number.isFinite(n) ? n : 15e3);
 	}
-	async function oe(e, t) {
+	async function P(e, t) {
 		let n = await chrome.tabs.query({ url: "https://kosmora.io/*" });
 		for (let r = 0; r < e.length; r += 100) {
 			let i = {
@@ -2669,7 +2669,7 @@ function Bt() {
 			}
 			if (await se(n, o, r, s)) return;
 			if (!n.ok) {
-				g = Date.now() + P(n.headers.get("Retry-After")), n.status === 429 && (p = g);
+				g = Date.now() + oe(n.headers.get("Retry-After")), n.status === 429 && (p = g);
 				return;
 			}
 			let a = L(await n.json()).auctions;
@@ -2690,7 +2690,7 @@ function Bt() {
 				listings: u
 			}], s);
 			let m = new Set([...l?.listings ?? [], ...u].flatMap((e) => e.subjectId ? [e.subjectId] : []));
-			m.size && oe([...m], {}).catch(() => {});
+			m.size && P([...m], {}).catch(() => {});
 		})().catch((e) => {
 			throw s.aborted || (g = Date.now() + 15e3), e;
 		}).finally(() => {
@@ -2706,13 +2706,13 @@ function Bt() {
 		});
 		if (await se(s, n, r, i)) return;
 		if (!s.ok) {
-			p = Date.now() + P(s.headers.get("Retry-After"));
+			p = Date.now() + oe(s.headers.get("Retry-After"));
 			return;
 		}
 		let c = L(await s.json());
 		if (a && c.myListingsStatus === "scope-missing" && (g = r.expiresAt), !Array.isArray(c.cards)) throw Error("Invalid Services batch.");
 		i.throwIfAborted();
-		let l = new Set(t), u = [], d = {}, f = [], h = [], _ = /* @__PURE__ */ new Set(), v = Date.now(), y = v + P(s.headers.get("Retry-After"), c.retryAfterSeconds), b = await e.getCards(t.map((e) => j(n, e))), x = new Map(t.map((e, t) => [e, b[t]]));
+		let l = new Set(t), u = [], d = {}, f = [], h = [], _ = /* @__PURE__ */ new Set(), v = Date.now(), y = v + oe(s.headers.get("Retry-After"), c.retryAfterSeconds), b = await e.getCards(t.map((e) => j(n, e))), x = new Map(t.map((e, t) => [e, b[t]]));
 		for (let e of c.cards) try {
 			let t = L(e), i = t.id;
 			if (!K(i) || !l.delete(i)) continue;
@@ -2756,7 +2756,7 @@ function Bt() {
 		for (let e of l) m.set(e, y);
 		i.throwIfAborted(), await e.save(f, h, i), i.throwIfAborted();
 		let S = [.../* @__PURE__ */ new Set([...u, ..._])];
-		S.length && oe(S, d).catch(() => {});
+		S.length && P(S, d).catch(() => {});
 	}
 	async function ue() {
 		l = !0;
@@ -3131,6 +3131,22 @@ chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tra
 }), chrome.runtime.onMessage.addListener((e, t, n) => {
 	if (t.id !== chrome.runtime.id || !Je(e)) return !1;
 	let r = t.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("options.html"), i = !!t.tab && t.url?.startsWith("https://kosmora.io/");
+	if (e.op === "setTooltipScale" && i && t.frameId === 0) return _t(async () => {
+		let t = await gt();
+		if (e.view) {
+			let { account: n, id: r } = e.view, i = t.collectionViews[n]?.views.find((e) => e.id === r);
+			if (!t.collectionViewsEnabled || !i?.enabled || !i.tooltip?.enabled) throw Error("This collection view no longer uses custom tooltip settings.");
+			i.tooltip.settings.tooltipUiScale = e.percent;
+		} else t.tooltipUiScale = e.percent;
+		await vt(t);
+	}).then(() => n({
+		requestId: e.requestId,
+		ok: !0
+	}), (t) => n({
+		requestId: e.requestId,
+		ok: !1,
+		error: H(t)
+	})), !0;
 	if (e.op === "checkRelease") return !r && !(i && t.frameId === 0) ? !1 : (Qt.check(r).then((t) => n({
 		requestId: e.requestId,
 		ok: !0,

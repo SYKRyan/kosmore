@@ -46,6 +46,7 @@ import { formatKosmo } from "../kosmora/contracts";
 import { HOST_ID, topDialog } from "../kosmora/dom";
 import { el, button, note } from "./ui";
 import { CopyPicker, availableCopy, newestCopies } from "./copy-picker";
+import { tooltipScalePicker } from "./tooltip-scale-picker";
 import { sellPath } from "../kosmora/selling";
 import {
   tradePath,
@@ -163,6 +164,7 @@ export class Popup {
   );
   private closeButton: HTMLButtonElement;
   private settingsButton: HTMLButtonElement;
+  private scalePicker: ReturnType<typeof tooltipScalePicker>;
   private status = el("p", "album-status");
   private histories: HistoryState = {};
   private staleHistories = new Set<Finish>();
@@ -218,6 +220,7 @@ export class Popup {
     private onRefresh: () => void,
     private onClose: (reason: "user" | "album") => void,
     private openSettings: (section?: "stat-boxes") => void,
+    saveScale: (percent: number) => Promise<void>,
     finishes: Finish[] = FINISHES,
     private onFinishesChange: (
       finishes: Finish[],
@@ -363,6 +366,7 @@ export class Popup {
     this.albumArea.append(this.albumHeading, this.copyPicker.element, this.albumTiles, this.status);
     body.append(this.albumArea, this.statArea, tabWorkspace);
     const footer = el("footer", "footer");
+    this.scalePicker = tooltipScalePicker(settings.tooltipUiScale, saveScale);
     const settingsButton = (this.settingsButton = button(
       "",
       () => openSettings(),
@@ -375,6 +379,7 @@ export class Popup {
     copyActions.append(this.sellButton, this.tradeButton, this.giftButton);
     footer.append(
       copyActions,
+      this.scalePicker.host,
       el("span", "brand", "✦ KosMore"),
       settingsButton,
     );
@@ -383,7 +388,7 @@ export class Popup {
     this.layoutStatus.setAttribute("role", "status");
     const content = el("div", "popup-content");
     content.append(top, empty, body, footer, this.layoutStatus);
-    this.shadow.append(content);
+    this.shadow.append(content, this.scalePicker.panel);
     this.enableResizing(content);
     this.metrics.setAttribute("aria-live", "polite");
     this.albumArea.setAttribute("aria-live", "polite");
@@ -424,6 +429,7 @@ export class Popup {
     this.position();
   }
   dispose() {
+    this.scalePicker.close();
     this.copyPicker.close();
     clearTimeout(this.albumAgeTimer);
     this.copyRequest?.abort();
@@ -863,6 +869,10 @@ export class Popup {
     header.addEventListener("lostpointercapture", stop);
   }
   position() {
+    this.positionHost();
+    this.scalePicker.position();
+  }
+  private positionHost() {
     if (this.closed) return;
     const gap = 12 * this.scale;
     this.host.toggleAttribute("data-compact", innerHeight / this.scale <= 740);
@@ -1339,6 +1349,7 @@ export class Popup {
     this.renderMarket();
   }
   setSettings(settings: Settings) {
+    this.scalePicker.setPercent(settings.tooltipUiScale);
     if (settings.fullScreenCenteredOnOpen || tooltipScale(settings.tooltipUiScale, settings.lockTooltipToBrowserZoom, this.browserZoom) !== this.scale)
       this.finishInteraction?.();
     if (this.resizeBounds) {
@@ -1979,7 +1990,8 @@ export class Popup {
   private selectedCopy(): OwnedCopy | undefined {
     return this.copiesResolved ? this.chosen : undefined;
   }
-  closeCopyPicker() {
+  closePicker() {
+    if (this.scalePicker.close(true)) return true;
     if (!this.copyPicker.close()) return false;
     this.copyPicker.focus();
     return true;
