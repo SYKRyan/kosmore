@@ -31,6 +31,7 @@ import {
   type Shortcut,
 } from "../shared/hotkeys";
 import { button, el, note } from "../content/ui";
+import { reorderButtons } from "./reorder-buttons";
 import { headerIcon, pinIcon } from "../content/icons";
 import {
   readSettings,
@@ -949,20 +950,25 @@ const familyBlacklistSettings = new FamilyBlacklistSettings(
   },
 );
 familyImpact.append(el("div", "rule"), familyBlacklistSettings.host);
-function syncPricingPolicies(policies: Settings["salesPricingPolicies"]) {
+function syncPricingPolicies(settings: Settings) {
+  const policies = settings.salesPricingPolicies;
+  saved.salesPricingFunctions = settings.salesPricingFunctions;
+  draft.salesPricingFunctions = structuredClone(settings.salesPricingFunctions);
   saved.salesPricingPolicies = policies;
   draft.salesPricingPolicies = structuredClone(policies);
   pricingPolicies.render(draft.salesPricingPolicies);
 }
-const pricingPolicies = new PricingPolicySettings((base, policies) => withSettingsLock(async () => {
+const pricingPolicies = new PricingPolicySettings((base, policies, functions) => withSettingsLock(async () => {
   const current = await readSettings();
-  if (JSON.stringify(current.salesPricingPolicies) !== JSON.stringify(base)) {
-    syncPricingPolicies(current.salesPricingPolicies);
+  if (JSON.stringify(current.salesPricingPolicies) !== JSON.stringify(base) ||
+      (functions && JSON.stringify(current.salesPricingFunctions) !== JSON.stringify(functions.base))) {
+    syncPricingPolicies(current);
     throw new Error("Pricing policies changed in another Settings page. Reopen the policy or retry the move.");
   }
   current.salesPricingPolicies = readPricingPolicies(policies);
+  if (functions) current.salesPricingFunctions = functions.next;
   const stored = await saveSettings(current);
-  syncPricingPolicies(stored.salesPricingPolicies);
+  syncPricingPolicies(stored);
 }), () => draft);
 const salesSettings = new SalesSettings((update) => Object.assign(draft, update), pricingPolicies);
 const salesEnabled = sectionToggle(
@@ -1588,29 +1594,7 @@ function renderAlbums() {
       document.createTextNode(album?.name ?? "Unavailable album"),
     );
     const actions = el("div", "album-actions");
-    for (const [delta, symbol, label] of [
-      [-1, "↑", "Move up"],
-      [1, "↓", "Move down"],
-    ] as const) {
-      const b = button(
-        symbol,
-        () => {
-          const reordered = [...ids];
-          [reordered[index], reordered[index + delta]] = [
-            reordered[index + delta],
-            reordered[index],
-          ];
-          setPins(reordered);
-        },
-        "small ghost",
-      );
-      b.disabled = index + delta < 0 || index + delta >= ids.length;
-      b.setAttribute(
-        "aria-label",
-        `${label} ${album?.name ?? "unavailable album"}`,
-      );
-      actions.append(b);
-    }
+    actions.append(...reorderButtons(ids, index, next => setPins(next), album?.name ?? "unavailable album"));
     const remove = button(
       "",
       () => setPins(ids.filter((x) => x !== id)),
@@ -1844,8 +1828,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const next = parseSettings(changes[SETTINGS_KEY].newValue);
   latestStoredSettings = next;
-  if (JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies))
-    syncPricingPolicies(next.salesPricingPolicies);
+  if (JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies) ||
+      JSON.stringify(next.salesPricingFunctions) !== JSON.stringify(saved.salesPricingFunctions))
+    syncPricingPolicies(next);
   for (const key of viewKeys) {
     if (draft[key] === saved[key]) draft[key] = next[key];
     saved[key] = next[key];

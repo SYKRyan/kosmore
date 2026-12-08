@@ -35,12 +35,20 @@ export const precedence: Record<string, number> = {
   "*": 6,
   "/": 6,
 };
+export function isScriptTrivia(text: string) {
+  return !text.trim() || text.startsWith("//");
+}
+
+// The visual builder edits the parsed statements. Keep notes with their statement
+// or enclosing block when it regenerates the script.
+const scriptNotes = new WeakMap<Statement | Statement[], { lines: string[]; inline?: string }>();
+
 export function tokens(source: string) {
   return [
     ...source.matchAll(
-      /\s+|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\d+(?:\.\d+)?|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|&&|\|\||==|!=|>=|<=|./gs,
+      /\s+|\/\/[^\r\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<unfinished>"(?:\\.|[^"\\\n])*\\?|'(?:\\.|[^'\\\n])*\\?)|\d+(?:\.\d+)?|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|&&|\|\||==|!=|>=|<=|./gs,
     ),
-  ].map((m) => ({ text: m[0], at: m.index! }));
+  ].map((m) => ({ text: m[0], at: m.index!, unfinished: !!m.groups?.unfinished }));
 }
 export class ExpressionError extends Error {
   constructor(
@@ -128,10 +136,19 @@ export function infer(e: Expr, catalog: Catalog): Kind {
 }
 export function compile(source: string, catalog: Catalog) {
   if (source.length > 32768) throw new ExpressionError("Rule is too long.", 0);
-  const list = tokens(source).filter((t) => t.text.trim());
+  const syntax = tokens(source);
+  const list = syntax.filter(t => !isScriptTrivia(t.text));
+  const comments = syntax.filter(t => t.text.startsWith("//"));
+  let commentIndex = 0;
+  function notesBefore(offset: number) {
+    const lines: string[] = [];
+    while (comments[commentIndex]?.at < offset) lines.push(comments[commentIndex++].text);
+    return lines;
+  }
   if (list.length > 1024)
     throw new ExpressionError("Rule has too many expressions.", list[1024].at);
   const fields = new Set<string>();
+  const calls = new Set<string>();
   let pos = 0;
   const at = () => list[pos]?.at ?? source.length;
   const peek = () => list[pos]?.text ?? "";
@@ -149,6 +166,7 @@ export function compile(source: string, catalog: Catalog) {
   function expression(min = 1): Expr {
     const start = at(),
       word = peek();
+    if (list[pos]?.unfinished) fail("Unclosed text literal.");
     let expr: Expr;
     if (take("!") || take("-"))
       expr = { kind: "unary", op: word, value: expression(7) };
@@ -171,6 +189,7 @@ export function compile(source: string, catalog: Catalog) {
           } while (take(","));
           expect(")");
         }
+        calls.add(word);
         expr = { kind: "call", name: word, args };
       } else {
         fields.add(word);
@@ -207,13 +226,15 @@ export function compile(source: string, catalog: Catalog) {
   }
   function block() {
     expect("{");
-    const result = statements();
+    const result = statements(notesBefore(list[pos - 1].at));
     expect("}");
     return result;
   }
-  function statements(): Statement[] {
+  function statements(headerNotes: string[] = []): Statement[] {
     const result: Statement[] = [];
     while (peek() && peek() !== "}") {
+      const lines = headerNotes.concat(notesBefore(at()));
+      headerNotes = [];
       if (take("return")) {
         result.push({ kind: "return", value: typed(catalog.returns) });
         take(";");
@@ -230,12 +251,20 @@ export function compile(source: string, catalog: Catalog) {
         const otherwise = take("else") ? block() : undefined;
         result.push({ kind: "if", branches, otherwise });
       } else fail("Expected if or return.");
+      const last = list[pos - 1];
+      const end = last.at + last.text.length;
+      lines.push(...notesBefore(end));
+      const next = comments[commentIndex];
+      const inline = next && /^[\t ]*$/.test(source.slice(end, next.at)) ? comments[commentIndex++].text : undefined;
+      if (lines.length || inline) scriptNotes.set(result[result.length - 1], { lines, inline });
     }
+    const tail = headerNotes.concat(notesBefore(at()));
+    if (tail.length) scriptNotes.set(result, { lines: tail });
     return result;
   }
   const body = statements();
   if (peek()) fail("Unexpected " + peek() + ".");
-  return { body, fields };
+  return { body, fields, calls };
 }
 export function printExpr(e: Expr): string {
   switch (e.kind) {
@@ -252,17 +281,18 @@ export function printExpr(e: Expr): string {
       );
   }
 }
+export const SCRIPT_INDENT = "    ";
+
 export function printScript(body: Statement[], indent = ""): string {
-  const block = (b: Statement[]) =>
-    "{\n" +
-    printScript(b, indent + "  ") +
-    (b.length ? "\n" : "") +
-    indent +
-    "}";
-  return body
-    .map(
-      (s) =>
-        indent +
+  const block = (b: Statement[]) => {
+    const content = printScript(b, indent + SCRIPT_INDENT);
+    return "{\n" + (content ? content + "\n" : "") + indent + "}";
+  };
+  const lines: string[] = [];
+  for (const s of body) {
+    const notes = scriptNotes.get(s);
+    for (const note of notes?.lines ?? []) lines.push(indent + note);
+    lines.push(indent +
         (s.kind === "return"
           ? "return " + printExpr(s.value) + ";"
           : s.branches
@@ -270,9 +300,10 @@ export function printScript(body: Statement[], indent = ""): string {
                 (b) => "if (" + printExpr(b.condition) + ") " + block(b.body),
               )
               .join(" else ") +
-            (s.otherwise ? " else " + block(s.otherwise) : "")),
-    )
-    .join("\n");
+            (s.otherwise ? " else " + block(s.otherwise) : "")) + (notes?.inline ? " " + notes.inline : ""));
+  }
+  for (const note of scriptNotes.get(body)?.lines ?? []) lines.push(indent + note);
+  return lines.join("\n");
 }
 export interface BranchDecision {
   branch: "If" | "Else if" | "Else" | "No matching branch";
@@ -284,6 +315,7 @@ export function evaluate(
   catalog: Catalog,
   values: Values,
   path: BranchDecision[] = [],
+  memo = new Map<string, Value>(),
 ): Value | undefined {
   function read(e: Expr): Value {
     const value = readNode(e);
@@ -299,6 +331,11 @@ export function evaluate(
     if (e.kind === "field") return values[e.text] ?? null;
     if (e.kind === "call") {
       const fn = catalog.functions[e.name];
+      if (fn.script) {
+        if (!memo.has(e.name))
+          memo.set(e.name, evaluate(fn.script.body, catalog, values, path, memo) ?? null);
+        return memo.get(e.name)!;
+      }
       if (fn.nulls === "first available") {
         for (const arg of e.args) {
           const v = read(arg);
@@ -308,7 +345,7 @@ export function evaluate(
       }
       const args = e.args.map(read);
       if (fn.nulls !== "accept" && args.includes(null)) return null;
-      return fn.run(args);
+      return fn.run!(args);
     }
     if (e.kind === "unary") {
       const v = read(e.value);
@@ -376,7 +413,7 @@ export function evaluate(
     if (chosen === s.otherwise)
       path.push({ branch: chosen ? "Else" : "No matching branch" });
     if (chosen) {
-      const v = evaluate(chosen, catalog, values, path);
+      const v = evaluate(chosen, catalog, values, path, memo);
       if (v !== undefined) return v;
     }
   }

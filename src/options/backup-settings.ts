@@ -240,6 +240,7 @@ export class BackupSettings {
       ["Pinned albums", String(p.pinnedAlbums)],
       ["Collection Views", String(p.collectionViews)],
       ["Pricing policies", String(p.pricingPolicies)],
+      ["My Functions", String(p.pricingFunctions)],
       ["Friend reminders", String(p.friends)],
       ["Card notes", String(p.cardNotes)],
     ])

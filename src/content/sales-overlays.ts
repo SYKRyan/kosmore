@@ -270,6 +270,7 @@ export class SalesOverlays {
       !this.settings ||
       quickChanged ||
       JSON.stringify(this.settings.salesPricingPolicies) !== JSON.stringify(settings.salesPricingPolicies) ||
+      JSON.stringify(this.settings.salesPricingFunctions) !== JSON.stringify(settings.salesPricingFunctions) ||
       KEYS.some((key) => this.settings![key] !== settings[key]) ||
       JSON.stringify(this.settings.salesCustomMinimums) !==
         JSON.stringify(settings.salesCustomMinimums);
@@ -984,7 +985,7 @@ export class SalesOverlays {
     }
     if (s.salesCustomPricingEnabled) entry.body.append(customPricingButton(s.salesPricingPolicies, async policy => {
       const revision = entry.priceRevision = ++this.priceSequence;
-      await this.applyCustom(entry, preparePolicy(policy), this.batchScope.signal, revision);
+      await this.applyCustom(entry, preparePolicy(policy, s.salesPricingFunctions), this.batchScope.signal, revision);
     }, !entry.editable));
     this.updateVisibility(entry);
   }
@@ -1154,7 +1155,7 @@ export class SalesOverlays {
     });
     const privatePrice = source === "My Last Listing" || source === "Discount";
     if (policy) {
-      const prepared = preparePolicy(policy);
+      const prepared = preparePolicy(policy, this.settings?.salesPricingFunctions);
       for (const {entry, initial, copy, row} of pending) {
         if (signal.aborted) return;
         if (entry && entry.target.input.value === initial && entry.copyId === copy)

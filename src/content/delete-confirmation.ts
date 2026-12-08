@@ -1,6 +1,6 @@
 import { button, el } from "./ui";
 
-export function deleteButton(kind: "View" | "Policy" | "Rule", name: string, remove: () => void) {
+export function deleteButton(kind: "View" | "Policy" | "Rule" | "Function", name: string, remove: () => void) {
   const trigger = button("Delete", () => {
     const dialog = el("dialog", "kmv-dialog kmv-confirm-dialog");
     const question = `Delete ${kind.toLowerCase()} “${name}”?`;

@@ -44,6 +44,19 @@ export function discountBase(listings: TrackedListing[], threshold: number) {
     if (++failed >= threshold) return price;
   }
 }
+export function availabilityFields(values: Values) {
+  const count = (key: string) => {
+    const value = values[key];
+    return typeof value === "bigint" && value > 0n;
+  };
+  const families = values["Card.Families"];
+  return {
+    "Card.HasActiveListings": count("Card.ActiveListingCount"),
+    "Card.HasFamilies": Array.isArray(families) && families.length > 0,
+    "Card.HasInterest": count("Card.Interest"),
+    "Card.HasMyLastListing": values["Card.MyLastListing"] != null,
+  };
+}
 export function pricingValues(
   target: PricingCopy,
   data: PricingData,
@@ -124,9 +137,10 @@ export function pricingValues(
         )
       : null,
   };
-  return Object.fromEntries(
+  const values = Object.fromEntries(
     Object.entries(result).map(([k, v]) => ["Card." + k, v ?? null]),
   );
+  return { ...values, ...availabilityFields(values) };
 }
 export function targetCopy(native: CardInsights, copy: OwnedCopy): PricingCopy {
   return {

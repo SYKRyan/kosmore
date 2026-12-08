@@ -29,6 +29,7 @@ import { openViewEditor, installViewStyles } from "./collection-editor";
 import { materialIcon } from "./material-icon";
 import { pinIcon, headerIcon } from "./icons";
 import { RELAY_PACK } from "../shared/page-relay";
+import { moveItem } from "../shared/list-order";
 
 const onCollection = () => /^\/collection\/?$/.test(location.pathname);
 const here = () => location.pathname + location.search;
@@ -729,12 +730,11 @@ export function installCollectionViews() {
           const enabled = base.views.filter((item) => item.enabled);
           const from = enabled.findIndex((item) => item.id === dragging),
             to = enabled.findIndex((item) => item.id === v.id);
-          if (from < 0 || to < 0 || from === to) return;
-          const [moved] = enabled.splice(from, 1);
-          enabled.splice(to, 0, moved);
+          const reordered = moveItem(enabled, from, to);
+          if (!reordered) return;
           let index = 0;
           const views = base.views.map((item) =>
-            item.enabled ? enabled[index++] : item,
+            item.enabled ? reordered[index++] : item,
           );
           void write(base, { ...base, views }, account).catch(error);
         });

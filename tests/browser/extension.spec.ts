@@ -4511,6 +4511,30 @@ test("settings list labels have room above their actions on phones", async () =>
   }
 });
 
+test("Social and Hotkeys tab bars meet their selected panels on desktop and phone", async () => {
+  const options = await context.newPage();
+  try {
+    for (const width of [1440, 390]) {
+      await options.setViewportSize({ width, height: 900 });
+      for (const id of ["social", "hotkeys"]) {
+        await options.goto(`chrome-extension://${extensionId}/options.html#${id}`);
+        const group = options.locator("#" + id);
+        const tabs = group.getByRole("radiogroup").first();
+        const panel = group.locator(".tab-panels > .settings-subgroup:visible");
+        for (const radio of await tabs.getByRole("radio").all()) {
+          await radio.check();
+          await expect(panel).toHaveAttribute("id", (await radio.getAttribute("aria-controls"))!);
+          const bar = (await tabs.boundingBox())!;
+          const body = (await panel.boundingBox())!;
+          expect(body.y).toBeCloseTo(bar.y + bar.height, 0);
+          expect(body.x).toBeCloseTo(bar.x, 0);
+          expect(body.width).toBeCloseTo(bar.width, 0);
+        }
+      }
+    }
+  } finally { await options.close(); }
+});
+
 test("settings groups are ordered with separate account controls and a fixed anchor navigation", async () => {
   await mkdir("test-results/screenshots", { recursive: true });
   await page.goto("https://kosmora.io/collection");
@@ -9004,9 +9028,12 @@ test("Custom Pricing can be the only system price on all sale controls", async (
 });
 
 test("pricing expressions agree across Test, single sell, row and Every Card", async () => {
-  const base = { id:"base",name:"Base",enabled:true,expression:{version:1,source:'if (Card.Name == "Northern Lights") { return 6000.125; } else { return 123; }'} };
+  const base = { id:"base",name:"Base",enabled:true,expression:{version:1,source:'if (IsNorthernLights()) { return 6000.125; } else { return 123; }'} };
   const standard = {id:"normal",name:"Standard policy",isDefault:true,rules:[base]};
-  await pulsarSettings({salesCustomPricingEnabled:true, salesPricingPolicies:[
+  await pulsarSettings({salesCustomPricingEnabled:true, salesPricingFunctions:[
+    {name:"IsNorthernLights",description:"Match the test subject",returns:"boolean",source:'return CardLabel() == "Northern Lights";'},
+    {name:"CardLabel",description:"Current subject name",returns:"text",source:"return Card.Name;"},
+  ], salesPricingPolicies:[
     standard,{id:"alt",name:"Override policy",rules:[{...base,expression:{version:1,source:"return 250000;"}}]},
     {id:"off",name:"Disabled policy",enabled:false,rules:[]},
   ]});
@@ -9032,12 +9059,12 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
     await script.focus();
     await script.press("Control+a");
     await script.press("Tab");
-    await expect(script).toHaveValue("  "+original);
+    await expect(script).toHaveValue("    "+original);
     await script.press("Shift+Tab");
     await expect(script).toHaveValue(original);
     await script.press("Home");
     await script.press("Tab");
-    await expect(script).toHaveValue("  "+original);
+    await expect(script).toHaveValue("    "+original);
     await script.press("Escape");
     await script.press("Tab");
     await expect(script).not.toBeFocused();
@@ -9045,7 +9072,7 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
     await script.fill(multiline);
     await script.press("Control+a");
     await script.press("Tab");
-    await expect(script).toHaveValue("  if (Card.IsShiny) {\n    return 10;\n  }");
+    await expect(script).toHaveValue("    if (Card.IsShiny) {\n      return 10;\n    }");
     await script.press("Shift+Tab");
     await expect(script).toHaveValue(multiline);
     await script.fill(original);
@@ -9092,6 +9119,12 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
     const numberOne = editor.getByRole("combobox", {name:"Card.IsNumberOne", exact:true});
     const run = editor.getByRole("button", {name:"Run", exact:true});
     await inspector.click();
+    const interest = editor.getByRole("textbox", {name:"Card.Interest", exact:true});
+    await editor.getByRole("checkbox", {name:"Override Card.Interest", exact:true}).check();
+    await interest.fill("4");
+    await expect(editor.getByRole("combobox", {name:"Card.HasInterest",exact:true})).toHaveValue("true");
+    await interest.fill("0");
+    await expect(editor.getByRole("combobox", {name:"Card.HasInterest",exact:true})).toHaveValue("false");
     await expect(overrideNumberOne).toBeChecked();
     await expect(numberOne).toHaveValue("false");
     await run.click();
@@ -9253,6 +9286,193 @@ test("pricing code editor numbers lines and highlights selections beside the sea
   } finally { await options.close(); }
 });
 
+test("pricing scripts indent branch bodies, match structural braces and fit the function toolbar", async () => {
+  const options = await context.newPage();
+  try {
+    await options.setViewportSize({width:1440,height:900});
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    await options.getByRole("button",{name:"New Policy"}).click();
+    await options.getByRole("button",{name:"New Rule"}).click();
+    const rule = options.getByRole("dialog",{name:"New Rule"});
+    await rule.getByRole("tab",{name:"Expression Editor"}).click();
+    const script = rule.getByLabel("Rule script");
+    const toolbar = rule.locator(".expr-function-tools");
+    const checkButtons = async () => {
+      const first = (await toolbar.getByRole("button",{name:"Import Function"}).boundingBox())!;
+      const second = (await toolbar.getByRole("button",{name:"New Function"}).boundingBox())!;
+      expect(first.y).toBeCloseTo(second.y, 0);
+      expect(first.height).toBeLessThan(30);
+      expect(first.x + first.width).toBeLessThanOrEqual(second.x);
+      const bounds = (await toolbar.boundingBox())!;
+      expect(second.x + second.width).toBeCloseTo(bounds.x + bounds.width, 0);
+    };
+    await checkButtons();
+    const editorMetrics = await rule.locator(".expr-stage pre, .expr-stage textarea").evaluateAll(nodes =>
+      nodes.map(node => {
+        const { fontFamily, fontSize, lineHeight, tabSize } = getComputedStyle(node);
+        return { fontFamily, fontSize, lineHeight, tabSize };
+      }));
+    expect(editorMetrics).toHaveLength(3);
+    for (const metrics of editorMetrics) {
+      expect(metrics).toEqual(editorMetrics[0]);
+      expect(metrics.fontFamily).toContain("monospace");
+      expect(metrics.tabSize).toBe("4");
+    }
+    expect((await rule.boundingBox())!.width).toBeGreaterThan(1100);
+    expect((await script.boundingBox())!.width).toBeGreaterThan(800);
+    const setCaret = (at: number, end = at) =>
+      script.evaluate((input: HTMLTextAreaElement,[start,end]) => input.setSelectionRange(start,end), [at,end]);
+    const selection = () => script.evaluate((input:HTMLTextAreaElement) => input.selectionStart);
+    for (const header of ["if (IsNull(Card.Median))", "} else if (Card.HasInterest)", "} else"]) {
+      await script.fill("  " + header + " ");
+      await script.press("{");
+      const prefix = await script.inputValue();
+      await script.press("Enter");
+      await expect(script).toHaveValue(prefix + "\n      \n  }");
+      expect(await selection()).toBe(prefix.length + 7);
+      await script.press("Control+z");
+      await expect(script).toHaveValue(prefix);
+    }
+    const nested = 'if (true) {\n  if (true) {\n}';
+    await script.fill(nested);
+    await setCaret(nested.lastIndexOf("{") + 1);
+    await script.press("Enter");
+    await expect(script).toHaveValue('if (true) {\n  if (true) {\n      \n  }\n}');
+    for (const block of ["if (true) { }", "if (true) {\n}"]) {
+      await script.fill(block);
+      await setCaret(block.indexOf("{") + 1);
+      await script.press("Enter");
+      await expect(script).toHaveValue("if (true) {\n    \n}");
+    }
+    const sample = 'if (true) { // }\n  if (Card.Name == "{") { return 3; }\n}';
+    await script.fill(sample);
+    await expect(script).toHaveAttribute("aria-invalid","false");
+    const pair = rule.locator(".brace-match");
+    const offsets = () => pair.evaluateAll(nodes => nodes.map(node => {
+      const range = document.createRange();
+      range.setStart(node.parentNode!,0);
+      range.setEndBefore(node);
+      return range.toString().length;
+    }));
+    const inner = sample.indexOf("{ return"), end = sample.indexOf("}",inner);
+    for (const [start,stop] of [[inner,inner],[inner+1,inner+1],[end,end+1]]) {
+      await setCaret(start,stop);
+      await expect.poll(offsets).toEqual([inner,end]);
+    }
+    await setCaret(sample.indexOf("// }") + 4);
+    await expect(pair).toHaveCount(0);
+    await setCaret(sample.indexOf('"{') + 2);
+    await expect(pair).toHaveCount(0);
+    await script.fill("// if (true) {");
+    await script.press("Enter");
+    await expect(script).toHaveValue("// if (true) {\n");
+    await options.setViewportSize({width:390,height:800});
+    await rule.getByRole("button",{name:"Fields and functions",exact:true}).click();
+    await checkButtons();
+    const mobile = (await rule.boundingBox())!;
+    expect(mobile.x).toBeGreaterThanOrEqual(0);
+    expect(mobile.x + mobile.width).toBeLessThanOrEqual(390);
+  } finally { await options.close(); }
+});
+
+test("My Functions preserves rule drafts and stages policy dependencies until Save", async () => {
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    await options.getByRole("button", {name:"Edit Example Policy"}).click();
+    const policy = options.locator(".pricing-policy-page");
+    const rulePencil = policy.getByRole("button", {name:"Edit Undercut Active Listing"});
+    await expect(rulePencil).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(rulePencil).toHaveCSS("border-top-style", "none");
+    const idlePencilColor = await rulePencil.evaluate(node => getComputedStyle(node).color);
+    await rulePencil.hover();
+    await expect(rulePencil).not.toHaveCSS("color", idlePencilColor);
+    await expect(rulePencil).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await options.mouse.move(0, 0);
+    await rulePencil.focus();
+    await rulePencil.press("Tab");
+    await options.keyboard.press("Shift+Tab");
+    await expect(rulePencil).toBeFocused();
+    await expect(rulePencil).not.toHaveCSS("color", idlePencilColor);
+    await rulePencil.press("Enter");
+    const rule = options.getByRole("dialog", {name:"Edit Rule", exact:true});
+    await rule.getByRole("tab", {name:"Expression Editor"}).click();
+    const script = rule.getByLabel("Rule script");
+    await script.fill("return 42;");
+    await rule.getByRole("button", {name:"New Function"}).click();
+    const create = options.getByRole("dialog", {name:"New Function",exact:true});
+    await create.getByLabel("Function name", {exact:true}).fill("TargetPrice");
+    await create.getByLabel("Function description (optional)").fill("Reusable price");
+    await create.getByRole("tab", {name:"Expression Editor"}).click();
+    await create.getByLabel("Function script").fill("return 123;");
+    await create.getByRole("button", {name:"Save",exact:true}).click();
+    await expect(create).toHaveCount(0);
+    await expect(script).toHaveValue("return 42;");
+    await script.fill("return Targ");
+    await script.press("Tab");
+    await expect(script).toHaveValue("return TargetPrice()");
+    const entry = rule.locator(".expr-function-entry").filter({hasText:"TargetPrice"});
+    const pencil = entry.getByRole("button",{name:"Edit function TargetPrice"});
+    await expect(pencil.locator('[data-icon="edit"]')).toBeVisible();
+    const entryBounds = (await entry.boundingBox())!;
+    expect((await rule.locator(".expr-function-tools").boundingBox())!.y).toBeGreaterThanOrEqual(entryBounds.y + entryBounds.height - 1);
+    const pencilColor = () => pencil.evaluate(node => getComputedStyle(node).color);
+    const idleColor = await pencilColor();
+    const checkBareIcon = async () => {
+      await expect(pencil).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(pencil).toHaveCSS("border-top-style", "none");
+      await expect(pencil).toHaveCSS("box-shadow", "none");
+    };
+    await checkBareIcon();
+    await pencil.hover();
+    await checkBareIcon();
+    await expect.poll(pencilColor).not.toBe(idleColor);
+    await pencil.click();
+    const edit = options.getByRole("dialog",{name:"Edit Function"});
+    await edit.getByLabel("Function name",{exact:true}).fill("Offer");
+    await edit.getByRole("button",{name:"Save",exact:true}).click();
+    await expect(script).toHaveValue("return Offer()");
+    await rule.getByRole("button",{name:"Edit function Offer"}).click();
+    const functionDownload = options.waitForEvent("download");
+    await edit.getByRole("button",{name:"Export Function"}).click();
+    const functionPath = (await (await functionDownload).path())!;
+    await edit.getByRole("button",{name:"Delete",exact:true}).click();
+    await options.getByRole("alertdialog").getByRole("button",{name:"Delete",exact:true}).click();
+    await expect(edit.getByRole("alert")).toContainText("uses Offer");
+    await edit.getByLabel("Return type").selectOption("boolean");
+    await edit.getByRole("tab",{name:"Expression Editor"}).click();
+    await edit.getByLabel("Function script").fill("return false;");
+    await edit.getByRole("button",{name:"Save",exact:true}).click();
+    await expect(edit.locator(".kmv-editor-footer [role=alert]")).toContainText("expected decimal", {ignoreCase:true});
+    await edit.getByRole("button",{name:"Cancel",exact:true}).click();
+    const importFunction = options.waitForEvent("filechooser");
+    await rule.getByRole("button",{name:"Import Function",exact:true}).click();
+    await (await importFunction).setFiles(functionPath);
+    await expect(rule.getByRole("button",{name:"Edit function Offer"})).toHaveCount(1);
+    await rule.getByRole("button",{name:"Save",exact:true}).click();
+    const download = options.waitForEvent("download");
+    await policy.getByRole("button",{name:"Export Policy"}).click();
+    const path = (await (await download).path())!;
+    await policy.getByRole("button",{name:"Cancel",exact:true}).click();
+    await pulsarSettings({salesPricingFunctions:[]});
+    await options.reload();
+    const savedFunctions = () => options.evaluate(async () => {
+      const settings = (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as { salesPricingFunctions: unknown[] };
+      return settings.salesPricingFunctions;
+    });
+    for (const action of ["Cancel","Save"]) {
+      const chooser = options.waitForEvent("filechooser");
+      await options.getByRole("button",{name:"Import Policy",exact:true}).click();
+      await (await chooser).setFiles(path);
+      await expect(policy.getByRole("heading",{name:"Import Policy"})).toBeVisible();
+      expect(await savedFunctions()).toEqual([]);
+      await policy.getByRole("button",{name:action,exact:true}).click();
+      await expect(policy).toHaveCount(0);
+    }
+    expect(await savedFunctions()).toMatchObject([{name:"Offer",source:"return 123;"}]);
+  } finally { await options.close(); }
+});
+
 test("pricing policies can be shared as files and reviewed before saving", async () => {
   const options = await context.newPage();
   try {
@@ -9324,6 +9544,9 @@ test("pricing editors share the Settings content area and align their detail swi
     for (const width of [1440, 390]) {
       await options.setViewportSize({ width, height: 900 });
       const toolbar = sales.locator(".pricing-toolbar-actions").first();
+      const help = (await sales.getByText("Show Custom Pricing alongside the system quick prices on sale screens.", { exact: true }).boundingBox())!;
+      const heading = (await sales.getByText("Pricing Policies", { exact: true }).boundingBox())!;
+      expect(heading.y - (help.y + help.height)).toBeGreaterThanOrEqual(8);
       await expect(toolbar.getByRole("button")).toHaveText(["Import Policy", "New Policy"]);
       const importBox = (await toolbar.getByRole("button", { name: "Import Policy" }).boundingBox())!;
       const newBox = (await toolbar.getByRole("button", { name: "New Policy" }).boundingBox())!;
@@ -9342,8 +9565,8 @@ test("pricing editors share the Settings content area and align their detail swi
       await checkSwitch(rule, "Enabled");
       const modal = (await rule.boundingBox())!;
       if (width === 1440) {
-        expect(modal.width).toBeGreaterThan(560);
-        expect(modal.width).toBeLessThan(editor.width);
+        // Allow the native scrollbar and viewport gutters on desktop.
+        expect(modal.width).toBeGreaterThan(width * 0.9);
       }
       expect(modal.x).toBeGreaterThanOrEqual(12);
       expect(modal.x + modal.width).toBeLessThanOrEqual(width - 12);
@@ -9465,9 +9688,22 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
       await expect(rule.getByRole("tabpanel", { name: "Expression Editor" })).toBeVisible();
       if (name === "Floor") await rule.getByRole("switch", { name: "Enabled" }).uncheck();
       await save(rule);
+      await expect(policy.getByRole("button", { name: "Move up Recent sale" })).toBeDisabled();
+      await expect(policy.getByRole("button", { name: "Move down " + name })).toBeDisabled();
     }
     await policy.getByRole("button", { name: "Move up Floor" }).click();
-    await expect(policy.getByRole("listitem").first().locator(".pricing-description")).toHaveText("Apply my minimum.\nUse the cached sale price.");
+    await expect(policy.getByRole("button", { name: "Move up Floor" })).toBeDisabled();
+    await expect(policy.getByRole("button", { name: "Move down Recent sale" })).toBeDisabled();
+    const floorRow = policy.getByRole("listitem").first();
+    const description = floorRow.locator(".pricing-description");
+    await expect(description).toHaveText("Apply my minimum.\nUse the cached sale price.");
+    const originalSize = options.viewportSize()!;
+    for (const width of [1440, 390]) {
+      await options.setViewportSize({ width, height: originalSize.height });
+      const name = await floorRow.getByText("Floor", { exact: true }).boundingBox();
+      expect((await description.boundingBox())!.x).toBeCloseTo(name!.x, 0);
+    }
+    await options.setViewportSize(originalSize);
     await policy.getByRole("button", { name: "Edit Floor" }).click();
     await expect(rule.getByRole("switch",{name:"Stop Processing"})).not.toBeChecked();
     await rule.getByLabel("Rule name").fill("Discarded");

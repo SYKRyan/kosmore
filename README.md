@@ -13,7 +13,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 | Reopen my doubles, quest cards, or another filtered collection | [Collection Views](#collection-views) |
 | Spot auctions, undercuts, valuable cards, and friend or quest matches | [Card Overlays](#card-overlays) |
 | Set starting prices on one card or across a whole batch | [Sales Overlay](#sales-overlay) |
-| Write, test, or share rules for calculating a starting price | [Custom Pricing guide](docs/CUSTOM-PRICING.md) |
+| Write a pricing rule, reuse a function, or share a policy | [Custom Pricing guide](docs/CUSTOM-PRICING.md) |
 | Step through a pack, inspect the summary, or skip the next reveal | [Pack Openings](#pack-openings) |
 | Check prices while choosing which cards to keep | [Fusion](#fusion) |
 | Remember what someone collects and find cards to offer them | [Social and trade reminders](#social) |
@@ -39,7 +39,7 @@ KosMore requires a Chromium-based browser, version 120 or later.
 
 ### Update in place
 
-Use these steps for an unpacked installation of **2.0.1 or later**. Download the ZIP for the version you want. You can skip intermediate versions. [KosMore releases](https://github.com/SYKRyan/kosmore/releases)
+Choose **Check for updates** in KosMore Settings to compare your installed version with the latest published release. **New version available** opens its release page. In Kosmora, a red KosMore label and a download icon also indicate an available update. Select the icon to see the release. Download its ZIP and follow the steps below for an unpacked installation of **2.0.1 or later**. You can skip intermediate versions. [KosMore releases](https://github.com/SYKRyan/kosmore/releases)
 
 1. Open the browser profile with your existing KosMore installation. For a backup, choose **KosMore Settings → Backup & Restore → Export backup**.
 2. Extract the new ZIP to a temporary folder. Copy the **contents** of the folder containing the new `manifest.json` into your existing KosMore folder. Choose **Replace** when prompted. Both manifests should occupy the same path.
@@ -57,7 +57,9 @@ KosMore adopted a stable extension ID in **2.0.1**. When moving from **2.0.0 or 
 
 ## Using KosMore
 
-Open **Extensions → KosMore** in your browser to reach Settings. The switch at the top of a feature group applies immediately and keeps your preferences when you turn it off. In sections with a **Save** button, choose **Save** to apply your edits or **Cancel** to discard them. You can turn off **Hover Tooltip** and still use card badges, sale pricing, social and trade reminders, or navigation shortcuts.
+Open Settings from **Extensions → KosMore** in your browser or select the **KosMore** label in the game. On desktop, the label sits above **Help**. On mobile, it appears on the profile card in the **More** menu. On a narrow screen, swipe the Settings navigation strip sideways to reach another group.
+
+The switch at the top of a feature group applies immediately and keeps your preferences when you turn it off. In sections with a **Save** button, choose **Save** to apply your edits or **Cancel** to discard them. You can turn off **Hover Tooltip** and still use card badges, sale pricing, social and trade reminders, or navigation shortcuts.
 
 ### Hover Tooltip
 
@@ -134,7 +136,7 @@ On **Sell** or **Sell Several Cards**, price helpers appear under the starting-p
 
 **Use a preset or set a warning.** Enable **Show Custom Quick Prices** to add and reorder fixed prices for individual cards on either sell screen. **Use Custom Rarity Minimums** warns beside the price and near Submit when an amount is below your personal minimum. You can still submit a price that meets Kosmora’s minimum. Discount, presets, and personal minimums start off.
 
-**Custom Pricing.** Open **Settings → Sales Overlay → Pricing Policies** to build rules visually or write expressions. On first use, **Example Policy** undercuts the lowest active listing or falls back to recent sale prices. On a sell screen, click **Custom Pricing** to apply your default policy, or use the chevron to choose another for that click. See the guide for rule examples, minimums, cache-only testing, and sharing. [Custom Pricing guide](docs/CUSTOM-PRICING.md)
+**Custom Pricing.** Open **Settings → Sales Overlay → Pricing Policies** to build rules visually or write scripts. The four availability fields let a rule check for active listings, families, interested players, or your last listing before choosing a price. Save a calculation or condition under **Fields and functions → My Functions** to use it across policies. On a sell screen, click **Custom Pricing** to apply your default, or use the chevron to choose another policy. The first-use **Example Policy** undercuts the lowest active listing or falls back to recent sale prices. [Custom Pricing guide](docs/CUSTOM-PRICING.md)
 
 ### Pack Openings
 
@@ -183,11 +185,13 @@ Use letters, numbers, or F1–F12, optionally with Ctrl, Alt, Shift, or Meta. Pa
 
 ### Backup & Restore
 
-Use a backup to move settings, Collection Views, hotkeys, pinned albums, market finish filters, friend families and notes, and private card notes. The file includes all saved accounts and keeps their notes, views, and album shortcuts associated with the original player.
+Use a backup to move settings, pricing policies, your entire **My Functions** library, Collection Views, hotkeys, pinned albums, market finish filters, friend families and notes, and private card notes. The file includes all saved accounts and keeps their notes, views, and album shortcuts associated with the original player. To share one policy or function, use its own export control. [Sharing pricing scripts](docs/CUSTOM-PRICING.md#share-or-restore)
 
 1. In **Settings → Backup & Restore**, choose **Export backup** and keep the JSON file somewhere private. It contains readable notes.
 2. In the destination browser, save or cancel pending Settings edits, then choose the file and review the import preview. You can do this without a signed-in game tab.
 3. Choose **Merge** to keep destination-only notes and accounts. Imported preferences and matching notes take precedence. For an account present in both, its imported view list or album shortcut list replaces the corresponding list. Choose **Replace** to restore the supported data to the backup’s contents, including removing entries absent from the file. Confirm, then choose **Import backup**.
+
+**Restoring pricing functions.** Merge keeps local functions and resolves name conflicts for incoming policies. Replace restores the library in the file. For an older backup that omits the library, Merge keeps your current functions and Replace clears them.
 
 Reconnect the same player to recover synced starting prices. Backups exclude the Services session, listing history, cached market prices, local Sale Rate observations, and per-tab tooltip state.
 

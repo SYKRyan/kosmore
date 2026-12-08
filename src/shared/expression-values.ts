@@ -38,7 +38,8 @@ export interface ExpressionFunction {
   nulls?: "accept" | "first available";
   result: Kind | "same";
   description: string;
-  run: (args: Value[]) => Value;
+  run?: (args: Value[]) => Value;
+  script?: { body: import("./expressions").Statement[]; fields: Set<string> };
 }
 function numeric(
   description: string,

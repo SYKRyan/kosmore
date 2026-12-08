@@ -1,4 +1,5 @@
 import { readCollections } from "./collection-views";
+import { readSavedFunctions } from "./pricing-functions";
 import { includeExamplePolicy, readPricingPolicies } from "./pricing-policies";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
@@ -100,6 +101,7 @@ const baseSettings = (): Settings => ({
   salesDiscountThreshold: 5,
   salesCustomPricingEnabled: true,
   salesPricingPolicies: [],
+  salesPricingFunctions: [],
   hasHadPricingPolicy: false,
   salesCustomMinimumsEnabled: false,
   salesCustomMinimums: { ...SALE_MINIMUMS },
@@ -161,6 +163,7 @@ export function parseSavedSettings(value: unknown): Settings {
   if (v.schemaVersion !== 1) return d;
   d.collectionViews = readCollections(v.collectionViews);
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
+  d.salesPricingFunctions = readSavedFunctions(v.salesPricingFunctions);
   d.hasHadPricingPolicy = v.hasHadPricingPolicy === true || d.salesPricingPolicies.length > 0;
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);

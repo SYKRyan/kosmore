@@ -2,6 +2,7 @@ import { readCollections } from "./collection-views";
 import { readPricingPolicies, selectDefault } from "./pricing-policies";
 import { compile } from "./expressions";
 import { pricingCatalog } from "./pricing-evaluator";
+import { functionLibrary, mergeFunctions, readFunctions, rewritePolicy } from "./pricing-functions";
 import { defaults, parseSavedSettings, parseSettings, SETTINGS_KEY } from "./settings";
 import { MARKET_FINISHES_KEY, parseMarketFinishes } from "./market-preferences";
 import {
@@ -63,6 +64,7 @@ export interface ImportPreview {
   pinnedAlbums: number;
   collectionViews: number;
   pricingPolicies: number;
+  pricingFunctions: number;
   added: number;
   overwritten: number;
   removed: number;
@@ -107,10 +109,12 @@ function backupSettings(value: unknown): Settings {
   if (Object.hasOwn(raw, "salesPricingPolicies") &&
       stable(raw.salesPricingPolicies) !== stable(readPricingPolicies(raw.salesPricingPolicies)))
     throw new Error("Invalid pricing policies. Check the policy names, default, and rules.");
+  const definitions = Object.hasOwn(raw, "salesPricingFunctions") ? readFunctions(raw.salesPricingFunctions) : [];
+  const { catalog } = functionLibrary(pricingCatalog, definitions);
   for (const policy of readPricingPolicies(raw.salesPricingPolicies))
     for (const rule of policy.rules)
       if (rule.expression) {
-        try { compile(rule.expression.source, pricingCatalog); }
+        try { compile(rule.expression.source, catalog); }
         catch (error) { throw new Error("Invalid expression in " + policy.name + " / " + rule.name + ". " + messageOf(error)); }
       }
   for (const [key, section] of [["fusionWarningThreshold", "Fusion"], ["packWarningThreshold", "Pack"],
@@ -282,7 +286,7 @@ function backupSettings(value: unknown): Settings {
   if (conflict) throw new Error(conflict);
   const parsed = parseSavedSettings(raw);
   // Keep legacy omissions through preview/revalidation so Merge retains these preferences.
-  for (const key of ["salesPricingPolicies", "salesCustomPricingEnabled"] as const)
+  for (const key of ["salesPricingPolicies", "salesPricingFunctions", "salesCustomPricingEnabled"] as const)
     if (!Object.hasOwn(raw, key)) Reflect.deleteProperty(parsed, key);
   if (!Object.keys(raw).some(key => key.startsWith("collectionViews")))
     for (const key of Object.keys(parsed)) if (key.startsWith("collectionViews")) Reflect.deleteProperty(parsed,key);
@@ -469,6 +473,7 @@ export function createBackup(
   // New exports explicitly describe pricing even when upgrading an older installation.
   const pricing = parseSettings(backup.settings);
   backup.settings.salesPricingPolicies = pricing.salesPricingPolicies;
+  backup.settings.salesPricingFunctions = pricing.salesPricingFunctions;
   backup.settings.hasHadPricingPolicy = pricing.hasHadPricingPolicy;
   backup.settings.salesCustomPricingEnabled ??= defaults().salesCustomPricingEnabled;
   return backup;
@@ -502,7 +507,8 @@ function importValues(
   const writes = backupValues(backup);
   const existing = parseSavedSettings(current[SETTINGS_KEY]);
   if (mode === "merge") {
-    const incoming = backup.settings.salesPricingPolicies ?? [];
+    const merged = mergeFunctions(pricingCatalog, existing.salesPricingFunctions, backup.settings.salesPricingFunctions ?? []);
+    const incoming = (backup.settings.salesPricingPolicies ?? []).map(policy => rewritePolicy(policy, merged.names));
     const importedIds = new Set(incoming.map(policy => policy.id));
     const pinnedAlbumHotkeys = { ...existing.pinnedAlbumHotkeys };
     for (const handle of Object.keys(backup.settings.pinnedAlbums))
@@ -510,6 +516,7 @@ function importValues(
     const settings = {
       ...existing,
       ...backup.settings,
+      salesPricingFunctions: merged.definitions,
       salesPricingPolicies: selectDefault([
         ...incoming,
         ...existing.salesPricingPolicies.filter(policy => !importedIds.has(policy.id)),
@@ -549,10 +556,11 @@ function importValues(
 function entries(values: StoredValues): StoredValues {
   const result = supported(values);
   if (Object.hasOwn(result, SETTINGS_KEY)) {
-    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, salesPricingPolicies, ...preferences } = parseSavedSettings(
+    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, salesPricingPolicies, salesPricingFunctions, ...preferences } = parseSavedSettings(
       result[SETTINGS_KEY],
     );
     result[SETTINGS_KEY] = preferences;
+    for (const fn of salesPricingFunctions) result["pricingFunction:" + fn.name] = fn;
     salesPricingPolicies.forEach((policy, index) => {
       result["pricingPolicy:" + policy.id] = { policy, index };
     });
@@ -590,6 +598,7 @@ export function prepareImport(
     ].sort(),
     collectionViews: Object.values(backup.settings.collectionViews ?? {}).reduce((sum,list)=>sum+list.views.length,0),
     pricingPolicies: backup.settings.salesPricingPolicies?.length ?? 0,
+    pricingFunctions: backup.settings.salesPricingFunctions?.length ?? 0,
     friends: backup.friendReminders.length,
     cardNotes: backup.cardNotes.length,
     pinnedAlbums: Object.values(backup.settings.pinnedAlbums).reduce(

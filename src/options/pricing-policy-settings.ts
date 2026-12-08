@@ -3,13 +3,16 @@ import { editorTabs } from "../content/editor-tabs";
 import { deleteButton } from "../content/delete-confirmation";
 import { materialIcon } from "../content/material-icon";
 import { button, el } from "../content/ui";
+import { reorderButtons } from "./reorder-buttons";
 import { messageOf } from "../shared/types";
 import type { Settings } from "../shared/types";
 import { SALE_MINIMUMS, validSalePrice } from "../shared/sales-prices";
 import { minimumFor, pricingCatalog } from "../shared/pricing-evaluator";
 import { expressionEditor } from "./expression-editor";
+import { compile } from "../shared/expressions";
+import { functionLibrary, rewriteCalls, rewritePolicy, validatePolicyFunctions, type PricingFunction } from "../shared/pricing-functions";
 import { pricingTest } from "./pricing-test";
-import { exportPricingPolicy, importPricingPolicy } from "../shared/pricing-policy-file";
+import { exportPricingPolicy, importPricingBundle, exportPricingFunction, importPricingFunction } from "../shared/pricing-policy-file";
 import { downloadJson } from "./download-json";
 import {
   selectDefault,
@@ -62,32 +65,20 @@ function orderedList<T extends NamedItem>(
       pencil.setAttribute("aria-label", pencil.title);
       controls.set("edit" + item.id, pencil);
       actions.append(pencil);
-      for (const [delta, direction, arrow] of [
-        [-1, "up", "↑"],
-        [1, "down", "↓"],
-      ] as const) {
-        const next = index + delta;
-        const move = button(
-          arrow,
-          async () => {
-            const copy = [...items];
-            [copy[index], copy[next]] = [copy[next], copy[index]];
-            host.inert = true;
-            error.textContent = "";
-            try {
-              await reorder(copy);
-            } catch (cause) {
-              error.textContent = messageOf(cause);
-            } finally {
-              host.inert = false;
-              focus(item.id, direction);
-            }
-          },
-          "small ghost",
-        );
-        move.disabled = next < 0 || next >= items.length;
-        move.setAttribute("aria-label", `Move ${direction} ${item.name}`);
-        controls.set(direction + item.id, move);
+      const moves = reorderButtons(items, index, async (next, direction) => {
+        host.inert = true;
+        error.textContent = "";
+        try {
+          await reorder(next);
+        } catch (cause) {
+          error.textContent = messageOf(cause);
+        } finally {
+          host.inert = false;
+          focus(item.id, direction);
+        }
+      }, item.name);
+      for (const move of moves) {
+        controls.set(move.dataset.move + item.id, move);
         actions.append(move);
       }
       const text = el("div","pricing-item-text");
@@ -116,8 +107,8 @@ function toggle(label: string, checked: boolean) {
 }
 
 function editorForm(
-  kind: "Policy" | "Rule",
-  initial: NamedItem | undefined,
+  kind: "Policy" | "Rule" | "Function",
+  initial: Pick<NamedItem, "name" | "description"> | undefined,
   enabled: HTMLLabelElement,
   cancel: () => void,
   save: (name: string, description: string) => void | Promise<void>,
@@ -177,19 +168,208 @@ function editorForm(
   return { heading, form, body, details, name, description, commit };
 }
 
+function functionWorkspace(
+  page: HTMLElement,
+  initial: PricingFunction[],
+  commit: (
+    next: PricingFunction[],
+    names: ReadonlyMap<string, string>,
+    catalog: typeof pricingCatalog,
+  ) => Promise<void>,
+) {
+  let definitions = initial;
+  let library = functionLibrary(pricingCatalog, definitions);
+  const editors = new Set<{
+    editor: ReturnType<typeof expressionEditor>;
+    type: PricingFunction["returns"];
+    caller: string;
+    editing?: string;
+  }>();
+  async function change(
+    next: PricingFunction[],
+    names = new Map<string, string>(),
+    oldName?: string,
+  ) {
+    const updated = functionLibrary(pricingCatalog, next);
+    for (const open of editors) {
+      if (!oldName || open.editing === oldName) continue;
+      const source = open.editor.raw();
+      if (rewriteCalls(source, new Map([[oldName, ""]])) === source) continue;
+      const replacement = next.find(
+        (fn) => fn.name === (names.get(oldName) ?? oldName),
+      );
+      if (!replacement) throw new Error(open.caller + " uses " + oldName + ".");
+      if (
+        replacement.returns !==
+        definitions.find((fn) => fn.name === oldName)?.returns
+      ) {
+        try {
+          compile(rewriteCalls(source, names), {
+            ...updated.catalog,
+            returns: open.type,
+          });
+        } catch (error) {
+          throw new Error(open.caller + " — " + messageOf(error));
+        }
+      }
+    }
+    await commit(next, names, updated.catalog);
+    definitions = next;
+    library = updated;
+    for (const open of editors)
+      open.editor.refresh({ ...library.catalog, returns: open.type }, names);
+  }
+  function create(
+    source: string,
+    type: PricingFunction["returns"],
+    caller: string,
+    editing?: string,
+    isFunction = false,
+  ) {
+    const editor = expressionEditor(
+      source,
+      { ...library.catalog, returns: type },
+      {
+        edit,
+        importFile: async (file) => {
+          await change(importPricingFunction(await file.text(), definitions));
+        },
+      },
+      isFunction ? "Function script" : "Rule script",
+    );
+    const open = { editor, type, caller, editing };
+    editors.add(open);
+    return {
+      ...editor,
+      release: () => editors.delete(open),
+      setType(next: PricingFunction["returns"]) {
+        open.type = next;
+        editor.refresh({ ...library.catalog, returns: next });
+      },
+    };
+  }
+  function edit(name?: string) {
+    const already = name && [...editors].find((open) => open.editing === name);
+    if (already) return;
+    const fn = definitions.find((item) => item.name === name);
+    const dialog = el("dialog", "kmv-dialog pricing-rule-dialog");
+    dialog.setAttribute("aria-label", fn ? "Edit Function" : "New Function");
+    const type = el("select");
+    for (const kind of ["boolean", "decimal", "text"])
+      type.add(new Option(kind, kind));
+    type.value = fn?.returns ?? "decimal";
+    const label = el("label", "kmv-detail-field", "Return type");
+    label.append(type);
+    const expr = create(
+      fn?.source ?? "",
+      type.value as PricingFunction["returns"],
+      fn?.name ?? "New function",
+      name,
+      true,
+    );
+    type.onchange = () =>
+      expr.setType(type.value as PricingFunction["returns"]);
+    function functionDraft(nextName: string, description: string) {
+      const names = new Map<string, string>();
+      if (fn && fn.name !== nextName) names.set(fn.name, nextName);
+      const nextFn = {
+        name: nextName,
+        description,
+        returns: type.value as PricingFunction["returns"],
+        source: expr.raw(),
+      };
+      const next = fn
+        ? definitions.map((entry) => (entry.name === name ? nextFn : entry))
+        : [...definitions, nextFn];
+      return {
+        next: next.map((entry) => ({
+          ...entry,
+          source: rewriteCalls(entry.source, names),
+        })),
+        names,
+      };
+    }
+    const form = editorForm(
+      "Function",
+      fn,
+      label,
+      () => dialog.close(),
+      async (nextName, description) => {
+        const draft = functionDraft(nextName, description);
+        await change(draft.next, draft.names, name);
+        dialog.close();
+      },
+      fn &&
+        (async () => {
+          await change(
+            definitions.filter((entry) => entry.name !== name),
+            new Map(),
+            name,
+          );
+          dialog.close();
+        }),
+    );
+    form.name.id += "-" + editors.size;
+    form.details.querySelector("label")!.htmlFor = form.name.id;
+    const tabs = editorTabs(
+      "pricing-function-" + editors.size,
+      "Function expression",
+      ["Expression Builder", "Expression Editor"],
+      [expr.builder, expr.script],
+    );
+    form.body.append(tabs.tabSection);
+    form.details.append(
+      button(
+        "Export Function",
+        () => {
+          if (!form.form.reportValidity()) return;
+          void form.commit(() => {
+            const name = form.name.value.trim();
+            const draft = functionDraft(name, form.description.value.trim());
+            downloadJson(
+              exportPricingFunction(name, draft.next),
+              "kosmore-" + name + ".json",
+            );
+          });
+        },
+        "small ghost",
+      ),
+    );
+    dialog.append(form.heading, form.form);
+    page.append(dialog);
+    dialog.addEventListener(
+      "close",
+      () => {
+        expr.release();
+        dialog.remove();
+      },
+      { once: true },
+    );
+    dialog.showModal();
+    form.name.focus();
+  }
+  return {
+    create,
+    get definitions() {
+      return definitions;
+    },
+  };
+}
+
 function editRule(
   page: HTMLElement,
   rule: PricingRule | undefined,
   save: (rule: PricingRule) => void,
   remove: () => void,
   focus: () => void,
+  workspace: ReturnType<typeof functionWorkspace>,
 ) {
   const title = rule ? "Edit Rule" : "New Rule";
   const dialog = el("dialog", "kmv-dialog pricing-rule-dialog");
   dialog.setAttribute("aria-label", title);
   const enabled = toggle("Enabled", rule?.enabled ?? true);
   const stop = toggle("Stop Processing", rule ? rule.stopProcessing === true : true);
-  const expression = expressionEditor(rule?.expression?.source ?? "", pricingCatalog);
+  const expression = workspace.create(rule?.expression?.source ?? "", "decimal", rule?.name ?? "New rule");
   const editor = editorForm(
     "Rule",
     rule,
@@ -226,6 +406,7 @@ function editRule(
   dialog.addEventListener(
     "close",
     () => {
+      expression.release();
       dialog.remove();
       focus();
     },
@@ -248,7 +429,7 @@ export class PricingPolicySettings {
   );
   readonly host = this.list.host;
 
-  constructor(private save: (base: PricingPolicy[], policies: PricingPolicy[]) => Promise<void>, private settings: () => Settings) {
+  constructor(private save: (base: PricingPolicy[], policies: PricingPolicy[], functions?: { base: PricingFunction[]; next: PricingFunction[] }) => Promise<void>, private settings: () => Settings) {
     const file = el("input");
     file.type = "file";
     file.accept = ".json,application/json";
@@ -260,7 +441,9 @@ export class PricingPolicySettings {
       if (!selected) return;
       this.list.error.textContent = "";
       try {
-        this.edit(importPricingPolicy(await selected.text()), open);
+        const contents = await selected.text();
+        const bundle = importPricingBundle(contents, this.settings().salesPricingFunctions);
+        this.edit(bundle.policy, open, bundle.definitions);
       } catch (error) {
         this.list.error.textContent = messageOf(error);
         open.focus();
@@ -282,8 +465,10 @@ export class PricingPolicySettings {
     });
   }
 
-  private edit(policy?: PricingPolicy, importButton?: HTMLButtonElement) {
-    const base = this.policies;
+  private edit(policy?: PricingPolicy, importButton?: HTMLButtonElement, importedFunctions?: PricingFunction[]) {
+    let base = this.policies;
+    let baseFunctions = this.settings().salesPricingFunctions;
+    let workingPolicies = base;
     const existing = importButton ? undefined : policy;
     installViewStyles();
     const page = el("section", "kmv-dialog pricing-policy-page");
@@ -312,6 +497,18 @@ export class PricingPolicySettings {
       id, name, rules, ...(description && {description}), isDefault: enabled.input.checked && isDefault.input.checked,
       ...(!enabled.input.checked && {enabled:false}), ...(Object.keys(minimums).length && {minimums}),
     });
+    const workspace = functionWorkspace(page, importedFunctions ?? baseFunctions, async (next, names, catalog) => {
+      const policies = workingPolicies.map(p => rewritePolicy(p, names));
+      const updated = rewritePolicy(current(), names);
+      for (const p of [...policies, updated]) validatePolicyFunctions(p, catalog);
+      if (!importButton) {
+        await this.save(base, policies, { base: baseFunctions, next });
+        base = this.policies;
+        baseFunctions = this.settings().salesPricingFunctions;
+      }
+      workingPolicies = policies;
+      setRules(updated.rules);
+    });
     const syncDefault = () => {
       if (!enabled.input.checked) isDefault.input.checked = false;
       else if (!base.some(p => p.id !== id && p.enabled !== false)) isDefault.input.checked = true;
@@ -327,10 +524,11 @@ export class PricingPolicySettings {
       async (name, description) => {
         const next = current(name, description);
         const policies = existing
-          ? base.map((p) => (p.id === next.id ? next : p))
-          : [...base, next];
+          ? workingPolicies.map((p) => (p.id === next.id ? next : p))
+          : [...workingPolicies, next];
         await this.save(base,
           selectDefault(policies, next.isDefault ? next.id : undefined),
+          { base: baseFunctions, next: workspace.definitions },
         );
         close();
       },
@@ -360,6 +558,7 @@ export class PricingPolicySettings {
           },
           () => setRules(rules.filter((r) => r.id !== rule?.id)),
           () => ruleList.focus(rule?.id),
+          workspace,
         ),
       setRules,
     );
@@ -409,7 +608,7 @@ export class PricingPolicySettings {
       row.append(el("strong", "", label), defaultValue, input, reset);
       (Object.hasOwn(SALE_MINIMUMS,category)?rarityFloors:specialFloors).append(row);
     }
-    const test = pricingTest(current, this.settings, navigation.signal);
+    const test = pricingTest(current, () => ({ ...this.settings(), salesPricingFunctions: workspace.definitions }), navigation.signal);
     editor.details.append(isDefault.field);
     editor.body.append(editorTabs("pricing-policy","Policy settings",["Rules","Minimums","Test"],[ruleList.host,floors,test.host],
       index => { if(index===2)void test.enter(); else test.leave(); }).tabSection);
@@ -420,7 +619,7 @@ export class PricingPolicySettings {
       void editor.commit(() => {
         const draft = current(editor.name.value.trim(), editor.description.value.trim());
         const filename = draft.name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 80) || "policy";
-        downloadJson(exportPricingPolicy(draft), `kosmore-${filename}.json`);
+        downloadJson(exportPricingPolicy(draft, workspace.definitions), `kosmore-${filename}.json`);
       });
     }, "small ghost");
     heading.append(editor.heading, share);
