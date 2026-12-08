@@ -50,7 +50,7 @@ export class FriendTooltip {
   private url = location.href;
   private ready: Promise<void> = Promise.resolve();
   constructor(
-    private client: KosmoraClient,
+    private client: Pick<KosmoraClient, "account" | "friends" | "insights">,
     private closed: () => void,
   ) {
     document.addEventListener(
@@ -572,9 +572,18 @@ class FriendTooltipView {
       let left = this.placement?.left ?? innerWidth - width - gap,
         top = this.placement?.top ?? gap;
       if (!this.pinned && anchor) {
-        left = anchor.right + 8 * this.scale;
-        if (left + width > innerWidth - gap) left = anchor.left - width - 8 * this.scale;
-        top = anchor.top;
+        const spacing = 8 * this.scale;
+        const titleBar = this.anchor?.closest(".title-bar")?.getBoundingClientRect();
+        if (titleBar) {
+          left = anchor.left;
+          top = titleBar.bottom + spacing;
+          if (top + height > innerHeight - gap && titleBar.top - height - spacing >= gap)
+            top = titleBar.top - height - spacing;
+        } else {
+          left = anchor.right + spacing;
+          if (left + width > innerWidth - gap) left = anchor.left - width - spacing;
+          top = anchor.top;
+        }
       }
       if (this.resizeBounds) {
         left = this.resizeBounds.left;

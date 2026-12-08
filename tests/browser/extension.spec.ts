@@ -1751,14 +1751,13 @@ test("hover tooltip UI scale compensates for browser zoom and scales resize limi
     await expect.poll(async () => (await controlHeight()) * 3).toBeCloseTo(originalHeight * 0.75, 0);
     for (const [edge, key] of [["e", "ArrowLeft"], ["s", "ArrowUp"]]) {
       const handle = popup.getByLabel(`Resize popup ${edge} edge`, { exact: true });
-      await handle.press(`Shift+${key}`);
-      await handle.press(`Shift+${key}`);
+      for (let step = 0; step < 3; step++) await handle.press(`Shift+${key}`);
     }
-    await expect.poll(width).toBeCloseTo(320 * 0.25, 0);
-    await expect.poll(() => popup.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(480 * 0.25, 0);
+    await expect.poll(width).toBeCloseTo(160 * 0.25, 0);
+    await expect.poll(() => popup.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(120 * 0.25, 0);
     await zoomGame(1);
     await expect(scale).toHaveValue("75");
-    await expect.poll(width).toBeCloseTo(320 * 0.75, 0);
+    await expect.poll(width).toBeCloseTo(160 * 0.75, 0);
     await options.reload();
     await expect(lock).toBeChecked();
     await lock.uncheck();
@@ -3470,8 +3469,10 @@ test("pinned album hotkeys record in the album row and use the available tooltip
   }
 });
 
-test("album hotkeys work on collection tooltips before the page handles the key", async () => {
+for (const poppedOut of [false, true])
+test(`album hotkeys work on ${poppedOut ? "popped-out" : "collection"} tooltips before the page handles the key`, async () => {
   await pulsarSettings({
+    popOutMode: "window",
     pinnedAlbumHotkeys: {
       fixtureplayer: {
         [ALBUM_A]: {
@@ -3497,15 +3498,24 @@ test("album hotkeys work on collection tooltips before the page handles the key"
   );
   await page.goto("https://kosmora.io/collection?albumHotkeys=1");
   await page.locator(".kc-article").hover();
-  const popup = page.locator("#kosmore-root");
-  await expect(popup.locator(".album-add").first()).toBeEnabled();
-  const added = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/items"));
-  await page.keyboard.press("j");
-  expect((await added).postDataJSON().copyId).toBe(COPY_A);
-  await expect(
-    popup.getByRole("button", { name: /Space & discovery.*Already added/ }),
-  ).toBeDisabled();
-  expect(writeRequests).toBe(1);
+  let detached: Page | undefined;
+  try {
+    if (poppedOut) {
+      const opened = context.waitForEvent("page");
+      await page.getByRole("button", { name: "Pop out card tooltip" }).click();
+      detached = await opened;
+      await page.bringToFront();
+    }
+    const popup = (detached ?? page).locator("#kosmore-root");
+    await expect(popup.locator(".album-add").first()).toBeEnabled();
+    const added = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/items"));
+    await page.keyboard.press("j");
+    expect((await added).postDataJSON().copyId).toBe(COPY_A);
+    await expect(
+      popup.getByRole("button", { name: /Space & discovery.*Already added/ }),
+    ).toBeDisabled();
+    expect(writeRequests).toBe(1);
+  } finally { await detached?.close(); }
 });
 
 test("Tooltip takes focus clears the active control on hover, including pinned updates", async () => {
@@ -9469,6 +9479,20 @@ test("My Functions preserves rule drafts and stages policy dependencies until Sa
     await expect.poll(pencilColor).not.toBe(idleColor);
     await pencil.click();
     const edit = options.getByRole("dialog",{name:"Edit Function"});
+    for (const width of [390, 1440]) {
+      await options.setViewportSize({ width, height: 900 });
+      const title = (await edit.getByRole("heading", { name: "Edit Function" }).boundingBox())!;
+      const share = (await edit.getByRole("button", { name: "Export Function" }).boundingBox())!;
+      const name = (await edit.getByLabel("Function name", { exact: true }).boundingBox())!;
+      const type = (await edit.getByLabel("Return type").boundingBox())!;
+      const description = (await edit.getByLabel("Function description (optional)").boundingBox())!;
+      expect(share.y + share.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+      expect(share.y + share.height).toBeLessThan(name.y);
+      expect(name.y + name.height / 2).toBeCloseTo(type.y + type.height / 2, 0);
+      expect(name.x + name.width).toBeLessThan(type.x);
+      expect(type.x + type.width).toBeCloseTo(description.x + description.width, 0);
+      await edit.screenshot({ path: test.info().outputPath(`function-editor-${width}.png`) });
+    }
     await edit.getByLabel("Function name",{exact:true}).fill("Offer");
     await edit.getByRole("button",{name:"Save",exact:true}).click();
     await expect(script).toHaveValue("return Offer()");
@@ -12568,6 +12592,22 @@ test("Fusion settings replace Family Impact and support save, cancel and the mas
     await expect(review.getByRole("checkbox")).toHaveCount(2);
     for (const input of await review.getByRole("checkbox").all())
       await expect(input).toBeChecked();
+    const exceptions = review.getByRole("switch", { name: "Disable when popped out", exact: true });
+    await expect(exceptions).toHaveCount(2);
+    for (const toggle of await exceptions.all()) await expect(toggle).toBeChecked();
+    await exceptions.first().uncheck();
+    await review.getByRole("checkbox").first().uncheck();
+    await expect(exceptions.first()).toBeDisabled();
+    await expect(exceptions.last()).toBeEnabled();
+    await group.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(exceptions.first()).toBeEnabled();
+    await expect(exceptions.first()).toBeChecked();
+    await exceptions.last().uncheck();
+    await group.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(group.getByRole("status")).toContainText("Saved.");
+    await options.reload();
+    await expect(exceptions.first()).toBeChecked();
+    await expect(exceptions.last()).not.toBeChecked();
     await warning.uncheck();
     await expect(threshold).toBeDisabled();
     await overlays.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -12954,6 +12994,123 @@ test("Fusion What Goes suppresses hover before a review card's tooltip button mo
     await loadingCard.getByRole("button", { name: "Open card tooltip for Voyager" }).click();
     await expect(popup).toContainText("Voyager");
   } finally {
+    await page.unroute(url);
+  }
+});
+
+test("card tooltip stacks quest and friend badges beside the card name", async () => {
+  const details = serviceDetails("42");
+  const fixture = await mockServiceCard(worker, parseServicesCard({
+    ...details, card: { ...details.card, families: card().families, quests: [{ id: "aurora" }] },
+  }, "42"));
+  try {
+    await worker.evaluate(() => chrome.storage.local.set({
+      "kosmore.friend.fixtureplayer.batu": { schemaVersion: 1, notes: "", families: ["Astronomy"] },
+    }));
+    await page.goto("https://kosmora.io/collection");
+    await page.locator(".kc-article").hover();
+    const popup = page.locator("#kosmore-root");
+    await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
+    const bar = popup.locator(".title-bar");
+    const title = popup.getByRole("heading", { name: "Northern Lights" });
+    const families = popup.getByRole("list", { name: "Card families" });
+    await expect(families).toContainText("Astronomy");
+    for (const width of [440, 160]) {
+      await pulsarSettings({ popupWidth: width, popupHeight: width === 160 ? 120 : 600,
+        showFriendInterestOverlay: false, showQuestOverlay: false });
+      await expect.poll(async () => (await popup.boundingBox())!.width).toBe(width);
+      const stack = popup.locator(".header-signals");
+      await expect(stack).toBeHidden();
+      const identityBox = (await popup.locator(".header-identity").boundingBox())!;
+      expect((await title.boundingBox())!.width).toBeCloseTo(identityBox.width, 0);
+      await pulsarSettings({ showFriendInterestOverlay: true, showQuestOverlay: true });
+      const quest = stack.locator(".quest"), friend = stack.locator(".friend");
+      await expect(quest).toBeVisible();
+      await expect(friend).toBeVisible();
+      const [questBox, friendBox, popOut, pin, close] = await Promise.all([
+        quest, friend, bar.getByLabel("Pop out card tooltip"), bar.getByLabel("Unpin popup"),
+        bar.getByLabel("Close KosMore popup"),
+      ].map(async control => (await control.boundingBox())!));
+      const row = (await bar.boundingBox())!;
+      expect(popOut.x).toBeCloseTo(row.x, 0);
+      expect(pin.x + pin.width).toBeLessThanOrEqual(close.x);
+      expect(close.x + close.width).toBeCloseTo(row.x + row.width, 0);
+      const titleBox = (await title.boundingBox())!;
+      expect(titleBox.x + titleBox.width).toBeLessThan(questBox.x);
+      expect(questBox.y).toBeCloseTo(titleBox.y, 0);
+      expect(friendBox.y).toBeGreaterThanOrEqual(questBox.y + questBox.height);
+      expect(friendBox.x + friendBox.width / 2).toBeCloseTo(questBox.x + questBox.width / 2, 0);
+      expect((await stack.boundingBox())!.width).toBeCloseTo(questBox.width, 0);
+      expect((await families.boundingBox())!.width).toBeCloseTo(identityBox.width, 0);
+      await popup.screenshot({ path: test.info().outputPath(`title-bar-${width}.png`) });
+      await pulsarSettings({ showFriendInterestOverlay: false });
+      await expect(friend).toHaveCount(0);
+      expect((await title.boundingBox())!.width).toBeCloseTo(titleBox.width, 0);
+      await pulsarSettings({ showQuestOverlay: false, showFriendInterestOverlay: true });
+      await expect(quest).toHaveCount(0);
+      await expect(friend).toBeVisible();
+      expect((await stack.boundingBox())!.width).toBeCloseTo(friendBox.width, 0);
+      expect((await friend.boundingBox())!.y).toBeCloseTo(titleBox.y, 0);
+    }
+    await pulsarSettings({ popOutMode: "window", showQuestOverlay: true });
+    const opened = context.waitForEvent("page");
+    await bar.getByLabel("Pop out card tooltip").click();
+    const detached = await opened;
+    try {
+      const identity = detached.locator("#kosmore-root .header-identity");
+      await expect(identity.getByRole("heading", { name: "Northern Lights" })).toBeVisible();
+      await expect(identity.locator(".quest")).toBeVisible();
+      await expect(identity.locator(".friend")).toBeVisible();
+      const detachedTitle = (await identity.getByRole("heading").boundingBox())!;
+      const detachedQuest = (await identity.locator(".quest").boundingBox())!;
+      expect(detachedTitle.x + detachedTitle.width).toBeLessThan(detachedQuest.x);
+      expect((await identity.locator(".friend").boundingBox())!.y).toBeGreaterThanOrEqual(detachedQuest.y + detachedQuest.height);
+    } finally { await detached.close(); }
+  } finally { await fixture.evaluate(remove => remove()); }
+});
+
+test("Fusion pop-out switches independently control hover and outside clicks", async () => {
+  const url = "https://kosmora.io/fusion?popout=1";
+  await page.route(url, route => route.fulfill({
+    contentType: "text/html",
+    body: `<style>.kc-article{width:120px;height:120px}.kc-img{width:70px}</style>
+      <dialog open aria-label="What Goes"><ul data-testid="mf-list">
+      <li>${face()}</li><li>${face("43", "Voyager")}</li></ul>
+      <button aria-pressed="false" onclick="this.setAttribute('aria-pressed','true')">Keep</button></dialog>`,
+  }));
+  let detached: Page | undefined;
+  try {
+    await pulsarSettings({ popOutMode: "window", useOverlayButtonInsteadOfHover: true, outsideClickClosesTooltipOnly: true });
+    await page.goto(url);
+    const cards = page.locator("dialog article");
+    await tooltipButton().click();
+    const opened = context.waitForEvent("page");
+    await page.getByRole("button", { name: "Pop out card tooltip" }).click();
+    detached = await opened;
+    await expect(detached.getByRole("heading", { name: "Northern Lights" })).toBeVisible();
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await cards.last().hover();
+    await expect(detached.getByRole("heading", { name: "Voyager" })).toBeVisible();
+    const keep = page.getByRole("button", { name: "Keep", exact: true });
+    await keep.click();
+    await expect(keep).toHaveAttribute("aria-pressed", "true");
+    await expect(detached.getByRole("heading", { name: "Voyager" })).toBeVisible();
+    await pulsarSettings({ fusionReviewOverlayButtonDisableWhenPoppedOut: false });
+    await tooltipButton().click();
+    await expect(detached.getByRole("heading", { name: "Northern Lights" })).toBeVisible();
+    await pulsarSettings({ fusionReviewOutsideClickOnlyDisableWhenPoppedOut: false });
+    await keep.evaluate(el => el.setAttribute("aria-pressed", "false"));
+    await keep.click();
+    await expect(keep).toHaveAttribute("aria-pressed", "false");
+    await expect(detached.getByText("Inspect a card in Kosmora to show it here.")).toBeVisible();
+    await keep.click();
+    await expect(keep).toHaveAttribute("aria-pressed", "true");
+    await pulsarSettings({ fusionReviewOverlayButtonDisableWhenPoppedOut: true });
+    await expect(tooltipButtonLayer()).toHaveCount(0);
+    await detached.close();
+    await expect(tooltipButton()).toBeVisible();
+  } finally {
+    if (detached && !detached.isClosed()) await detached.close();
     await page.unroute(url);
   }
 });

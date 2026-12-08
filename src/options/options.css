@@ -637,6 +637,12 @@ input.section-switch:checked::before {
 .pricing-name-row { display:grid; grid-template-columns:minmax(0,1fr) max-content; grid-template-rows:auto auto; align-items:center; gap:6px .85rem; }
 .pricing-name-row > .kmv-field-caption { grid-column:1; }
 .pricing-name-row > input { grid-area:2 / 1; min-width:0; }
+.pricing-name-row > .pricing-return-type {
+  grid-area: 1 / 2 / span 2;
+  align-self: stretch;
+  align-items: center;
+  grid-template-rows: subgrid;
+}
 .pricing-name-row > .pricing-switch { grid-area:2 / 2; justify-self:end; white-space:nowrap; }
 .pricing-item-text { flex:1; min-width:0; }
 .pricing-description { color:var(--settings-muted); font-size:.82rem; line-height:1.45; margin:.2rem 0 0; white-space:pre-line; overflow-wrap:anywhere; }
@@ -1584,7 +1590,7 @@ button.icon-remove:is(:hover, :focus-visible):not(:disabled) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding-inline-end: var(--kmv-editor-inset);
+  padding-inline-end: var(--kmv-editor-inset, 16px);
 }
 .pricing-list .section-top {
   flex-wrap: wrap;
@@ -1717,4 +1723,11 @@ button.icon-remove:is(:hover, :focus-visible):not(:disabled) {
   .minimum-row button {
     min-width: 44px;
   }
+}
+.settings-subsetting[hidden] { display: none; }
+.pop-out-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }

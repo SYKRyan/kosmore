@@ -41,6 +41,7 @@ import {
   saveMarketFinishes,
 } from "../shared/market-preferences";
 import { Popup } from "./popup";
+import { TooltipWindowSource } from "./tooltip-window-source";
 import { CardOverlays, priceWarningForPage } from "./card-overlays";
 import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
@@ -77,7 +78,6 @@ import { SERVICES_STATE_KEY, validCardId } from "../shared/services";
 import { saleStatusKey, type SaleStatusCache } from "../shared/sale-status";
 import { settingsForPage } from "../shared/page-settings";
 import {
-  HOVER_TOOLTIP,
   isTyping,
   shortcutFromEvent,
   shortcutKey,
@@ -183,6 +183,7 @@ window.addEventListener("message", (event) => {
           )
           .then(() => {
             overlays.refreshSaleStatus(new Set([detail[1]]));
+            tooltipWindow.changed("refreshCard", new Set([detail[1]]));
             if (current?.subjectId === detail[1] && popup) void show(current);
           });
       }
@@ -286,6 +287,7 @@ function refreshServiceControls(
     client.clearServiceViews();
     overlays.invalidate();
     salesOverlays.invalidate();
+    tooltipWindow.changed("refreshCard");
     if (popup && current) void show(current);
     return;
   }
@@ -303,6 +305,7 @@ function refreshServiceControls(
     if (!affected.size) return;
     overlays.refreshCards(affected);
     salesOverlays.refreshCards(affected);
+    tooltipWindow.changed("refreshCard", affected);
     if (popup && current && affected.has(current.subjectId)) void show(current);
   }, 80);
 }
@@ -371,6 +374,12 @@ const packOpeningHotkeys = new PackOpeningHotkeys(
 let marketFinishes: Finish[] = [...FINISHES];
 let pendingFilterWrites = 0;
 let updateTooltipHistory: ((finishes: Finish[]) => void) | undefined;
+const tooltipWindow = new TooltipWindowSource(client, popupSettings, () => marketFinishes, active => {
+  tooltipButtons.setPoppedOut(active);
+  if (active && !preferencesLoaded && !popup) return;
+  hide();
+  if (!active && preferencesLoaded && pageSettings().enabled && visiblePin().pinned) restorePinnedView();
+}, (context, receive, signal) => overlays.signals(context, settings, receive, signal));
 const preferencesReady = Promise.all([
   readMarketFinishes().catch(() => marketFinishes),
   request<PopupState>({ op: "popupState" })
@@ -378,6 +387,7 @@ const preferencesReady = Promise.all([
     .catch(() => pinnedState),
   readSettings().catch(() => settings),
   request<number>({ op: "browserZoom" }).catch(() => 1),
+  tooltipWindow.status().catch(() => {}),
 ]).then(([finishes, state, savedSettings, initialZoom]) => {
   browserZoom ??= initialZoom;
   friendTooltip.setBrowserZoom(browserZoom);
@@ -476,6 +486,7 @@ function syncPinnedSaleCard() {
   return true;
 }
 function restorePinnedView() {
+  if (tooltipWindow.active) return;
   if (!syncPinnedSaleCard() && !popup && !current) createView(null);
 }
 function syncFusionReview() {
@@ -513,6 +524,7 @@ function checkUrl() {
   const previousUrl = new URL(lastUrl);
   const previous = settingsForPage(settings, previousUrl.pathname);
   lastUrl = location.href;
+  tooltipWindow.invalidate();
   albumPage.scan(settings.pinnedAlbumsEnabled);
   overlays.reviewRouteChanged();
   syncRelayPreferences();
@@ -559,6 +571,20 @@ function options(section?: "stat-boxes") {
     .sendMessage({ requestId: crypto.randomUUID(), op: "openOptions", section })
     .catch(() => {});
 }
+function clearFocusOnHover(context: CardContext) {
+  if (
+    settings.tooltipTakesFocus &&
+    !(context.anchor.matches(".bsell-row") && document.activeElement?.matches(".bsell-row :is(input,select,textarea)")) &&
+    !(context.surface === "summary" && document.activeElement?.matches(".ko-summary .ko-grid-open")) &&
+    context.anchor.matches(":hover")
+  ) {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement)
+      active = active.shadowRoot.activeElement;
+    if (active instanceof HTMLElement || active instanceof SVGElement)
+      active.blur();
+  }
+}
 async function show(
   context: CardContext,
   { fresh = false, fromHover = false, restorePinned = false } = {},
@@ -570,6 +596,13 @@ async function show(
     (!restorePinned && !buttonOpened && !keyboardOpened && tooltipButtons.blocksHover(context))
   )
     return;
+  if (tooltipWindow.active) {
+    if (restorePinned) return;
+    if (fromHover) clearFocusOnHover(context);
+    buttonOpened = false;
+    await tooltipWindow.select(context, visiblePin().tab ?? "market").catch(() => {});
+    return;
+  }
   activeRequest?.abort();
   const placement = popup?.pinnedPlacement();
   const manualCopy = popup?.context && contextKey(popup.context) === contextKey(context)
@@ -582,19 +615,7 @@ async function show(
   updateTooltipHistory = undefined;
   const view = createView(context, placement);
   view.manualCopy = manualCopy;
-  if (
-    fromHover &&
-    settings.tooltipTakesFocus &&
-    !(context.anchor.matches(".bsell-row") && document.activeElement?.matches(".bsell-row :is(input,select,textarea)")) &&
-    !(context.surface === "summary" && document.activeElement?.matches(".ko-summary .ko-grid-open")) &&
-    context.anchor.matches(":hover")
-  ) {
-    let active = document.activeElement;
-    while (active?.shadowRoot?.activeElement)
-      active = active.shadowRoot.activeElement;
-    if (active instanceof HTMLElement || active instanceof SVGElement)
-      active.blur();
-  }
+  if (fromHover) clearFocusOnHover(context);
   const valid = () =>
     !abort.signal.aborted && popup === view && current === context;
   try {
@@ -737,6 +758,12 @@ function createView(
     friendTooltip,
     pin.tab,
     browserZoom,
+    { open: view => {
+      return tooltipWindow.select(context, view.tab, view.manualCopy, {
+        ...view.popOutContentSize(),
+        scale: popupSettings(context).tooltipUiScale,
+      });
+    } },
   );
   popup = view;
   view.host.addEventListener("mousedown", (event) => {
@@ -884,7 +911,8 @@ function enter(target: Element, pointer?: PointerEvent) {
   if (
     current &&
     contextKey(current) === contextKey(context) &&
-    current.anchor === context.anchor
+    current.anchor === context.anchor &&
+    (!tooltipWindow.active || tooltipWindow.displays(context))
   )
     return;
   if (popup?.isPinned || (popup && outsideClickClosesTooltipOnly()))
@@ -959,12 +987,16 @@ function closeOnlyOutside(event: Event) {
     event.target.closest(`[${PACK_FOCUS}]`)
   )
     return false;
-  return (
-    outsideClickClosesTooltipOnly() &&
-    !!popup &&
-    !popup.isPinned &&
-    !insideTooltip(event)
-  );
+  if (insideTooltip(event)) return false;
+  if (tooltipWindow.active)
+    return settings.fusionSettingsEnabled && settings.fusionReviewOutsideClickOnly &&
+      !settings.fusionReviewOutsideClickOnlyDisableWhenPoppedOut &&
+      inFusionReview(tooltipWindow.displayedContext?.anchor) && fusionReviewVisible();
+  return !!popup && !popup.isPinned && outsideClickClosesTooltipOnly();
+}
+function dismissOutside() {
+  if (tooltipWindow.active) tooltipWindow.invalidate();
+  dismiss();
 }
 function consumeDismissal(event: Event) {
   event.preventDefault();
@@ -985,7 +1017,7 @@ window.addEventListener(
       expires: Infinity,
     };
     consumeDismissal(event);
-    dismiss();
+    dismissOutside();
   },
   { capture: true, passive: false },
 );
@@ -1028,7 +1060,7 @@ for (const type of [
       ) {
         // Keyboard/synthetic activation can arrive without a pointerdown.
         consumeDismissal(event);
-        dismiss();
+        dismissOutside();
       }
     },
     { capture: true, passive: false },
@@ -1163,17 +1195,18 @@ window.addEventListener(
   (event) => {
     const view = popup;
     const open = view?.host.matches(":popover-open");
+    const remote = tooltipWindow.connected;
     if (
       !settings.hotkeysEnabled ||
       event.defaultPrevented ||
-      (!open && !(event.repeat && heldTooltipKeys.has(event.code))) ||
+      (!open && !remote && !(event.repeat && heldTooltipKeys.has(event.code))) ||
       isTyping(event) ||
       (location.pathname === "/packs/open" &&
         document.querySelector(".ko-summary .ko-drop"))
     )
       return;
     const dialog = topDialog();
-    if (dialog && (!view || !dialog.contains(view.host))) return;
+    if (dialog && !dialog.contains(view?.host ?? tooltipWindow.displayedContext?.anchor ?? null)) return;
     if (event.repeat) {
       if (heldTooltipKeys.has(event.code)) {
         event.preventDefault();
@@ -1182,20 +1215,12 @@ window.addEventListener(
       return;
     }
     heldTooltipKeys.delete(event.code);
-    if (!view || !open) return;
+    if (!open && !remote) return;
     const shortcut = shortcutFromEvent(event, true);
     if (!shortcut) return;
     const key = shortcutKey(shortcut);
-    const action = settings.hoverTooltipHotkeysEnabled
-      ? HOVER_TOOLTIP.find(({ id }) => {
-          const binding = settings.hoverTooltipHotkeys[id];
-          return binding && shortcutKey(binding) === key;
-        })
-      : undefined;
-    if (action) {
-      if (!view.activateShortcut(action.id)) return;
-      heldTooltipKeys.add(event.code);
-    } else if (!view.activateAlbumShortcut(key)) return;
+    if (!(view ? view.shortcutFor(key)?.() : tooltipWindow.sendShortcut(key))) return;
+    heldTooltipKeys.add(event.code);
     event.preventDefault();
     event.stopImmediatePropagation();
   },
@@ -1214,10 +1239,17 @@ document.addEventListener(
         )
     )
       return;
-    if (event.key === "Escape" && popup) {
+    if (event.key !== "Escape") return;
+    if (popup) {
       event.stopImmediatePropagation();
       event.preventDefault();
       if (!popup.closePicker()) dismiss();
+    } else if (tooltipWindow.connected && !event.defaultPrevented && !isTyping(event)) {
+      const dialog = topDialog();
+      if (dialog && !dialog.contains(tooltipWindow.displayedContext?.anchor ?? null)) return;
+      if (!tooltipWindow.sendShortcut("Escape")) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
     }
   },
   true,
@@ -1249,8 +1281,10 @@ window.addEventListener("hashchange", checkUrl);
 const navigation = (window as Window & { navigation?: EventTarget }).navigation;
 navigation?.addEventListener("navigatesuccess", checkUrl);
 window.addEventListener("pagehide", hide);
+window.addEventListener("pagehide", () => tooltipWindow.invalidate());
 window.addEventListener("pageshow", async (event) => {
   if (!event.persisted) return;
+  await tooltipWindow.status().catch(() => {});
   // Another document in this tab may have changed the pin while this one was frozen.
   pinnedState = await request<PopupState>({ op: "popupState" }).then(parsePopupState).catch(() => pinnedState);
   if (!syncFusionReview()) navigationAway();
@@ -1324,6 +1358,7 @@ client.onVerifiedAccount = (account) => {
   salesOverlays.refreshAccountPrices();
   overlays.refreshAccountPrices();
   popup?.refreshAccountPrice();
+  tooltipWindow.changed("accountPrice");
   const key = saleStatusKey(account.key);
   const revision = ++saleRevision;
   void chrome.storage.local
@@ -1344,6 +1379,7 @@ client.onVerifiedAccount = (account) => {
     }).catch(() => {});
 };
 client.onAccountChange(() => {
+  tooltipWindow.invalidate();
   albumPage.accountChanged();
   tradeInterest.refresh();
   friendTooltip.reset();
@@ -1352,6 +1388,7 @@ client.onAccountChange(() => {
   salesOverlays.invalidate();
 });
 client.onListingsChanged(() => {
+  tooltipWindow.changed("listings");
   popup?.invalidateListingHistory();
   salesOverlays.invalidateListings();
 });
@@ -1376,6 +1413,7 @@ window.addEventListener(selectionChanged, () => {
 function applySettings(next: Settings) {
   const previous = settings;
   settings = next;
+  tooltipWindow.settingsChanged();
   if (previous.pinnedAlbumsEnabled !== next.pinnedAlbumsEnabled) albumPage.scan(next.pinnedAlbumsEnabled);
   // Stat preferences only change what the tooltip draws from its local snapshot.
   if (
@@ -1425,8 +1463,10 @@ function applySettings(next: Settings) {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[POPUP_PIN_KEY]) reportedActive = false;
   if (area === "local" && client.displayAccount &&
-      (changes[albumMembershipKey(client.displayAccount.key)] || changes[albumCatalogKey(client.displayAccount.key)]))
+      (changes[albumMembershipKey(client.displayAccount.key)] || changes[albumCatalogKey(client.displayAccount.key)])) {
+    tooltipWindow.changed("albums");
     popup?.refreshAlbumMembership();
+  }
   if (area === "local" && client.displayAccount) {
     const sale = changes[saleStatusKey(client.displayAccount.key)];
     if (sale)
@@ -1450,6 +1490,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     Object.keys(changes).some((key) => key.startsWith("kosmore.friend."))
   ) {
     popup?.refreshTrade();
+    tooltipWindow.changed("friends");
     overlays.invalidate();
     if (popup && current && activeRequest)
       loadHeaderSignals(popup, current, activeRequest.signal);
@@ -1475,6 +1516,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     (sender.url && sender.url !== chrome.runtime.getURL("background.js"))
   )
     return false;
+  if (message?.op === "tooltipWindowMode" && typeof message.active === "boolean") {
+    tooltipWindow.setActive(message.active);
+    return false;
+  }
   if (message?.op === "browserZoomChanged" && Number.isFinite(message.zoom) && message.zoom > 0) {
     browserZoom = message.zoom;
     friendTooltip.setBrowserZoom(message.zoom);

@@ -48,6 +48,7 @@ export class TooltipButtons {
   private entries = new Map<HTMLElement, Entry>();
   private mounts = new Map<HTMLElement, Mount>();
   private settings?: Settings;
+  private poppedOut = false;
   private pending = new Map<HTMLElement, IntersectionObserver>();
   private visible = new Set<HTMLElement>();
   private nearby = new Set<HTMLElement>();
@@ -70,6 +71,10 @@ export class TooltipButtons {
     this.settings = settings;
     this.scan();
   }
+  setPoppedOut(active: boolean) {
+    this.poppedOut = active;
+    this.scan();
+  }
   contains(target: Element) {
     return !!target.closest("[data-kosmore-tooltip-buttons]");
   }
@@ -80,7 +85,7 @@ export class TooltipButtons {
   }
   blocksHover(context: CardContext) {
     // Review cards can receive pointer or focus events before the grid scan reaches them.
-    if (inFusionReview(context.anchor) && this.usesButton(context.anchor)) return true;
+    if (inFusionReview(context.anchor)) return this.usesButton(context.anchor);
     const entry = this.entryFor(context);
     return !!entry?.host.isConnected && !entry.button.hidden;
   }
@@ -92,13 +97,9 @@ export class TooltipButtons {
     );
   }
   usesButton(anchor: Element, settings = this.settings) {
-    return (
-      !!settings &&
-      (settings.useOverlayButtonInsteadOfHover ||
-        (settings.fusionSettingsEnabled &&
-          settings.fusionReviewOverlayButton &&
-          inFusionReview(anchor)))
-    );
+    if (settings?.fusionSettingsEnabled && settings.fusionReviewOverlayButton && inFusionReview(anchor))
+      return !(this.poppedOut && settings.fusionReviewOverlayButtonDisableWhenPoppedOut);
+    return !!settings?.useOverlayButtonInsteadOfHover;
   }
   private enabled() {
     return (
@@ -107,6 +108,7 @@ export class TooltipButtons {
       (this.settings.useOverlayButtonInsteadOfHover ||
         (this.settings.fusionSettingsEnabled &&
           this.settings.fusionReviewOverlayButton &&
+          !(this.poppedOut && this.settings.fusionReviewOverlayButtonDisableWhenPoppedOut) &&
           isFusionPage()))
     );
   }
@@ -190,7 +192,7 @@ export class TooltipButtons {
       if (!root.isConnected) this.dequeue(root);
     for (const [root, entry] of this.entries) {
       if (dialog !== this.dialog) entry.button.hidden = !!dialog && !dialog.contains(root);
-      if (!root.isConnected) {
+      if (!root.isConnected || (!changes && !this.usesButton(root))) {
         this.remove(entry);
         this.entries.delete(root);
       } else if (!changes || affected(entry.resize ? entry.mount : root, changes)) candidates.add(root);

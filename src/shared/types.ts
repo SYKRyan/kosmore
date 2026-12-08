@@ -136,6 +136,8 @@ export interface Settings extends ViewSwitches {
   fullScreenCenteredOnOpen: boolean;
   tooltipUiScale: number;
   lockTooltipToBrowserZoom: boolean;
+  enablePopOuts: boolean;
+  popOutMode: "window" | "pictureInPicture";
   socialEnabled: boolean;
   socialRemindersMasterEnabled: boolean;
   profileRemindersEnabled: boolean;
@@ -233,7 +235,9 @@ export interface Settings extends ViewSwitches {
   fusionShowPriceWarning: boolean;
   fusionWarningThreshold: number;
   fusionReviewOverlayButton: boolean;
+  fusionReviewOverlayButtonDisableWhenPoppedOut: boolean;
   fusionReviewOutsideClickOnly: boolean;
+  fusionReviewOutsideClickOnlyDisableWhenPoppedOut: boolean;
   familyImpactOverlaysEnabled: boolean;
   useFamilyBlacklist: boolean;
   familyBlacklist: string[];

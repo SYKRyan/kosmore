@@ -34,3 +34,4 @@
   background: #48344e;
   border-color: #d4b875;
 }
+.title-bar button[hidden] { display: none !important; }

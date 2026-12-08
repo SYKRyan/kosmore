@@ -109,7 +109,7 @@ function toggle(label: string, checked: boolean) {
 function editorForm(
   kind: "Policy" | "Rule" | "Function",
   initial: Pick<NamedItem, "name" | "description"> | undefined,
-  enabled: HTMLLabelElement,
+  nameControl: HTMLLabelElement,
   cancel: () => void,
   save: (name: string, description: string) => void | Promise<void>,
   remove?: () => void | Promise<void>,
@@ -125,7 +125,7 @@ function editorForm(
   const caption = el("label", "kmv-field-caption", kind + " name");
   name.id = "pricing-" + kind.toLowerCase() + "-name";
   caption.htmlFor = name.id;
-  nameRow.append(caption, name, enabled);
+  nameRow.append(caption, name, nameControl);
   const description=el("textarea","pricing-description-input");
   description.rows=3;
   description.value=initial?.description ?? "";
@@ -258,8 +258,8 @@ function functionWorkspace(
     for (const kind of ["boolean", "decimal", "text"])
       type.add(new Option(kind, kind));
     type.value = fn?.returns ?? "decimal";
-    const label = el("label", "kmv-detail-field", "Return type");
-    label.append(type);
+    const label = el("label", "kmv-detail-field pricing-return-type");
+    label.append(el("span", "kmv-field-caption", "Return type"), type);
     const expr = create(
       fn?.source ?? "",
       type.value as PricingFunction["returns"],
@@ -318,7 +318,9 @@ function functionWorkspace(
       [expr.builder, expr.script],
     );
     form.body.append(tabs.tabSection);
-    form.details.append(
+    const heading = el("div", "pricing-page-heading");
+    heading.append(
+      form.heading,
       button(
         "Export Function",
         () => {
@@ -335,7 +337,7 @@ function functionWorkspace(
         "small ghost",
       ),
     );
-    dialog.append(form.heading, form.form);
+    dialog.append(heading, form.form);
     page.append(dialog);
     dialog.addEventListener(
       "close",

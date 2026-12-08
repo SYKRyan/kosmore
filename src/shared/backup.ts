@@ -23,7 +23,7 @@ import {
   type PinnedAlbumHotkeys,
 } from "./hotkeys";
 import { STAT_CATALOG } from "./stat-catalog";
-import { parsePopupPosition } from "./popup-layout";
+import { CARD_TOOLTIP_MIN, parsePopupPosition } from "./popup-layout";
 import {
   SALE_MINIMUMS,
   type SaleRarity,
@@ -106,6 +106,8 @@ function backupSettings(value: unknown): Settings {
       "Unsupported settings version. Update KosMore before importing this backup.",
     );
   const standard = defaults();
+  if (Object.hasOwn(raw, "popOutMode") && raw.popOutMode !== "window" && raw.popOutMode !== "pictureInPicture")
+    throw new Error("Choose Window or Picture-in-Picture for the pop-out mode.");
   if (Object.hasOwn(raw, "salesPricingPolicies") &&
       stable(raw.salesPricingPolicies) !== stable(readPricingPolicies(raw.salesPricingPolicies)))
     throw new Error("Invalid pricing policies. Check the policy names, default, and rules.");
@@ -152,9 +154,9 @@ function backupSettings(value: unknown): Settings {
   for (const [key, min, max] of [
     ["hoverDelayMs", 100, 2000],
     ["dismissDelayMs", 0, 30000],
-    ["popupWidth", 320, 1200],
+    ["popupWidth", CARD_TOOLTIP_MIN.minWidth, 1200],
     ["tooltipUiScale", 20, 200],
-    ["popupHeight", 480, 1600],
+    ["popupHeight", CARD_TOOLTIP_MIN.minHeight, 1600],
     ["friendHoverDelayMs", 100, 2000],
     ["friendDismissDelayMs", 0, 30000],
     ["friendTooltipWidth", 240, 1200],

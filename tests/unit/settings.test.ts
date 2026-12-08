@@ -384,7 +384,7 @@ it("adds popup preferences to old settings and bounds finite values", () => {
     dismissDelayMs: -1,
   });
   expect([small.popupWidth, small.popupHeight, small.dismissDelayMs]).toEqual([
-    320, 480, 0,
+    160, 120, 0,
   ]);
   const large = parseSettings({
     schemaVersion: 1,

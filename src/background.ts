@@ -13,6 +13,9 @@ import { installListingBackground } from "./listing-background";
 import { installServicesBackground } from "./services-background";
 import { installPricingCollection } from "./pricing-collection";
 import { ReleaseChecker } from "./release-check";
+import { installTooltipWindow } from "./tooltip-window-background";
+import { WINDOW_PAGE } from "./shared/tooltip-window";
+installTooltipWindow();
 const releaseChecker = new ReleaseChecker();
 installPricingCollection();
 installListingBackground(installServicesBackground());
@@ -102,7 +105,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       message.op === "popupLayout" ||
       message.op === "friendPopupState" ||
       message.op === "friendPopupLayout") &&
-    isGame &&
+    (isGame || (sender.url === chrome.runtime.getURL(WINDOW_PAGE) &&
+      (message.op === "friendPopupState" || message.op === "friendPopupLayout"))) &&
     sender.tab?.id !== undefined &&
     sender.frameId === 0
   ) {

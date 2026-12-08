@@ -1,5 +1,5 @@
 import type { Settings } from "./types";
-import { parsePopupPosition } from "./popup-layout";
+import { CARD_TOOLTIP_MIN, parsePopupPosition } from "./popup-layout";
 
 export const tooltipSwitches = {
   enabled: "Enable card hover tooltips",
@@ -15,8 +15,8 @@ export const tooltipNumbers = {
   tooltipUiScale: ["UI scale (%)", 20, 200],
   hoverDelayMs: ["Hover delay (ms)", 100, 2000],
   dismissDelayMs: ["Dismiss delay (ms)", 0, 30000],
-  popupWidth: ["Tooltip width (px)", 320, 1200],
-  popupHeight: ["Tooltip height (px)", 480, 1600],
+  popupWidth: ["Tooltip width (px)", CARD_TOOLTIP_MIN.minWidth, 1200],
+  popupHeight: ["Tooltip height (px)", CARD_TOOLTIP_MIN.minHeight, 1600],
 } as const;
 export type TooltipSwitch = keyof typeof tooltipSwitches;
 export type TooltipNumber = keyof typeof tooltipNumbers;

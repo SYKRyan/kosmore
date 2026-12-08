@@ -9,7 +9,7 @@ import { FriendList } from "./friend-list";
 import { ListingHistory } from "./listing-history";
 import statCss from "./stat-box.css?inline";
 import { defaults } from "../shared/settings";
-import { shortcutKey } from "../shared/hotkeys";
+import { HOVER_TOOLTIP, shortcutKey, type HoverTooltipId } from "../shared/hotkeys";
 import {
   statSnapshot,
   visibleStats,
@@ -54,12 +54,12 @@ import {
   type TransferAction,
 } from "../kosmora/copy-actions";
 import { giftPath } from "./gift-handoff";
-import type { HoverTooltipId } from "../shared/hotkeys";
 import { readTradeMatches, type TradeMatches } from "../shared/trade-matches";
 import { CardNotes } from "./card-notes";
 import type { FriendTooltip } from "./friend-tooltip";
 import {
   resizedBounds,
+  CARD_TOOLTIP_MIN,
   tooltipScale,
   POPUP_TABS,
   type PopupBounds,
@@ -73,12 +73,21 @@ export interface PopupPlacement {
   top: number;
   tab: PopupTab;
 }
+export type TooltipClient = Pick<KosmoraClient, "account" | "friends" | "cachedListings" |
+  "activeAuctions" | "lowestListing" | "peekAuction" | "peekHistory" | "albums" |
+  "tooltipCopies" | "verifiedCopy" | "add" | "remove">;
+
+type WindowControls =
+  | { open: (view: Popup) => Promise<void> }
+  | { navigate: (path: string, gift?: { copy: OwnedCopy; account: string }) => Promise<void>;
+      resizeWindow?: (width: number, height: number) => Promise<void> };
 const COLORS: Record<Finish, string> = {
   plain: "#edcb82",
   veil: "#76dfcc",
   fullart: "#c3a0ff",
 };
 export class Popup {
+  private popOutButton?: HTMLButtonElement;
   readonly host = el("div");
   readonly shadow = this.host.attachShadow({ mode: "open" });
   private metrics = el("div", "metrics");
@@ -162,7 +171,6 @@ export class Popup {
     () => void this.openCopyAction("trade"),
     "transfer-button",
   );
-  private closeButton: HTMLButtonElement;
   private settingsButton: HTMLButtonElement;
   private scalePicker: ReturnType<typeof tooltipScalePicker>;
   private status = el("p", "album-status");
@@ -216,7 +224,7 @@ export class Popup {
   });
   constructor(
     readonly context: CardContext | null,
-    private client: KosmoraClient,
+    private client: TooltipClient,
     private onRefresh: () => void,
     private onClose: (reason: "user" | "album") => void,
     private openSettings: (section?: "stat-boxes") => void,
@@ -232,6 +240,7 @@ export class Popup {
     private friendTooltip?: FriendTooltip,
     initialTab: PopupTab = "market",
     private browserZoom = 1,
+    private windowControls?: WindowControls,
   ) {
     this.displayedFinish = context ? finishOf(context.variant) : undefined;
     this.placement = placement ? { ...placement } : undefined;
@@ -256,19 +265,41 @@ export class Popup {
     style.textContent =
       statCss + css + friendListCss + headerCss + SIGNAL_BADGE_CSS;
     this.shadow.append(style);
-    const top = el("header", "top"),
-      actions = el("div", "actions");
-    this.closeButton = button("", () => onClose("user"), "icon");
-    this.closeButton.append(headerIcon("close"));
-    this.closeButton.title = "Close KosMore popup";
-    this.closeButton.setAttribute("aria-label", this.closeButton.title);
-    actions.append(this.pinButton, this.closeButton);
-    this.pinButton.append(pinIcon());
-    this.renderPin();
-    this.enableDragging(top);
+    const top = el("header", "top");
+    if (!this.detached) {
+      const titleBar = el("div", "title-bar");
+      if (windowControls && "open" in windowControls) {
+        const popOut = button("", async () => {
+          popOut.disabled = true;
+          try {
+            await windowControls.open(this);
+          } catch (error) {
+            this.layoutStatus.textContent = "Could not open tooltip window. " + messageOf(error);
+          } finally {
+            popOut.disabled = false;
+          }
+        }, "icon");
+        popOut.title = "Pop out card tooltip";
+        popOut.setAttribute("aria-label", popOut.title);
+        popOut.append(headerIcon("pop-out"));
+        this.popOutButton = popOut;
+        popOut.hidden = !this.settings.enablePopOuts;
+        titleBar.append(popOut);
+      }
+      const close = button("", () => onClose("user"), "icon");
+      close.title = "Close KosMore popup";
+      close.setAttribute("aria-label", close.title);
+      close.append(headerIcon("close"));
+      const actions = el("div", "actions");
+      this.pinButton.append(pinIcon());
+      this.renderPin();
+      actions.append(this.pinButton, close);
+      titleBar.append(actions);
+      top.append(titleBar);
+      this.enableDragging(top);
+    }
+    this.host.toggleAttribute("data-detached", this.detached);
     this.applySize();
-    const titleRow = el("div", "title-row");
-    titleRow.append(el("h2", "", context?.name ?? ""), actions);
     this.sellButton.setAttribute("aria-label", "Sell card");
     this.sellButton.title = "Loading owned copies…";
     this.sellButton.disabled = true;
@@ -283,27 +314,23 @@ export class Popup {
     this.sellButton.append(cardIcon("sale", 20), el("span", "", "Sell"));
     this.tradeButton.prepend(cardIcon("trade", 20));
     this.giftButton.prepend(cardIcon("gift", 20));
-    const titleActions = el("div", "title-actions");
-    titleActions.append(this.headerSignals);
-    const headerDetails = el("div", "header-details"),
-      identity = el("div", "header-identity");
+    const identity = el("div", "header-identity");
     this.familyBadges.setAttribute("role", "list");
     this.familyBadges.setAttribute("aria-label", "Card families");
-    identity.append(
-      el(
-        "p",
-        "subtitle",
-        context
-          ? `No. ${context.subjectId} · ${context.variant.fullArt ? "Full art" : context.variant.veil ? "Shiny" : "Standard"}`
-          : "",
-      ),
-      this.familyBadges,
+    const subtitle = el(
+      "p", "subtitle", context
+        ? `No. ${context.subjectId} · ${context.variant.fullArt ? "Full art" : context.variant.veil ? "Shiny" : "Standard"}`
+        : "",
     );
-    headerDetails.append(identity, titleActions);
+    const heading = el("div", "card-heading");
+    const headingText = el("div", "card-heading-text");
+    headingText.append(el("h2", "", context?.name ?? ""), subtitle);
+    heading.append(headingText, this.headerSignals);
+    identity.append(heading, this.familyBadges);
     this.headerPrices.append(this.lastSold, this.listedFor);
     this.listedFor.setAttribute("role", "link");
     enableMarketLink(this.listedFor);
-    top.append(titleRow, headerDetails, this.headerPrices);
+    top.append(identity, this.headerPrices);
     const tabs = el("div", "tabs");
     tabs.setAttribute("role", "tablist");
     tabs.setAttribute("aria-label", "Card insights");
@@ -387,9 +414,13 @@ export class Popup {
     empty.setAttribute("role", "status");
     this.layoutStatus.setAttribute("role", "status");
     const content = el("div", "popup-content");
-    content.append(top, empty, body, footer, this.layoutStatus);
+    const scroll = el("div", "popup-scroll");
+    scroll.append(top, empty, body, footer, this.layoutStatus);
+    content.append(scroll);
     this.shadow.append(content, this.scalePicker.panel);
-    this.enableResizing(content);
+    if (windowControls && "resizeWindow" in windowControls && windowControls.resizeWindow)
+      this.enableWindowResizing(windowControls.resizeWindow);
+    else if (!this.detached) this.enableResizing(content);
     this.metrics.setAttribute("aria-live", "polite");
     this.albumArea.setAttribute("aria-live", "polite");
     this.tradeArea.setAttribute("aria-live", "polite");
@@ -421,7 +452,7 @@ export class Popup {
     this.host.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose("user");
+        if (!this.closePicker()) onClose("user");
       }
     });
     this.reposition = new ResizeObserver(() => this.position());
@@ -448,6 +479,16 @@ export class Popup {
     this.reposition.disconnect();
     this.host.remove();
   }
+  get tab() { return this.selectedTab; }
+  popOutContentSize() {
+    const bounds = this.host.getBoundingClientRect();
+    // The full-screen presentation expands the host beyond the normal hover layout.
+    return {
+      width: Math.round(Math.min(bounds.width, this.settings.popupWidth * this.scale) * this.browserZoom),
+      height: Math.round(Math.min(bounds.height, this.settings.popupHeight * this.scale) * this.browserZoom),
+    };
+  }
+  private get detached() { return !!this.windowControls && "navigate" in this.windowControls; }
   restoreCanceledWheel(event: WheelEvent) {
     if (!event.deltaY || event.ctrlKey || event.shiftKey) return;
     this.restoreCanceledScroll(event, event.deltaY, event.deltaMode);
@@ -480,7 +521,7 @@ export class Popup {
       .filter(
         (node): node is HTMLElement =>
           node instanceof HTMLElement &&
-          node.matches(".tab-content, .body, textarea") &&
+          node.matches(".popup-scroll, .tab-content, .body, textarea") &&
           this.shadow.contains(node),
       );
     if (!scrollers.length) return;
@@ -509,19 +550,44 @@ export class Popup {
   get isPinned() {
     return !!this.placement;
   }
-  activateShortcut(action: HoverTooltipId): boolean {
-    if (action === "refresh") {
-      if (!this.context) return false;
-      switch (this.selectedTab) {
-        case "history": return this.listingHistory?.refresh() ?? false;
-        case "trade": this.refreshTradeFromCache(); break;
-        case "notes": this.notes?.refresh(); break;
-        case "market": this.onRefresh(); break;
-      }
+  shortcutFor(key: string): (() => boolean) | undefined {
+    if (!this.settings.hotkeysEnabled) return;
+    if (this.settings.hoverTooltipHotkeysEnabled) {
+      const action = HOVER_TOOLTIP.find(({ id }) => {
+        const binding = this.settings.hoverTooltipHotkeys[id];
+        return binding && shortcutKey(binding) === key;
+      });
+      if (action) return this.shortcutAction(action.id);
+    }
+    const album = this.albumShortcutTarget(key);
+    if (album) return () => { album.click(); return true; };
+  }
+  availableShortcutKeys() {
+    const bindings = [
+      ...Object.values(this.settings.hoverTooltipHotkeys),
+      ...Object.values(this.account ? this.settings.pinnedAlbumHotkeys[this.account.key] ?? {} : {}),
+    ];
+    const keys = bindings.filter(binding => binding !== undefined).map(shortcutKey);
+    return [...new Set(keys)].filter(key => this.shortcutFor(key));
+  }
+  private shortcutAction(action: HoverTooltipId): (() => boolean) | undefined {
+    if (action === "close") return () => {
+      this.onClose("user");
       return true;
+    };
+    if (action === "refresh") {
+      if (!this.context) return;
+      return () => {
+        switch (this.selectedTab) {
+          case "history": return this.listingHistory?.refresh() ?? false;
+          case "trade": this.refreshTradeFromCache(); break;
+          case "notes": this.notes?.refresh(); break;
+          case "market": this.onRefresh(); break;
+        }
+        return true;
+      };
     }
     const controls = {
-      close: this.closeButton,
       pin: this.pinButton,
       sell: this.sellButton,
       gift: this.giftButton,
@@ -539,14 +605,14 @@ export class Popup {
       action === "nextTab" ||
       action === "previousTab"
     ) {
-      if (!this.context) return false;
+      if (!this.context) return;
       const current = POPUP_TABS.indexOf(this.selectedTab);
       const next =
         action === "cycleTabs"
           ? (current + 1) % POPUP_TABS.length
           : current + (action === "nextTab" ? 1 : -1);
       // Consume a boundary press so the tab strip's native arrow handling cannot wrap it.
-      if (next < 0 || next >= POPUP_TABS.length) return true;
+      if (next < 0 || next >= POPUP_TABS.length) return () => true;
       target = controls[`${POPUP_TABS[next]}Tab`];
     } else target = controls[action];
 
@@ -556,33 +622,33 @@ export class Popup {
       !target.getClientRects().length ||
       getComputedStyle(target).visibility !== "visible"
     )
-      return false;
-    const tabFocused = this.shadow.activeElement?.matches('[role="tab"]');
-    target.click();
-    if (tabFocused && target.matches('[role="tab"]'))
-      target.focus({ preventScroll: true });
-    return true;
+      return;
+    return () => {
+      const tabFocused = this.shadow.activeElement?.matches('[role="tab"]');
+      target.click();
+      if (tabFocused && target.matches('[role="tab"]'))
+        target.focus({ preventScroll: true });
+      return true;
+    };
   }
-  activateAlbumShortcut(key: string): boolean {
+  private albumShortcutTarget(key: string) {
     if (
       !this.account ||
       !this.context?.anchor.isConnected ||
       !this.settings.pinnedAlbumsEnabled
     )
-      return false;
+      return;
     const shortcuts = this.settings.pinnedAlbumHotkeys[this.account.key];
-    if (!shortcuts) return false;
+    if (!shortcuts) return;
     const id = this.pinned.find((id) => {
       const binding = shortcuts[id];
       return binding && shortcutKey(binding) === key;
     });
-    if (!id) return false;
+    if (!id) return;
     const target = this.albumArea.querySelector<HTMLButtonElement>(
       `.album-add[data-album-id="${CSS.escape(id)}"]`,
     );
-    if (!target || target.disabled || this.albumArea.hidden) return false;
-    target.click();
-    return true;
+    if (target && !target.disabled && !this.albumArea.hidden) return target;
   }
   pinnedPlacement(): PopupPlacement | undefined {
     return this.placement
@@ -691,6 +757,55 @@ export class Popup {
     if (!this.host.matches(":popover-open")) this.host.showPopover();
     this.position();
   }
+  private enableWindowResizing(resize: (width: number, height: number) => Promise<void>) {
+    const grip = el("div", "resize-handle resize-se window-resize-grip");
+    grip.title = "Drag to resize pop-out window";
+    this.shadow.append(grip);
+    let start: { id: number; x: number; y: number; width: number; height: number } | undefined;
+    let pending: { width: number; height: number } | undefined;
+    let lastX = 0, lastY = 0;
+    let resizing = false;
+    const move = async (event: PointerEvent) => {
+      if (!start || start.id !== event.pointerId) return;
+      if (event.screenX === lastX && event.screenY === lastY) return;
+      lastX = event.screenX;
+      lastY = event.screenY;
+      pending = {
+        width: Math.max(1, Math.round(start.width + event.screenX - start.x)),
+        height: Math.max(1, Math.round(start.height + event.screenY - start.y)),
+      };
+      if (resizing) return;
+      resizing = true;
+      try {
+        // Native resizes are asynchronous. Apply the latest pointer position last.
+        while (pending && !this.closed) {
+          const { width, height } = pending;
+          pending = undefined;
+          await resize(width, height);
+        }
+      } catch (error) {
+        this.layoutStatus.textContent = "Could not resize window. " + messageOf(error);
+      } finally {
+        resizing = false;
+      }
+    };
+    grip.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      start = { id: event.pointerId, x: event.screenX, y: event.screenY,
+        width: window.outerWidth, height: window.outerHeight };
+      lastX = start.x;
+      lastY = start.y;
+      grip.setPointerCapture(event.pointerId);
+    });
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", event => {
+      if (!start || event.pointerId !== start.id) return;
+      void move(event);
+      grip.releasePointerCapture(event.pointerId);
+    });
+    grip.addEventListener("lostpointercapture", () => { start = undefined; });
+  }
   private enableResizing(content: HTMLElement) {
     for (const edge of ["n", "e", "s", "w", "ne", "se", "sw", "nw"]) {
       const handle = el("div", `resize-handle resize-${edge}`);
@@ -708,8 +823,8 @@ export class Popup {
         this.resizeBounds = bounds;
         this.settings = {
           ...this.settings,
-          popupWidth: Math.max(320, Math.round(bounds.width / this.scale)),
-          popupHeight: Math.max(480, Math.round(bounds.height / this.scale)),
+          popupWidth: Math.max(CARD_TOOLTIP_MIN.minWidth, Math.round(bounds.width / this.scale)),
+          popupHeight: Math.max(CARD_TOOLTIP_MIN.minHeight, Math.round(bounds.height / this.scale)),
         };
         if (this.placement) {
           this.placement.left = bounds.left;
@@ -876,6 +991,8 @@ export class Popup {
     if (this.closed) return;
     const gap = 12 * this.scale;
     this.host.toggleAttribute("data-compact", innerHeight / this.scale <= 740);
+    this.host.toggleAttribute("data-short", this.host.clientHeight / this.scale < 360);
+    if (this.detached) return;
     if (this.settings.fullScreenCenteredOnOpen) {
       this.applySize();
       const viewport = this.visibleViewport();
@@ -1349,6 +1466,7 @@ export class Popup {
     this.renderMarket();
   }
   setSettings(settings: Settings) {
+    if (this.popOutButton) this.popOutButton.hidden = !settings.enablePopOuts;
     this.scalePicker.setPercent(settings.tooltipUiScale);
     if (settings.fullScreenCenteredOnOpen || tooltipScale(settings.tooltipUiScale, settings.lockTooltipToBrowserZoom, this.browserZoom) !== this.scale)
       this.finishInteraction?.();
@@ -2077,13 +2195,19 @@ export class Popup {
       // The click requests navigation independently of the hover popup's lifetime.
       // Respect a later page navigation while the ownership check was pending.
       if (location.href === sourceUrl) {
+        const destination = this.windowControls;
+        if (action === "gift" && destination && "navigate" in destination) {
+          await destination.navigate("", { copy: owned, account: accountKey });
+          return;
+        }
         const path =
           action === "sell"
             ? sellPath(owned)
             : action === "trade"
               ? tradePath(owned)
               : giftPath(owned, accountKey);
-        location.assign(path);
+        if (destination && "navigate" in destination) await destination.navigate(path);
+        else location.assign(path);
       }
     } catch (error) {
       this.status.className = "album-status error";

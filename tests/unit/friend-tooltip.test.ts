@@ -78,7 +78,7 @@ it("bounds friend layout preferences and rejects invalid imported values", () =>
     expect(() => validateBackup(backup)).toThrow();
   }
 });
-it("routes friend layouts independently with smaller dimension limits", () => {
+it("validates card and friend layouts with their respective dimension limits", () => {
   expect(isRequest({ op: "friendPopupState", requestId: "a" })).toBe(true);
   expect(
     isRequest({
@@ -96,9 +96,9 @@ it("routes friend layouts independently with smaller dimension limits", () => {
     isRequest({
       op: "popupLayout",
       requestId: "a",
-      change: { width: 240, height: 160 },
+      change: { width: 160, height: 120 },
     }),
-  ).toBe(false);
+  ).toBe(true);
   for (const change of [
     { width: 239 },
     { height: 159 },

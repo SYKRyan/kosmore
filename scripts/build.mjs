@@ -64,5 +64,5 @@ await build({
 await build({
   ...common,
   publicDir: "public",
-  build: { ...common.build, rollupOptions: { input: resolve("options.html") } },
+  build: { ...common.build, rollupOptions: { input: [resolve("options.html"), resolve("tooltip.html")] } },
 });

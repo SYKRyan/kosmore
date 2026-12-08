@@ -79,8 +79,8 @@ it("bounds resizing to the screen and usable minimum dimensions", () => {
     viewport = { width: 900, height: 900 };
   expect(resizedBounds(start, "se", -9999, -9999, viewport)).toEqual({
     ...start,
-    width: 320,
-    height: 480,
+    width: 160,
+    height: 120,
   });
   expect(resizedBounds(start, "nw", -9999, -9999, viewport)).toEqual({
     left: 12,
