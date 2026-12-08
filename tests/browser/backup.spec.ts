@@ -53,6 +53,7 @@ function sourceValues(): StoredValues {
         },
       },
       salesLastSaleAdjustment: -1.25,
+      salesPricingFunctions: [{ name: "FloorPrice", description: "Starting price", returns: "decimal", source: "return 12;" }],
       salesPricingPolicies: [{ id: "policy-1", name: "Standard", isDefault: true, rules: [
         { id: "floor", name: "Floor", enabled: false }, { id: "median", name: "Median", enabled: true },
       ] }],
@@ -69,8 +70,8 @@ function sourceValues(): StoredValues {
     "kosmore.cardNotes.otherplayer.99": note("Other account's card note"),
   };
 }
-async function launch() {
-  const path = await mkdtemp(resolve(tmpdir(), "kosmore-backup-test-"));
+async function launch(existingProfile?: string) {
+  const path = existingProfile ?? await mkdtemp(resolve(tmpdir(), "kosmore-backup-test-"));
   const browser = await launchTestBrowser(path, {
     channel: "chromium",
     headless: true,
@@ -230,6 +231,8 @@ test("Policy Save alone persists a new policy across an extension reload and exp
   await editor.getByRole("button", { name: "New Rule" }).click();
   const rule = options.getByRole("dialog", { name: "New Rule" });
   await rule.getByLabel("Rule name").fill("Floor");
+  await rule.getByRole("tab", { name: "Expression Editor" }).click();
+  await rule.getByLabel("Rule script").fill("return FloorPrice();");
   await rule.getByRole("switch", { name: "Enabled" }).uncheck();
   await rule.getByRole("button", { name: "Save" }).click();
   await editor.getByRole("button", { name: "Save" }).click();
@@ -243,10 +246,11 @@ test("Policy Save alone persists a new policy across an extension reload and exp
     { name: "Overnight", isDefault: true, rules: [{ name: "Floor", enabled: false }] },
   ]);
   expect(backup.settings.salesLastSaleAdjustment).toBe(-1.25);
-  await options.close();
-  const restarted = context.waitForEvent("serviceworker");
-  await worker.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 0); });
-  worker = await restarted;
+  expect(backup.settings.salesPricingFunctions).toMatchObject([{name:"FloorPrice",source:"return 12;"}]);
+  await context.close();
+  const restarted = await launch(profile);
+  context = restarted.browser;
+  worker = restarted.background;
   options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
   await options.getByRole("button", { name: "Edit Overnight" }).click();
@@ -254,6 +258,7 @@ test("Policy Save alone persists a new policy across an extension reload and exp
   await expect(options.getByRole("switch", { name: "Enable Floor" })).not.toBeChecked();
   expect((await snapshot())[SETTINGS_KEY]).toMatchObject({
     salesPricingPolicies: backup.settings.salesPricingPolicies,
+    salesPricingFunctions: backup.settings.salesPricingFunctions,
   });
 });
 

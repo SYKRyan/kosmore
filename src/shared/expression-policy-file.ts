@@ -23,6 +23,7 @@ export interface PolicyFileFeature<T> {
   key: string;
   catalog: Catalog;
   readSettings: (value: unknown) => T;
+  readFunctionCatalog?: (value: unknown) => Catalog;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -68,10 +69,11 @@ function readPolicy(value: unknown, catalog: Catalog): SharedExpressionPolicy {
   return { ...readDetails(value, "policy"), rules };
 }
 
-export function exportExpressionPolicy<T>(feature: PolicyFileFeature<T>, policy: SharedExpressionPolicy, settings: T) {
+export function exportExpressionPolicy<T>(feature: PolicyFileFeature<T>, policy: SharedExpressionPolicy, settings: T, functions?: unknown[]) {
   // Project onto the portable fields. IDs and the local default are account-specific.
   return JSON.stringify({
-    format, version: 1, feature: feature.key,
+    format, version: functions?.length ? 2 : 1, feature: feature.key,
+    ...(functions?.length && { functions }),
     policy: readPolicy(policy, feature.catalog), settings: feature.readSettings(settings),
   }, null, 2);
 }
@@ -84,7 +86,8 @@ export function importExpressionPolicy<T>(feature: PolicyFileFeature<T>, content
     throw new Error("Choose a valid JSON policy file.");
   }
   if (!record(file) || file.format !== format) throw new Error("Choose a KosMore expression policy file.");
-  if (file.version !== 1) throw new Error("This policy file version is unsupported.");
+  if (file.version !== 1 && !(file.version === 2 && Array.isArray(file.functions) && feature.readFunctionCatalog)) throw new Error("This policy file version is unsupported.");
   if (file.feature !== feature.key) throw new Error("This policy was exported for a different feature.");
-  return { policy: readPolicy(file.policy, feature.catalog), settings: feature.readSettings(file.settings) };
+  const catalog = file.version === 2 ? feature.readFunctionCatalog!(file.functions) : feature.catalog;
+  return { policy: readPolicy(file.policy, catalog), settings: feature.readSettings(file.settings) };
 }

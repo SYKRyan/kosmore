@@ -1,6 +1,6 @@
 /** Compact icons for the card tooltip's tabs and settings control. */
 export function tooltipIcon(
-  kind: "market" | "history" | "trade" | "notes" | "settings",
+  kind: "market" | "history" | "trade" | "notes" | "settings" | "zoom-in",
   size = 20,
 ): SVGSVGElement {
   if (kind === "trade") return cardIcon("friend", size);
@@ -31,6 +31,7 @@ export function tooltipIcon(
     "d",
     {
       market: "m3 22 7-7 4 4 8-8 M17 11h5v5",
+      "zoom-in": "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z M15 15l6 6 M7 10h6 M10 7v6",
       notes: "M14 3H5v18h14v-9 M8 8h3 M8 13h3 M8 17h7 m-2-8 7-7 2 2-7 7-3 1Z",
       settings:
         "M10.54 4.64 L10.05 2.19 L13.95 2.19 L13.46 4.64 L16.17 5.76 L17.56 3.69 L20.31 6.44 L18.24 7.83 L19.36 10.54 L21.81 10.05 L21.81 13.95 L19.36 13.46 L18.24 16.17 L20.31 17.56 L17.56 20.31 L16.17 18.24 L13.46 19.36 L13.95 21.81 L10.05 21.81 L10.54 19.36 L7.83 18.24 L6.44 20.31 L3.69 17.56 L5.76 16.17 L4.64 13.46 L2.19 13.95 L2.19 10.05 L4.64 10.54 L5.76 7.83 L3.69 6.44 L6.44 3.69 L7.83 5.76Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
@@ -42,7 +43,7 @@ export function tooltipIcon(
 
 /** Compact outline icons for action buttons. */
 export function headerIcon(
-  kind: "refresh" | "close" | "trash" | "unpin",
+  kind: "refresh" | "close" | "trash" | "unpin" | "pop-out",
   size = 16,
 ): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -64,6 +65,7 @@ export function headerIcon(
     {
       refresh: "M3 12a9 9 0 0 1 15.36-6.36L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-15.36 6.36L3 16 M3 21v-5h5",
       close: "M6 6l12 12 M18 6 6 18",
+      "pop-out": "M14 3h7v7 M21 3l-10 10 M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
       unpin: "M12 10l3-3 1-4 5 5-4 1-2 2 M14 16l-2 2-6-6 2-2 M9 15l-6 6 M3 3l18 18",
       trash: "M3 6h18 M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2 M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14 M10 10v7 M14 10v7",
     }[kind],

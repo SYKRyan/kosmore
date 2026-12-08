@@ -6,9 +6,9 @@ import { ListingCacheService } from "../shared/listing-cache";
 import {
   discountBase,
   pricingValues,
+  availabilityFields,
   type PricingData,
 } from "../shared/pricing-card";
-import { compile } from "../shared/expressions";
 import {
   decimal,
   decimalText,
@@ -183,7 +183,8 @@ export function pricingTest(
     summary.replaceChildren();
     boxes.length = 0;
     trace.replaceChildren();
-    for (const rule of policy().rules) {
+    const prepared = preparePolicy(policy(), settings().salesPricingFunctions);
+    for (const { rule, compiled, error } of prepared.rules) {
       const box = el("section", "test-rule"),
         header = el("header"),
         icon = el("span", "test-icon", "○"),
@@ -194,12 +195,8 @@ export function pricingTest(
       header.append(icon, el("strong", "", rule.name), status);
       definition.append(el("summary", "", "Rule expression"));
       try {
-        definition.append(
-          visualBuilder(
-            compile(rule.expression?.source ?? "", pricingCatalog).body,
-            pricingCatalog,
-          ),
-        );
+        if (!compiled) throw new Error(error);
+        definition.append(visualBuilder(compiled.body, prepared.catalog));
       } catch (error) {
         definition.append(el("p", "error", (error as Error).message));
       }
@@ -212,6 +209,16 @@ export function pricingTest(
   }
   function initializeFields(overrides: Values = {}) {
     values = { ...baseline, ...overrides };
+    const guards = new Map<string, HTMLSelectElement | HTMLInputElement>();
+    function refreshGuards() {
+      for (const [name, value] of Object.entries(availabilityFields(values))) {
+        const control = guards.get(name);
+        if (control?.disabled) {
+          values[name] = value;
+          control.value = String(value);
+        }
+      }
+    }
     fields.replaceChildren();
     for (const [name, field] of Object.entries(pricingCatalog.fields)) {
       if (name === "CurrentPrice") continue;
@@ -246,6 +253,7 @@ export function pricingTest(
           name.slice(5).replace(/([a-z])([A-Z])/g, "$1 $2"),
         ),
       );
+      if (Object.hasOwn(availabilityFields(values), name)) guards.set(name, input);
       enable.onchange = () => {
         input.disabled = !enable.checked;
         if (enable.checked) input.focus();
@@ -254,6 +262,7 @@ export function pricingTest(
           input.value = format(values[name] ?? null);
           input.setCustomValidity("");
         }
+        refreshGuards();
         resetTrace();
       };
       input.oninput = () => {
@@ -273,6 +282,7 @@ export function pricingTest(
             v = parsed;
           }
           values[name] = v;
+          refreshGuards();
           input.setCustomValidity("");
         } catch (error) {
           input.setCustomValidity((error as Error).message);
@@ -282,6 +292,7 @@ export function pricingTest(
       row.append(caption, input);
       fields.append(row);
     }
+    refreshGuards();
   }
   async function choose() {
     const version = ++selection;
@@ -327,8 +338,9 @@ export function pricingTest(
       }
     resetTrace();
     const version = revision;
+    const prepared = preparePolicy(policy(), settings().salesPricingFunctions);
     const iterator = runPolicy(
-      preparePolicy(policy()),
+      prepared,
       { ...values },
       settings(),
     );
@@ -375,7 +387,7 @@ export function pricingTest(
           line = el("div", "trace-decision");
         line.append(el("span", "decision-branch", decision.branch));
         if (decision.condition)
-          line.append(readOnlyOperand(decision.condition, pricingCatalog));
+          line.append(readOnlyOperand(decision.condition, prepared.catalog));
         if (decision.result) {
           const result = el("strong", "decision-result", decision.result);
           result.dataset.result = decision.result;

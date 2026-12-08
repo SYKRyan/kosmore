@@ -1,4 +1,5 @@
 import { button, el } from "../content/ui";
+import { reorderButtons } from "./reorder-buttons";
 import { headerIcon } from "../content/icons";
 import { segmentedControl } from "./segmented-control";
 import { PricingPolicySettings } from "./pricing-policy-settings";
@@ -305,27 +306,15 @@ export class SalesSettings {
       remove.title = `Remove price ${price}`;
       remove.setAttribute("aria-label", `Remove price ${index + 1}`);
       actions.append(remove);
-      for (const [delta, direction, arrow] of [
-        [-1, "up", "↑"],
-        [1, "down", "↓"],
-      ] as const) {
-        const destination = index + delta;
-        const move = button(arrow, () => {
-          const prices = [...this.prices];
-          [prices[index], prices[destination]] = [
-            prices[destination],
-            prices[index],
-          ];
+      actions.append(...reorderButtons(this.prices, index,
+        (prices, _, destination) => {
           this.setQuickPrices(prices);
           this.quickList.children[destination]
             ?.querySelector<HTMLButtonElement>("[data-move]:not(:disabled)")
             ?.focus();
-        }, "small ghost");
-        move.dataset.move = direction;
-        move.disabled = destination < 0 || destination >= this.prices.length;
-        move.setAttribute("aria-label", `Move price ${index + 1} ${direction}`);
-        actions.append(move);
-      }
+        },
+        direction => `Move price ${index + 1} ${direction}`,
+      ));
       row.append(el("strong", "quick-price-value", String(price)), actions);
       this.quickList.append(row);
     }

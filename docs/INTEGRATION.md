@@ -49,6 +49,10 @@ Private listings expire independently. The batch response supplies `myListingsSt
 
 Starting prices use micro-Kosmo strings. Submission times and erasure cutoffs use Unix milliseconds. On the next pull, the generation change and cutoff prevent an offline browser from uploading erased records again. The sync carries confirmed prices only. Notes, album pins, and settings move through the backup file. [Listing sync](../src/listing-history-sync.ts) · [Two-profile fixture](../tests/browser/listing-history.spec.ts)
 
+## Extension release checks
+
+The service worker reads the latest published GitHub release for `SYKRyan/kosmore` without credentials. It accepts a numeric release tag, compares it with the installed manifest version, and caches the result in `chrome.storage.local` under `kosmore.githubRelease`. Visible Kosmora navigation can trigger an automatic check every 30 minutes. Concurrent checks share one request. A manual **Check for updates** in Settings bypasses the interval and honors GitHub’s rate-limit retry time. The navigation download icon and the Settings **New version available** link open the release page. The user installs the unpacked update. [Release checker](../src/release-check.ts) · [Navigation controls](../src/content/release-navigation.ts) · [Settings controls](../src/options/release-footer.ts)
+
 ## Native Kosmora requests
 
 The following routes belong to Kosmora's game client. In particular, the price-history row describes a response the extension can observe while the game loads it. Shared market reads use the Services batch above. The native DOM and transport observations below were originally recorded in November 2026.
@@ -160,7 +164,19 @@ On an explicit badge click, the controller rechecks the live field identity and 
 
 **Every Card → Quick Prices** offers the market and history sources enabled for both display and click-to-set, plus Discount when configured. A bulk action reveals filtered rows and applies the source to each editable starting-price field. Each row tracks its last successful source and amount and keeps separate warnings for unavailable sources. A later manual edit clears that row’s feedback. The per-card fixed presets are available on both sell screens. Custom Pricing runs the chosen policy against each copy and applies its effective minimum after the last successful return. The Settings tester uses the same evaluator with cached values and local overrides. [Batch controls](../src/content/batch-quick-prices.ts) · [Row handling](../src/content/sales-overlays.ts) · [Policy evaluator](../src/shared/pricing-evaluator.ts)
 
-The expression engine takes a feature catalog that defines field types, functions, and the expected return type. Custom Pricing supplies a decimal-return catalog and builds a snapshot for the selected copy. The tester reads local collection and market caches and applies temporary overrides to its snapshot. Shared policy files carry a format version and feature identifier. Import validates expressions against the receiving catalog and gives each imported policy and rule a fresh local ID. [Custom Pricing guide](CUSTOM-PRICING.md) · [Pricing snapshot](../src/shared/pricing-card.ts) · [Shared policy format](../src/shared/expression-policy-file.ts)
+### Pricing expressions and portable files
+
+The pricing snapshot derives four booleans from the values used by rules. `HasActiveListings` checks the unexpired listing count for the selected finish, `HasFamilies` checks the family list, `HasInterest` checks for a positive interest count, and `HasMyLastListing` checks for a recorded starting price under the active account and subject. Each is exposed under `Card.` and defaults to false when its input is unavailable. The tester recomputes these fields from overridden inputs and respects direct overrides. [Pricing snapshot](../src/shared/pricing-card.ts) · [Settings tester](../src/options/pricing-test.ts)
+
+Settings stores the shared function library in `salesPricingFunctions`. The compiler registers names and return types before resolving function bodies, rejects circular calls, and collects fields used through nested calls by enabled rules. Sell Single, Sell Several, and the tester evaluate zero-argument functions with the caller’s card values and current rule price. Rules return decimals. Functions declare a boolean, decimal, or text result. The tokenizer recognizes `//` line comments outside quoted strings. Comments are ignored for evaluation and dependency discovery. Function renames rewrite call tokens, preserving comment and string contents. [Expression engine](../src/shared/expressions.ts) · [Function library](../src/shared/pricing-functions.ts) · [Policy evaluator](../src/shared/pricing-evaluator.ts)
+
+| Portable JSON | Contents |
+| --- | --- |
+| `kosmore.expression-policy`, version 1 | A `custom-pricing` policy with ordered rules and pricing settings. This remains the export format for policies without function dependencies. |
+| `kosmore.expression-policy`, version 2 | The same policy fields plus a `functions` array containing every reachable custom function, including calls from disabled rules. |
+| `kosmore.pricing-function`, version 1 | The root function’s `name` and a `functions` array containing its definition and transitive dependencies. Each definition has `name`, `description`, `returns`, and `source`. |
+
+Import validates the bundled definitions and their callers before saving. Identical functions are reused. A conflicting incoming name receives a numeric suffix, and imported calls are rewritten to retain their behavior. An imported policy and its rules receive fresh local IDs. Its library changes remain staged throughout draft editing and testing and commit with the policy on Save. [Portable file handling](../src/shared/pricing-policy-file.ts) · [Custom Pricing guide](CUSTOM-PRICING.md)
 
 ## Private card notes and popup layout
 
@@ -217,6 +233,8 @@ The local store retains up to 20,000 observations for 35 days and excludes them 
 The browser fixtures exercise a cold Services read followed by reuse across tabs, copied-link completion in the originating browser profile, and two-profile listing sync after offline changes and erasure. Run `pnpm build` followed by `pnpm test:browser services-cache.spec.ts copy-link.spec.ts listing-history.spec.ts` with Playwright's Chromium installed. These tests use synthetic accounts and responses. Live deployment configuration, provider consent, and real album writes require separate verification.
 
 ## Backup and restore
+
+Format-version-1 backups include the entire saved function library, including unreferenced definitions. Preview shows the incoming counts of pricing policies and functions. Merge matches policies by ID, keeps destination-only policies, and resolves function name conflicts using the same rules as a policy import. Replace restores the incoming library. For a legacy backup without `salesPricingFunctions`, Merge retains local definitions and Replace uses an empty library. [Backup implementation](../src/shared/backup.ts)
 
 The settings utility exports a versioned UTF-8 `kosmore-backup` JSON document with `formatVersion: 1`, `exportedAt`, `extensionVersion`, normalized `settings`, `marketFinishes`, `friendReminders` (`account`, `friend`, `value`), and `cardNotes` (`account`, `subjectId`, `value`). All saved accounts and reminders are included without querying current game sessions, friends, albums, or catalogs. Authentication, caches, unknown storage keys, and per-tab session layout are excluded. The file contains readable private notes; export reads persisted values rather than settings drafts. Existing supported note/settings schema versions remain independent of the backup format version.
 

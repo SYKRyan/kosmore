@@ -47,6 +47,18 @@ function simulate(p: PricingPolicy, values = card, settings = defaults()) {
   return { ...next.value, events };
 }
 describe("expression language", () => {
+  it("limits builder moves to sibling statements and refreshes both arrows after a move", () => {
+    const editor = expressionEditor("if (true) { return 1; return 2; return 3; }", pricingCatalog);
+    const moves = (direction: string) => [...editor.builder.querySelectorAll<HTMLButtonElement>(`[data-move="${direction}"]`)];
+    // The outer if is alone. Its three returns have their own ordering.
+    expect(moves("up").map(control => control.disabled)).toEqual([true, true, false, false]);
+    expect(moves("down").map(control => control.disabled)).toEqual([true, false, false, true]);
+    moves("up")[1].click();
+    moves("down")[1].click();
+    expect(editor.source()).toContain("return 2;\n    return 1;\n    return 3;");
+    moves("up")[2].click();
+    expect(editor.source()).toContain("return 1;\n    return 2;\n    return 3;");
+  });
   it("lets a builder user select a field and restricts comparisons to its type", () => {
     const editor = expressionEditor('if (Card.Serial > 1) { return 2; }', pricingCatalog);
     expect(editor.builder.querySelector("select")).toBeNull();
@@ -61,6 +73,28 @@ describe("expression language", () => {
     input.value = "Rare";input.dispatchEvent(new Event("input"));
     expect(evaluate(compile(editor.source(),pricingCatalog).body,pricingCatalog,card)).toBe(decimal("2"));
   });
+  it("keeps line comments through visual edits and ignores their contents during evaluation", () => {
+    const script = [
+      "// Pricing notes {",
+      'if (Card.Name == "https://example") { // selected card',
+      "  return 12 / 2; // divide by two",
+      "} else {",
+      "  // leave the price alone",
+      "}",
+      "// end",
+    ].join("\n");
+    const compiled = compile(script, pricingCatalog);
+    expect(evaluate(compiled.body, pricingCatalog, {"Card.Name":"https://example"})).toBe(decimal("6"));
+    expect(compiled.fields).toEqual(new Set(["Card.Name"]));
+    const branch = compiled.body[0];
+    if (branch.kind !== "if") throw new Error("Expected a conditional");
+    branch.branches[0].body.push({kind:"return", value:{kind:"literal",text:"7"}});
+    const updated = printScript(compiled.body);
+    expect(updated.match(/\/\/ (?:Pricing notes \{|selected card|divide by two|leave the price alone|end)/g)).toHaveLength(5);
+    expect(compile(updated,pricingCatalog).body).toEqual(compiled.body);
+    expect(() => compile('return "unclosed // comment', pricingCatalog)).toThrow(/Unclosed/);
+  });
+
   it("round trips nested branches, exact decimals, properties, lists and calls", () => {
     const source =
       'if (Contains(Card.Families, "Art")) { if (!Card.IsShiny) { return Avg(0.1, 0.2); } } else if (Card.IsQuest) { return 2; } else { return Card.Median; }';

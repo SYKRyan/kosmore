@@ -1,22 +1,34 @@
 import { el, button } from "../content/ui";
+import { materialIcon } from "../content/material-icon";
 import {
   compile,
+  tokens,
   printScript,
+  SCRIPT_INDENT,
   ExpressionError,
   type Statement,
 } from "../shared/expressions";
 import type { Catalog } from "../shared/expression-values";
 import { expressionCodeSurface } from "./expression-code-surface";
 import { visualBuilder } from "./expression-builder";
+import { rewriteCalls } from "../shared/pricing-functions";
 
-export function expressionEditor(initial: string, catalog: Catalog) {
+export interface FunctionActions {
+  edit(name?: string): void;
+  importFile(file: File): Promise<void>;
+}
+let editorSequence = 0;
+export function expressionEditor(initial: string, initialCatalog: Catalog, actions?: FunctionActions, label = "Rule script") {
+  const catalog = { ...initialCatalog };
+  const id = "expression-" + ++editorSequence;
   const builder = el("div"),
     script = el("div", "expression-editor"),
     workspace = el("div", "expr-workspace");
   const input = el("textarea"),
     diagnostic = el("p", "error");
-  const { stage, paint } = expressionCodeSurface(input, catalog);
-  input.setAttribute("aria-label", "Rule script");
+  const surface = expressionCodeSurface(input, catalog);
+  const { stage, paint } = surface;
+  input.setAttribute("aria-label", label);
   input.spellcheck = false;
   input.wrap = "off";
   const keys = el(
@@ -24,7 +36,7 @@ export function expressionEditor(initial: string, catalog: Catalog) {
     "expr-key-hint",
     "Ctrl+Space for suggestions · Tab or Enter to accept · Tab to indent · Esc then Tab to leave",
   );
-  keys.id = "expression-key-hint";
+  keys.id = id + "-key-hint";
   input.setAttribute("aria-describedby", keys.id);
   diagnostic.setAttribute("role", "status");
   const discovery = el("aside", "expr-discovery"),
@@ -32,7 +44,7 @@ export function expressionEditor(initial: string, catalog: Catalog) {
     items = el("div", "expr-items");
   const paneTitle = "Fields and functions";
   discovery.setAttribute("aria-label", paneTitle);
-  discovery.id = "expression-discovery";
+  discovery.id = id + "-discovery";
   const toggle = button(
     paneTitle,
     () => {
@@ -72,21 +84,43 @@ export function expressionEditor(initial: string, catalog: Catalog) {
   };
   search.placeholder = "Search fields and functions";
   search.setAttribute("aria-label", search.placeholder);
-  const catalogItems = [
+  const getItems = () => [
     ...Object.entries(catalog.fields).map(([key, f]) => ({
       key,
       signature: key + " · " + f.type,
       detail: f.description,
       insert: key,
+      group: "Fields",
     })),
     ...Object.entries(catalog.functions).map(([key, f]) => ({
       key,
       signature:
-        key + "(" + f.args.join(", ") + (f.variadic ? ", …" : "") + ")",
+        key + "(" + f.args.join(", ") + (f.variadic ? ", …" : "") + ")" + (f.script ? " · " + f.result : ""),
       detail: f.description,
-      insert: key + "(",
+      insert: key + (f.script ? "()" : "("),
+      group: f.script ? "My Functions" : "Functions",
     })),
   ];
+  let catalogItems = getItems();
+  const functionTools = el("div", "expr-function-tools");
+  const file = el("input");
+  file.type = "file";
+  file.accept = ".json,application/json";
+  file.hidden = true;
+  const fileError = el("p", "error");
+  fileError.setAttribute("role", "alert");
+  if (actions) {
+    functionTools.append(button("Import Function", () => file.click()), button("New Function", () => actions.edit()));
+    discovery.append(file, fileError);
+    file.onchange = async () => {
+      const selected = file.files?.[0];
+      file.value = "";
+      fileError.textContent = "";
+      if (!selected) return;
+      try { await actions.importFile(selected); }
+      catch (error) { fileError.textContent = (error as Error).message; }
+    };
+  }
   let tree: Statement[] = [],
     lastValid = "",
     problem = "",
@@ -96,7 +130,7 @@ export function expressionEditor(initial: string, catalog: Catalog) {
   let completion:
     | { start: number; end: number; caret: number; anchorEnd: number }
     | undefined;
-  items.id = "expression-catalog-options";
+  items.id = id + "-options";
   items.setAttribute("role", "listbox");
   items.setAttribute("aria-label", paneTitle);
   for (const control of [input, search]) {
@@ -140,12 +174,17 @@ export function expressionEditor(initial: string, catalog: Catalog) {
         : (i.signature + " " + i.detail).toLowerCase().includes(needle),
     );
     items.replaceChildren();
+    const library = actions && !fromCode ? el("div") : undefined;
+    if (library) {
+      // Keep keyboard option order aligned with the library at the top of the sidebar.
+      offered.sort((a, b) => Number(b.group === "My Functions") - Number(a.group === "My Functions"));
+      library.append(el("strong", "expr-group", "My Functions"));
+      items.append(library);
+    }
     let previousGroup = "";
     offered.forEach((item, index) => {
-      const group = Object.hasOwn(catalog.fields, item.key)
-        ? "Fields"
-        : "Functions";
-      if (group !== previousGroup) {
+      const group = item.group;
+      if (group !== previousGroup && !(library && group === "My Functions")) {
         items.append(el("strong", "expr-group", group));
         previousGroup = group;
       }
@@ -159,8 +198,17 @@ export function expressionEditor(initial: string, catalog: Catalog) {
         el("span", "expr-signature", item.signature),
         el("small", "", item.detail),
       );
-      items.append(row);
+      if (library && actions && group === "My Functions") {
+        const entry = el("div", "expr-function-entry");
+        const edit = button("", () => actions.edit(item.key), "icon-edit");
+        edit.append(materialIcon("edit"));
+        edit.title = "Edit function " + item.key;
+        edit.setAttribute("aria-label", edit.title);
+        entry.append(row, edit);
+        library.append(entry);
+      } else items.append(row);
     });
+    library?.append(functionTools);
     if (!offered.length)
       items.append(el("p", "hint", "No matching fields or functions."));
     items.scrollTop = 0;
@@ -185,7 +233,10 @@ export function expressionEditor(initial: string, catalog: Catalog) {
       completion.anchorEnd === input.selectionEnd;
     const start = validRange ? completion!.start : input.selectionStart;
     let end = validRange ? completion!.end : input.selectionEnd;
-    if (item.insert.endsWith("(") && input.value[end] === "(") end++;
+    if (input.value[end] === "(") {
+      if (item.insert.endsWith("()")) end += input.value[end + 1] === ")" ? 2 : 1;
+      else if (item.insert.endsWith("(")) end++;
+    }
     input.setRangeText(item.insert, start, end, "end");
     close();
     if (workspace.classList.contains("pane-open")) showDiscovery(false);
@@ -195,6 +246,10 @@ export function expressionEditor(initial: string, catalog: Catalog) {
   function suggest(all = false) {
     const caret = input.selectionStart,
       anchorEnd = input.selectionEnd;
+    if (surface.inCommentOrString(caret)) {
+      if (completion) close();
+      return;
+    }
     const prefix =
       caret === anchorEnd
         ? (input.value.slice(0, caret).match(/[A-Za-z_][\w.]*$/)?.[0] ?? "")
@@ -272,6 +327,21 @@ export function expressionEditor(initial: string, catalog: Catalog) {
     update();
     suggest();
   };
+  input.addEventListener("beforeinput", event => {
+    if (!event.cancelable || event.isComposing || input.selectionStart !== input.selectionEnd ||
+        !["insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
+    const edit = surface.branchNewline(input.selectionStart);
+    if (!edit) return;
+    event.preventDefault();
+    input.setSelectionRange(edit.from, edit.to);
+    // Chromium records this as one native undo step.
+    if (!document.execCommand?.("insertText", false, edit.insert)) {
+      input.setRangeText(edit.insert, edit.from, edit.to, "end");
+      update();
+    }
+    input.setSelectionRange(edit.caret, edit.caret);
+    close();
+  });
   let releaseTab = false;
   input.onkeydown = (e) => {
     if (e.key === "Escape") {
@@ -301,7 +371,7 @@ export function expressionEditor(initial: string, catalog: Catalog) {
         text = input.value,
         direction = input.selectionDirection;
       if (!e.shiftKey && start === end)
-        input.setRangeText("  ", start, end, "end");
+        input.setRangeText(SCRIPT_INDENT, start, end, "end");
       else {
         const from = text.slice(0, start).lastIndexOf("\n") + 1;
         const last = end > start && text[end - 1] === "\n" ? end - 1 : end;
@@ -309,9 +379,11 @@ export function expressionEditor(initial: string, catalog: Catalog) {
           to = newline === -1 ? text.length : newline;
         const lines = text.slice(from, to).split("\n"),
           delta = (line: string) =>
-            e.shiftKey ? -(line.match(/^(?: {1,2}|\t)/)?.[0].length ?? 0) : 2;
+            e.shiftKey
+              ? -(line.slice(0, SCRIPT_INDENT.length).match(/^(?: +|\t)/)?.[0].length ?? 0)
+              : SCRIPT_INDENT.length;
         const adjusted = lines
-          .map((line) => (e.shiftKey ? line.slice(-delta(line)) : "  " + line))
+          .map((line) => (e.shiftKey ? line.slice(-delta(line)) : SCRIPT_INDENT + line))
           .join("\n");
         input.setRangeText(adjusted, from, to);
         const left = Math.max(from, start + delta(lines[0]));
@@ -365,6 +437,32 @@ export function expressionEditor(initial: string, catalog: Catalog) {
   return {
     builder,
     script,
+    raw: () => input.value,
+    refresh(next: Catalog, names: ReadonlyMap<string,string> = new Map()) {
+      Object.assign(catalog, next);
+      const start = input.selectionStart, end = input.selectionEnd;
+      const source = rewriteCalls(input.value, names);
+      if (source !== input.value) {
+        // Apply individual token edits backwards so the selection follows renamed calls.
+        const before = tokens(input.value), after = tokens(source);
+        let left = start, right = end;
+        for (let i = before.length - 1; i >= 0; i--) {
+          const { at, text } = before[i];
+          if (text === after[i].text) continue;
+          const delta = after[i].text.length - text.length;
+          const shift = (pos: number) => pos <= at ? pos : pos >= at + text.length ? pos + delta : at + Math.min(pos - at, after[i].text.length);
+          left = shift(left);
+          right = shift(right);
+        }
+        input.value = source;
+        input.setSelectionRange(left, right);
+      }
+      lastValid = rewriteCalls(lastValid, names);
+      try { tree = compile(lastValid, catalog).body; } catch { lastValid = ""; tree = []; }
+      catalogItems = getItems();
+      update();
+      close();
+    },
     source: () => {
       if (problem) throw new Error(problem);
       compile(input.value, catalog);

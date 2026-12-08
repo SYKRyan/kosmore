@@ -1,4 +1,5 @@
 import { button, el } from "../content/ui";
+import { reorderButtons } from "./reorder-buttons";
 import {
   infer,
   literalValue,
@@ -178,7 +179,7 @@ export function visualBuilder(
         options.push(["field:" + name, fieldLabel(name)]);
     for (const [name, f] of Object.entries(catalog.functions))
       if (f.result === "same" || matches(f.result))
-        options.push(["call:" + name, name + "(…)"]);
+        options.push(["call:" + name, name + (f.args.length ? "(…)" : "()")]);
     if (matches("decimal"))
       options.push(["math", "Calculation"], ["negative", "Negate number"]);
     if (matches("boolean"))
@@ -583,14 +584,12 @@ export function visualBuilder(
               );
           }
           if (alternative === undefined || alternative === 0) {
-            if (index > 0)
-              menu.append(
-                button("Move up", () => {
-                  [list[index - 1], list[index]] = [statement, list[index - 1]];
-                  changed();
-                }),
-              );
             menu.append(
+              ...reorderButtons(list, index, next => {
+                if (!canLeaveEditor()) return;
+                list.splice(0, list.length, ...next);
+                changed();
+              }),
               button("Remove " + statement.kind, () => {
                 list.splice(index, 1);
                 changed();

@@ -1,4 +1,5 @@
 import "./options.css";
+import { CARD_TOOLTIP_MIN } from "../shared/popup-layout";
 import { settingsReleaseControls } from "./release-footer";
 import { servicesConnection } from "./services-connection";
 import "../content/stat-box.css";
@@ -10,6 +11,7 @@ import { accountViews, collectionSwitches } from "../shared/collection-views";
 import { mergeViews, sameView } from "../shared/collection-write";
 import { settingsTabs } from "./settings-tabs";
 import { tooltipScaleControls } from "./tooltip-scale";
+import { TooltipPictureInPicture } from "../content/tooltip-picture-in-picture";
 import { segmentedControl } from "./segmented-control";
 import { appendCheckboxSetting } from "./checkbox-setting";
 import { SalesSettings, SALES_SETTINGS_KEYS } from "./sales-settings";
@@ -31,6 +33,7 @@ import {
   type Shortcut,
 } from "../shared/hotkeys";
 import { button, el, note } from "../content/ui";
+import { reorderButtons } from "./reorder-buttons";
 import { headerIcon, pinIcon } from "../content/icons";
 import {
   readSettings,
@@ -266,6 +269,64 @@ closeAfterAlbumAdd.addEventListener("change", () => {
 applyCloseToPinned.addEventListener("change", () => {
   draft.applyCloseBehaviorToPinnedTooltips = applyCloseToPinned.checked;
 });
+const enablePopOuts = el("input");
+enablePopOuts.type = "checkbox";
+const popOutLabel = el("label", "label settings-toggle", "Enable Pop Outs");
+popOutLabel.prepend(enablePopOuts);
+const popOutRow = el("div", "row");
+popOutRow.append(popOutLabel);
+const popOutModeRow = el("div", "row settings-subsetting");
+const popOutModes = segmentedControl<Settings["popOutMode"]>(
+  "tooltip-pop-out-mode", "Mode",
+  [["window", "Window"], ["pictureInPicture", "Picture-in-Picture"]],
+  mode => { draft.popOutMode = mode; },
+);
+const popOutModeHelp = el("div", "hint");
+popOutModeHelp.append(
+  el("div", "", "Window can be maximized and stays open when you navigate or close the tab that opened it."),
+  el("div", "", "Picture-in-Picture can be smaller and stays on top. It closes if its opening tab loads a new page, reloads, or closes. To browse freely in Kosmora, select Picture-in-Picture, click Open Tooltip here, and leave this Settings tab open."),
+);
+popOutModeHelp.id = "tooltip-pop-out-mode-help";
+popOutModes.group.setAttribute("aria-describedby", popOutModeHelp.id);
+const settingsPip = new TooltipPictureInPicture();
+const openStatus = el("span", "hint");
+openStatus.setAttribute("role", "status");
+openStatus.hidden = true;
+const openTooltip = button("Open Tooltip", async () => {
+  openStatus.hidden = true;
+  const usePip = draft.popOutMode === "pictureInPicture";
+  if (usePip && settingsPip.focusExisting()) return;
+  openTooltip.disabled = true;
+  let pip: Window | undefined;
+  try {
+    const scale = saved.tooltipUiScale;
+    const size = { width: Math.round(saved.popupWidth * scale / 100), height: Math.round(saved.popupHeight * scale / 100) };
+    const instance = usePip ? crypto.randomUUID() : undefined;
+    if (instance) pip = await settingsPip.open(size, instance);
+    const reply = await chrome.runtime.sendMessage({ op: "tooltipWindowOpen", ...size, scale, instance });
+    if (!reply?.value) throw new Error(reply?.error ?? "The tooltip could not be opened.");
+  } catch (error) {
+    pip?.close();
+    openStatus.textContent = messageOf(error);
+    openStatus.hidden = false;
+  } finally {
+    openTooltip.disabled = false;
+  }
+}, "ghost");
+const popOutActions = el("div", "pop-out-actions");
+popOutActions.append(popOutModes.group, openTooltip);
+popOutModeRow.append(el("span", "setting-name", "Mode"), popOutActions, popOutModeHelp, openStatus);
+function syncPopOuts() {
+  enablePopOuts.checked = draft.enablePopOuts;
+  popOutModes.select(draft.popOutMode);
+  popOutModeRow.hidden = !draft.enablePopOuts;
+  popOutModes.group.disabled = !draft.enablePopOuts;
+}
+enablePopOuts.addEventListener("change", () => {
+  draft.enablePopOuts = enablePopOuts.checked;
+  syncPopOuts();
+});
+general.append(popOutRow, popOutModeRow, el("div", "rule"));
 const uiScale = tooltipScaleControls(general, () => draft, "lockTooltipToBrowserZoom");
 const delayRow = el("div", "row"),
   delayInfo = el("div");
@@ -296,16 +357,16 @@ const popupInputs = (
     [
       "popupWidth",
       "Tooltip width",
-      "Width in pixels (320–1,200), limited to fit your screen.",
-      320,
+      `Width in pixels (${CARD_TOOLTIP_MIN.minWidth}–1,200), limited to fit your screen.`,
+      CARD_TOOLTIP_MIN.minWidth,
       1200,
       10,
     ],
     [
       "popupHeight",
       "Tooltip height",
-      "Height in pixels (480–1,600), limited to fit your screen.",
-      480,
+      `Height in pixels (${CARD_TOOLTIP_MIN.minHeight}–1,600), limited to fit your screen.`,
+      CARD_TOOLTIP_MIN.minHeight,
       1600,
       10,
     ],
@@ -872,6 +933,23 @@ reviewSettings.append(
   ),
 );
 const reviewControls = reviewTooltipControls(reviewSettings, true);
+function reviewPopoutSwitch(
+  parent: HTMLInputElement,
+  key: "fusionReviewOverlayButtonDisableWhenPoppedOut" | "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
+  hint: string,
+) {
+  const input = checkboxSetting(parent.id + "-disable-when-popped-out", "Disable when popped out",
+    hint, checked => { draft[key] = checked; }, reviewSettings, "switch", false);
+  const row = input.closest(".row")!;
+  row.classList.add("settings-subsetting");
+  parent.closest(".row")!.after(row);
+  parent.addEventListener("change", () => { input.disabled = !parent.checked; });
+  return input;
+}
+const reviewButtonPopout = reviewPopoutSwitch(reviewControls.button, "fusionReviewOverlayButtonDisableWhenPoppedOut",
+  "Hover over a review card to show it in the pop-out.");
+const reviewOutsidePopout = reviewPopoutSwitch(reviewControls.outside, "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
+  "Let clicks select cards and use review controls while the tooltip is popped out.");
 fusion.append(el("div", "rule"), reviewSettings);
 const familyImpact = el("section", "panel");
 familyImpact.append(
@@ -949,20 +1027,25 @@ const familyBlacklistSettings = new FamilyBlacklistSettings(
   },
 );
 familyImpact.append(el("div", "rule"), familyBlacklistSettings.host);
-function syncPricingPolicies(policies: Settings["salesPricingPolicies"]) {
+function syncPricingPolicies(settings: Settings) {
+  const policies = settings.salesPricingPolicies;
+  saved.salesPricingFunctions = settings.salesPricingFunctions;
+  draft.salesPricingFunctions = structuredClone(settings.salesPricingFunctions);
   saved.salesPricingPolicies = policies;
   draft.salesPricingPolicies = structuredClone(policies);
   pricingPolicies.render(draft.salesPricingPolicies);
 }
-const pricingPolicies = new PricingPolicySettings((base, policies) => withSettingsLock(async () => {
+const pricingPolicies = new PricingPolicySettings((base, policies, functions) => withSettingsLock(async () => {
   const current = await readSettings();
-  if (JSON.stringify(current.salesPricingPolicies) !== JSON.stringify(base)) {
-    syncPricingPolicies(current.salesPricingPolicies);
+  if (JSON.stringify(current.salesPricingPolicies) !== JSON.stringify(base) ||
+      (functions && JSON.stringify(current.salesPricingFunctions) !== JSON.stringify(functions.base))) {
+    syncPricingPolicies(current);
     throw new Error("Pricing policies changed in another Settings page. Reopen the policy or retry the move.");
   }
   current.salesPricingPolicies = readPricingPolicies(policies);
+  if (functions) current.salesPricingFunctions = functions.next;
   const stored = await saveSettings(current);
-  syncPricingPolicies(stored.salesPricingPolicies);
+  syncPricingPolicies(stored);
 }), () => draft);
 const salesSettings = new SalesSettings((update) => Object.assign(draft, update), pricingPolicies);
 const salesEnabled = sectionToggle(
@@ -1106,6 +1189,8 @@ groupControls({
     "applyCloseBehaviorToPinnedTooltips",
     "tooltipUiScale",
     "lockTooltipToBrowserZoom",
+    "enablePopOuts",
+    "popOutMode",
     "hoverDelayMs",
     "dismissDelayMs",
     "popupWidth",
@@ -1208,7 +1293,9 @@ groupControls({
   keys: [
     "fusionSettingsEnabled",
     "fusionReviewOverlayButton",
+    "fusionReviewOverlayButtonDisableWhenPoppedOut",
     "fusionReviewOutsideClickOnly",
+    "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
   ],
   render: renderSettings,
 });
@@ -1371,6 +1458,7 @@ for (const event of ["input", "change", "click"])
   );
 app.append(releaseControls.footer);
 function renderSettings() {
+  syncPopOuts();
   collectionMaster.checked = draft.collectionViewsEnabled;
   collectionPanel.render();
   renderGroupState(collectionPanel.host);
@@ -1401,6 +1489,10 @@ function renderSettings() {
   }
   reviewControls.button.checked = draft.fusionReviewOverlayButton;
   reviewControls.outside.checked = draft.fusionReviewOutsideClickOnly;
+  reviewButtonPopout.checked = draft.fusionReviewOverlayButtonDisableWhenPoppedOut;
+  reviewOutsidePopout.checked = draft.fusionReviewOutsideClickOnlyDisableWhenPoppedOut;
+  reviewButtonPopout.disabled = !reviewControls.button.checked;
+  reviewOutsidePopout.disabled = !reviewControls.outside.checked;
   familyImpactEnabled.checked =
     FAMILY_IMPACT_AVAILABLE && draft.familyImpactOverlaysEnabled;
   salesEnabled.checked = draft.salesOverlaysEnabled;
@@ -1588,29 +1680,7 @@ function renderAlbums() {
       document.createTextNode(album?.name ?? "Unavailable album"),
     );
     const actions = el("div", "album-actions");
-    for (const [delta, symbol, label] of [
-      [-1, "↑", "Move up"],
-      [1, "↓", "Move down"],
-    ] as const) {
-      const b = button(
-        symbol,
-        () => {
-          const reordered = [...ids];
-          [reordered[index], reordered[index + delta]] = [
-            reordered[index + delta],
-            reordered[index],
-          ];
-          setPins(reordered);
-        },
-        "small ghost",
-      );
-      b.disabled = index + delta < 0 || index + delta >= ids.length;
-      b.setAttribute(
-        "aria-label",
-        `${label} ${album?.name ?? "unavailable album"}`,
-      );
-      actions.append(b);
-    }
+    actions.append(...reorderButtons(ids, index, next => setPins(next), album?.name ?? "unavailable album"));
     const remove = button(
       "",
       () => setPins(ids.filter((x) => x !== id)),
@@ -1844,8 +1914,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const next = parseSettings(changes[SETTINGS_KEY].newValue);
   latestStoredSettings = next;
-  if (JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies))
-    syncPricingPolicies(next.salesPricingPolicies);
+  if (JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies) ||
+      JSON.stringify(next.salesPricingFunctions) !== JSON.stringify(saved.salesPricingFunctions))
+    syncPricingPolicies(next);
   for (const key of viewKeys) {
     if (draft[key] === saved[key]) draft[key] = next[key];
     saved[key] = next[key];
@@ -1896,7 +1967,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
     ...warningControls.map(control => [control.enabledKey, control.warning] as const),
     ...omitMythicControls,
     ["fusionReviewOverlayButton", reviewControls.button],
+    ["fusionReviewOverlayButtonDisableWhenPoppedOut", reviewButtonPopout],
     ["fusionReviewOutsideClickOnly", reviewControls.outside],
+    ["fusionReviewOutsideClickOnlyDisableWhenPoppedOut", reviewOutsidePopout],
   ] as const) {
     if (draft[key] === saved[key]) {
       draft[key] = next[key];
@@ -1904,6 +1977,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }
     saved[key] = next[key];
   }
+  reviewButtonPopout.disabled = !reviewControls.button.checked;
+  reviewOutsidePopout.disabled = !reviewControls.outside.checked;
   warningLocations.disabled = !draft.showPriceWarning;
   for (const { threshold, thresholdKey, enabledKey, details } of warningControls) {
     if (draft[thresholdKey] === saved[thresholdKey]) {

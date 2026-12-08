@@ -13,6 +13,9 @@ import { installListingBackground } from "./listing-background";
 import { installServicesBackground } from "./services-background";
 import { installPricingCollection } from "./pricing-collection";
 import { ReleaseChecker } from "./release-check";
+import { installTooltipWindow } from "./tooltip-window-background";
+import { WINDOW_PAGE } from "./shared/tooltip-window";
+installTooltipWindow();
 const releaseChecker = new ReleaseChecker();
 installPricingCollection();
 installListingBackground(installServicesBackground());
@@ -62,6 +65,26 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   const isOptions =
     sender.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("options.html");
   const isGame = !!sender.tab && sender.url?.startsWith("https://kosmora.io/");
+  if (message.op === "setTooltipScale" && isGame && sender.frameId === 0) {
+    const write = withSettingsLock(async () => {
+      const settings = await readSettings();
+      if (message.view) {
+        const { account, id } = message.view;
+        const view = settings.collectionViews[account]?.views.find(item => item.id === id);
+        if (!settings.collectionViewsEnabled || !view?.enabled || !view.tooltip?.enabled)
+          throw new Error("This collection view no longer uses custom tooltip settings.");
+        view.tooltip.settings.tooltipUiScale = message.percent;
+      } else {
+        settings.tooltipUiScale = message.percent;
+      }
+      await saveSettings(settings);
+    });
+    void write.then(
+      () => respond({ requestId: message.requestId, ok: true }),
+      error => respond({ requestId: message.requestId, ok: false, error: messageOf(error) }),
+    );
+    return true;
+  }
   if (message.op === "checkRelease") {
     if (!isOptions && !(isGame && sender.frameId === 0)) return false;
     void releaseChecker.check(isOptions).then(
@@ -82,7 +105,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       message.op === "popupLayout" ||
       message.op === "friendPopupState" ||
       message.op === "friendPopupLayout") &&
-    isGame &&
+    (isGame || (sender.url === chrome.runtime.getURL(WINDOW_PAGE) &&
+      (message.op === "friendPopupState" || message.op === "friendPopupLayout"))) &&
     sender.tab?.id !== undefined &&
     sender.frameId === 0
   ) {

@@ -18,7 +18,7 @@ export class ListingHistory {
   constructor(
     private area: HTMLElement,
     private subject: string,
-    private client: KosmoraClient,
+    private client: Pick<KosmoraClient, "cachedListings">,
   ) {}
   setAccount(account: Account) {
     if (this.account === account.key) return;

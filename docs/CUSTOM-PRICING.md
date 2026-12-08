@@ -19,18 +19,53 @@ To price a shiny quest card at 10% above its median, group **Is Shiny** and **Is
 
 ```text
 if (Card.IsShiny && Card.IsQuest) {
-  return Card.Median * 1.10;
+    return Card.Median * 1.10;
 }
 ```
 
-Both editors edit the same rule. An incomplete script shows the error location and keeps the last valid builder view read-only until you fix or discard the edit. Type `Card.` or press **Ctrl+Space** for suggestions in the fields and functions pane. Use the arrow keys to choose and **Enter** or **Tab** to insert. Otherwise **Tab** indents and **Esc**, then **Tab**, leaves the editor.
+Both editors edit the same rule. An incomplete script shows the error location and keeps the last valid builder view read-only until you fix or discard the edit.
+
+- **Find a field or function.** Type `Card.` or press **Ctrl+Space**. Choose a suggestion with the arrow keys and press **Enter** or **Tab** to insert it. On a phone, tap **Fields and functions** to open the searchable pane. On wider screens it sits beside the code.
+- **Write a branch.** Type `{` after `if`, `else if`, or `else`, then press **Enter**. The editor adds or reuses the closing brace and leaves the cursor one indent inside the block. Scripts use a monospace font with four columns per indent. Place the cursor beside either brace, or select one, to highlight its partner. **Tab** indents when suggestions are closed. **Shift+Tab** outdents a line or selection. **Esc**, then **Tab**, moves focus out of the script.
+- **Explain a calculation.** Use `//` on its own line or after code. The comment runs to the end of the line. Inside a quoted string, `//` is ordinary text. These editing controls also work in function scripts.
 
 | What you need | Fields or functions |
 | --- | --- |
 | Identify a copy | Name, ID, rarity, finish, serial, #1, families, quests, owned count, album lock, and trade state. The side pane lists every field and its type. |
 | Read a price | `Card.Median`, `Card.LastSale`, `Card.LowestListed`, and `Card.ActiveListingCount` use the copy’s finish. `Card.MyLastListing`, `Card.IsEligibleForDiscount`, and `Card.DiscountPrice` use your listing history. |
-| Calculate or compare | Use arithmetic, parentheses, comparisons such as `==` and `>=`, and Boolean operators `&&`, `||`, and `!`. Numeric functions include `Sum`, `Avg`, `Min`, `Max`, `Round`, `Floor`, `Ceil`, and `Abs`. |
+| Calculate or compare | Use arithmetic, parentheses, comparisons such as `==` and `>=`, and Boolean operators `&&`, `\|\|`, and `!`. Numeric functions include `Sum`, `Avg`, `Min`, `Max`, `Round`, `Floor`, `Ceil`, and `Abs`. |
 | Handle lists or missing data | `Contains` and `Count` work on lists. Missing values appear as `null`. Use `IsNull` to check a value or `Coalesce(Card.LastSale, Card.Median)` to select the first available price. |
+
+### Choose a fallback when data is missing
+
+Each field below returns a boolean. An empty or unavailable input produces `false`, so a rule can take its `else` branch.
+
+| Field | When it returns `true` |
+| --- | --- |
+| `Card.HasActiveListings` | At least one unexpired listing matches this card’s finish. It uses the same count as `Card.ActiveListingCount`. |
+| `Card.HasFamilies` | `Card.Families` contains at least one family. |
+| `Card.HasInterest` | `Card.Interest` is greater than zero. |
+| `Card.HasMyLastListing` | The current account has a recorded starting price for this card subject in `Card.MyLastListing`. |
+
+For a completed-sale price, check the specific value your rule needs. For example, `Coalesce(Card.Median, Card.LastSale)` uses the last sale when the median is unavailable.
+
+## My Functions
+
+In the Expression Editor’s **Fields and functions** sidebar, choose **My Functions → New Function**. Give it a callable name such as `TargetPrice`, a description, and a return type of **boolean**, **decimal**, or **text**. Build its body visually or enter a script. For example, this decimal function undercuts an active listing and otherwise falls back to your last listing or 100 Kosmo.
+
+```text
+if (Card.HasActiveListings) {
+    return Floor(Card.LowestListed - 1); // Subtract one Kosmo and round down.
+}
+if (Card.HasMyLastListing) {
+    return Card.MyLastListing;
+}
+return 100;
+```
+
+Use `return TargetPrice();` in any pricing rule. Functions take no arguments. Each call sees the current card and the rule’s `CurrentPrice`. Functions can call other functions, provided the calls never loop back to the starting function. The visual builder offers each function wherever its return type fits.
+
+Select a function’s name to insert a call, or use the pencil icon in its row to edit its name, description, return type, or script. **New Function** and **Import Function** sit below the list on the right. Renaming updates the calls in your policies, other functions, and open draft. If deleting a function or changing its return type would break a caller, the editor identifies it so you can update it first. In a regular policy editor, saving a function updates the shared library immediately, even if you later cancel the rule or policy.
 
 ## How the final price is chosen
 
@@ -38,8 +73,21 @@ Enabled rules run from top to bottom. A successful decimal return sets `CurrentP
 
 After the last successful return, KosMore applies the **highest applicable minimum once**. On **Minimums**, each rarity inherits its enabled Sales Overlay minimum or the game minimum. Full art defaults to **100,000**, shiny to **5,000**, and #1 to **5,000** Kosmo. Override categories independently or reset one to resume inheritance. The game rarity minimum always applies. If no rule produces a price, or a missing fact could change the final amount, the sell field keeps its value and shows the reason.
 
-## Test, apply, and share
+## Test and apply
 
 - **Test the draft.** On **Test**, search the local cache by card name or ID. Select an owned copy for the active account or a cached market card and its finish. Stale entries work offline. Expand **Card values and overrides** to change inputs temporarily. **Is Number One** starts overridden to `false`. Select `true` to test the #1 minimum, or clear the override to use the cached value. **Run** shows each branch, return or skip, where processing ended, and how the raw price became the final price.
 - **Apply on a sale.** On Sell Single, a Sell Several row, or **Every Card → Quick Prices**, click **Custom Pricing** for the enabled default. The chevron lists enabled policies in order and applies your choice once. Disabling or deleting the default promotes the first enabled policy. Every Card prices each editable row separately, including filtered or offscreen rows. Review the prices before submitting the sale.
-- **Share one policy.** **Export Policy** downloads the open draft as JSON, including descriptions, ordered rules, Enabled and Stop Processing settings, and minimum overrides. Beside **New Policy**, choose **Import Policy** to open the file as a new draft. Review, test, or rename it, then **Save**. The recipient keeps their existing default unless they select a new one.
+
+Changing a test input also updates its availability field unless you override that field directly. To exercise both sides of a condition, override **Interest** to `0`, run the policy, then change it to `1` and run again. **Has Interest** follows the change. Test overrides apply only in the tester.
+
+## Share or restore
+
+| What to move | What to do |
+| --- | --- |
+| One function | Open its editor and choose **Export Function**. The JSON includes the function and every other function it calls, directly or indirectly. The recipient chooses **My Functions → Import Function**. |
+| One policy | **Export Policy** downloads the open draft, its ordered rules and descriptions, switches, minimum overrides, and all functions called by its rules, including disabled rules. Beside **New Policy**, choose **Import Policy** to open it as a new draft. Test the policy with its bundled functions. **Save** keeps both together, and **Cancel** discards the import. |
+| All policies and functions | Choose **Settings → Backup & Restore → Export backup**. The backup includes unused functions as well as the functions your policies call. |
+
+The recipient keeps their existing default policy unless they select a new one. Imports reuse matching function definitions. If a name already belongs to a different definition, KosMore keeps both, gives the incoming function a unique name such as `TargetPrice_2`, and updates the imported calls. Importing the same unchanged file again reuses that copy.
+
+Earlier policy exports and backups still import. When restoring a backup, **Merge** keeps destination-only functions and policies. **Replace** restores the backed-up library. For older backups that omit functions, Merge keeps your library and Replace restores an empty one.

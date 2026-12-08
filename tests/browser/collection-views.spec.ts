@@ -836,6 +836,17 @@ test("view tooltip overrides control real cards, remember resizing and restore g
     return {global:s.popupWidth,view:s.collectionViews.alice.views[0].tooltip?.settings.popupWidth};
   });
   await expect.poll(saved).toEqual({global:430,view:460});
+  await popup.getByRole("button",{name:"Adjust tooltip scale"}).click();
+  const percent = popup.getByRole("spinbutton",{name:"Tooltip scale percentage"});
+  await percent.fill("80");
+  await percent.press("Enter");
+  await expect(popup).toHaveCSS("--popup-scale", "0.8");
+  const scales = () => context.serviceWorkers()[0].evaluate(async () => {
+    const s = (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as ReturnType<typeof defaults>;
+    return [s.tooltipUiScale, s.collectionViews.alice.views[0].tooltip?.settings.tooltipUiScale];
+  });
+  await expect.poll(scales).toEqual([100, 80]);
+  await popup.getByRole("slider").press("Escape");
   await popup.getByRole("button",{name:"Close KosMore popup",exact:true}).click();
   await tab("Shiny").click();
   await expect(trigger).toHaveCount(0);

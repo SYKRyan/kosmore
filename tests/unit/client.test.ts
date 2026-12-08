@@ -1,5 +1,7 @@
 import { afterEach, it, expect, vi } from "vitest";
 import { GameClient } from "../../src/kosmora/client";
+import { pricingValues } from "../../src/shared/pricing-card";
+import { defaults } from "../../src/shared/settings";
 import { ALBUM_FRESH_MS, ALBUM_RETAIN_MS, membershipAge } from "../../src/shared/album-cache";
 import {
   ALBUM_A,
@@ -62,6 +64,23 @@ it("briefly caches display account checks while actions still verify the server"
   handle = "OtherAccount";
   expect((await client.account()).key).toBe("otheraccount");
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it("loads a saved starting price for HasMyLastListing only from the active account", async () => {
+  let handle = "First";
+  const sendMessage = vi.fn(async (msg: { requestId:string; op:string; accountKey:string }) => ({
+    requestId:msg.requestId, ok:true, data:msg.accountKey === "first" ? {startPrice:"12500000"} : undefined,
+  }));
+  vi.stubGlobal("chrome", {runtime:{sendMessage}});
+  const client = new GameClient(vi.fn(async () => Response.json({...me,handle})) as typeof fetch);
+  const target = {subjectId:"42", name:"A", rarity:"Rare", numberOne:false, variant:{veil:false,fullArt:false}};
+  for (handle of ["First","Second"]) {
+    await client.account();
+    const data = await client.pricingData(target, new Set(["Card.HasMyLastListing"]), 5, new AbortController().signal);
+    const values = pricingValues(target, data, defaults());
+    expect(values["Card.HasMyLastListing"]).toBe(handle === "First");
+    expect(values["Card.MyLastListing"]).toBe(handle === "First" ? 12500000n : null);
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({op:"listingSavedPrice",accountKey:handle.toLowerCase(),subjectId:"42"}));
+  }
 });
 it("discards late private reads from an account that changed during loading", async () => {
   let handle = me.handle;

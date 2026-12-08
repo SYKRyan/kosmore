@@ -1,4 +1,5 @@
 export const POPUP_TABS = ["market", "history", "trade", "notes"] as const;
+export const CARD_TOOLTIP_MIN = { minWidth: 160, minHeight: 120 };
 export type PopupTab = (typeof POPUP_TABS)[number];
 function isPopupTab(value: unknown): value is PopupTab {
   return POPUP_TABS.some((tab) => tab === value);
@@ -46,7 +47,7 @@ export function parsePopupState(value: unknown): PopupState {
 }
 export function isPopupLayoutChange(
   value: unknown,
-  limits = { minWidth: 320, minHeight: 480 },
+  limits = CARD_TOOLTIP_MIN,
 ): value is PopupLayoutChange {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const change = value as PopupLayoutChange;
@@ -82,7 +83,7 @@ export function resizedBounds(
   dx: number,
   dy: number,
   viewport: { width: number; height: number; scale?: number },
-  limits = { minWidth: 320, minHeight: 480 },
+  limits = CARD_TOOLTIP_MIN,
 ): PopupBounds {
   const bounds = { ...start },
     right = start.left + start.width,

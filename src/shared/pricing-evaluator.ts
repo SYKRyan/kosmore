@@ -1,4 +1,5 @@
 import { compile, evaluate, type BranchDecision } from "./expressions";
+import { functionLibrary, type PricingFunction } from "./pricing-functions";
 import {
   decimalText,
   functions,
@@ -35,6 +36,10 @@ group("list", {
   QuestIds: "Quest IDs for this subject.",
 });
 group("boolean", {
+  HasActiveListings: "At least one active listing matches this finish.",
+  HasFamilies: "This subject has at least one known family.",
+  HasInterest: "At least one player is interested in this subject.",
+  HasMyLastListing: "Your account has a recorded starting price for this subject.",
   IsStandard: "Copy has neither shiny nor full-art finish.",
   IsFullArt: "This copy has full art.",
   IsShiny: "This copy is shiny.",
@@ -161,18 +166,23 @@ function applyFloor(
     price: decimalText(applied),
   };
 }
-export function preparePolicy(policy: PricingPolicy) {
+export function preparePolicy(policy: PricingPolicy, definitions: PricingFunction[] = []) {
+  const { catalog } = functionLibrary(pricingCatalog, definitions);
   const fields = new Set<string>();
   const rules = policy.rules.map((rule) => {
     try {
-      const compiled = compile(rule.expression?.source ?? "", pricingCatalog);
-      if (rule.enabled) for (const name of compiled.fields) fields.add(name);
+      const compiled = compile(rule.expression?.source ?? "", catalog);
+      if (rule.enabled) {
+        for (const field of compiled.fields) fields.add(field);
+        for (const name of compiled.calls)
+          for (const field of catalog.functions[name].script?.fields ?? []) fields.add(field);
+      }
       return { rule, compiled };
     } catch (error) {
       return { rule, error: (error as Error).message };
     }
   });
-  return { policy, rules, fields };
+  return { policy, rules, fields, catalog };
 }
 export interface TraceEvent {
   index: number;
@@ -212,7 +222,7 @@ export function* runPolicy(
       if (!compiled) throw new Error(error);
       const v = evaluate(
         compiled.body,
-        pricingCatalog,
+        prepared.catalog,
         { ...values, CurrentPrice: current },
         path,
       );

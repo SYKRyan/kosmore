@@ -77,7 +77,7 @@ export function includeExamplePolicy(
         expression: {
           version: 1,
           source:
-            "if (Card.ActiveListingCount > 0) {\n  return Floor(Card.LowestListed - 1);\n}",
+            "if (Card.ActiveListingCount > 0) {\n    return Floor(Card.LowestListed - 1);\n}",
         },
       },
       {

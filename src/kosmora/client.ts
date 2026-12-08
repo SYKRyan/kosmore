@@ -597,15 +597,15 @@ export class GameClient implements KosmoraClient {
   async pricingData(target: PricingCopy, fields: Set<string>, threshold: number, signal: AbortSignal): Promise<PricingData> {
     const id = subjectId(target.subjectId), account = this.lastAccount?.key;
     const wants = (...names: string[]) => names.some(name => fields.has("Card." + name));
-    const nativeNeeded = wants("Serial","State","IsInTrade","IsAlbumLocked","IsExclusive","AcquiredAt","OwnedCopyCount","Interest","Readership")
+    const nativeNeeded = wants("Serial","State","IsInTrade","IsAlbumLocked","IsExclusive","AcquiredAt","OwnedCopyCount","Interest","HasInterest","Readership")
       || target.numberOne === undefined || !target.variant;
     let native = account && this.observedOwners.get(id) === account ? this.observedCards.get(id) : undefined;
     const discount = wants("DiscountPrice","IsEligibleForDiscount");
-    const market = !target.rarity || wants("Families","FamilyIds","QuestIds","IsQuest","LastSale","LastSaleDate","Median","HighSale","LowSale","SaleCount","LowestListed","ActiveListingCount","LowestListingBids");
+    const market = !target.rarity || wants("Families","HasFamilies","FamilyIds","QuestIds","IsQuest","LastSale","LastSaleDate","Median","HighSale","LowSale","SaleCount","LowestListed","ActiveListingCount","HasActiveListings","LowestListingBids");
     const [view, details, myLast, history] = await Promise.all([
       market ? this.serviceView(id,signal,wants("LowestListed","ActiveListingCount","LowestListingBids")).catch(()=>undefined) : undefined,
       nativeNeeded && account && !native ? this.read("/collection/"+id,signal).then(parseInsights).catch(()=>undefined) : undefined,
-      wants("MyLastListing") ? this.latestListing(id,signal).catch(()=>undefined) : undefined,
+      wants("MyLastListing","HasMyLastListing") ? this.latestListing(id,signal).catch(()=>undefined) : undefined,
       discount && target.copyId ? this.cachedListings(id,signal).catch(()=>undefined) : undefined,
     ]);
     signal.throwIfAborted();

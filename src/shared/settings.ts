@@ -1,4 +1,5 @@
 import { readCollections } from "./collection-views";
+import { readSavedFunctions } from "./pricing-functions";
 import { includeExamplePolicy, readPricingPolicies } from "./pricing-policies";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
@@ -8,7 +9,7 @@ import {
   parsePackOpeningHotkeys,
   parsePinnedAlbumHotkeys,
 } from "./hotkeys";
-import { parsePopupPosition } from "./popup-layout";
+import { CARD_TOOLTIP_MIN, parsePopupPosition } from "./popup-layout";
 import {
   SALE_MINIMUMS,
   type SaleRarity,
@@ -33,6 +34,8 @@ const baseSettings = (): Settings => ({
   fullScreenCenteredOnOpen: false,
   tooltipUiScale: 100,
   lockTooltipToBrowserZoom: false,
+  enablePopOuts: true,
+  popOutMode: "window",
   socialEnabled: true,
   socialRemindersMasterEnabled: true,
   profileRemindersEnabled: true,
@@ -100,6 +103,7 @@ const baseSettings = (): Settings => ({
   salesDiscountThreshold: 5,
   salesCustomPricingEnabled: true,
   salesPricingPolicies: [],
+  salesPricingFunctions: [],
   hasHadPricingPolicy: false,
   salesCustomMinimumsEnabled: false,
   salesCustomMinimums: { ...SALE_MINIMUMS },
@@ -139,7 +143,9 @@ const baseSettings = (): Settings => ({
   fusionShowPriceWarning: true,
   fusionWarningThreshold: 200,
   fusionReviewOverlayButton: true,
+  fusionReviewOverlayButtonDisableWhenPoppedOut: true,
   fusionReviewOutsideClickOnly: true,
+  fusionReviewOutsideClickOnlyDisableWhenPoppedOut: true,
   familyImpactOverlaysEnabled: true,
   useFamilyBlacklist: false,
   familyBlacklist: [],
@@ -159,8 +165,10 @@ export function parseSavedSettings(value: unknown): Settings {
   if (!value || typeof value !== "object") return d;
   const v = value as Partial<Settings>;
   if (v.schemaVersion !== 1) return d;
+  if (v.popOutMode === "pictureInPicture") d.popOutMode = v.popOutMode;
   d.collectionViews = readCollections(v.collectionViews);
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
+  d.salesPricingFunctions = readSavedFunctions(v.salesPricingFunctions);
   d.hasHadPricingPolicy = v.hasHadPricingPolicy === true || d.salesPricingPolicies.length > 0;
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);
@@ -205,6 +213,7 @@ export function parseSavedSettings(value: unknown): Settings {
     "outsideClickClosesTooltipOnly",
     "fullScreenCenteredOnOpen",
     "lockTooltipToBrowserZoom",
+    "enablePopOuts",
     "lockFriendTooltipToBrowserZoom",
     "socialEnabled",
     "socialRemindersMasterEnabled",
@@ -225,7 +234,9 @@ export function parseSavedSettings(value: unknown): Settings {
     "fusionSettingsEnabled",
     "fusionShowPriceWarning",
     "fusionReviewOverlayButton",
+    "fusionReviewOverlayButtonDisableWhenPoppedOut",
     "fusionReviewOutsideClickOnly",
+    "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
     "familyImpactOverlaysEnabled",
     "useFamilyBlacklist",
     "showSalesFamilyOverlay",
@@ -323,9 +334,9 @@ export function parseSavedSettings(value: unknown): Settings {
     ["friendTooltipWidth", 240, 1200],
     ["friendTooltipHeight", 160, 1600],
     ["dismissDelayMs", 0, 30000],
-    ["popupWidth", 320, 1200],
+    ["popupWidth", CARD_TOOLTIP_MIN.minWidth, 1200],
     ["tooltipUiScale", 20, 200],
-    ["popupHeight", 480, 1600],
+    ["popupHeight", CARD_TOOLTIP_MIN.minHeight, 1600],
   ] as const) {
     const value = v[key];
     if (typeof value === "number" && Number.isFinite(value))

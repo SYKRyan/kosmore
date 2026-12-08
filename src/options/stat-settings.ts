@@ -1,4 +1,5 @@
-import { el, button } from "../content/ui";
+import { el } from "../content/ui";
+import { reorderButtons } from "./reorder-buttons";
 import { statBox } from "../content/stat-box";
 import {
   STAT_CATALOG,
@@ -56,30 +57,12 @@ export class StatSettings {
           this.restoreFocus(check.dataset.control!);
         });
         const actions = el("div", "album-actions");
-        for (const [delta, glyph, name] of [
-          [-1, "↑", "Move up"],
-          [1, "↓", "Move down"],
-        ] as const) {
-          const move = button(
-            glyph,
-            () => {
-              const next = [...preferences];
-              [next[index], next[index + delta]] = [
-                next[index + delta],
-                next[index],
-              ];
-              this.change(next);
-              this.restoreFocus(
-                `${name}-${definition.id}`,
-                `show-${definition.id}`,
-              );
-            },
-            "small ghost",
-          );
-          move.dataset.control = `${name}-${definition.id}`;
-          move.setAttribute("aria-label", `${name} ${definition.label} stat`);
-          move.disabled =
-            index + delta < 0 || index + delta >= preferences.length;
+        const moves = reorderButtons(preferences, index, (next, direction) => {
+          this.change(next);
+          this.restoreFocus(`${direction}-${definition.id}`, `show-${definition.id}`);
+        }, definition.label + " stat");
+        for (const move of moves) {
+          move.dataset.control = `${move.dataset.move}-${definition.id}`;
           actions.append(move);
         }
         row.append(label, actions);

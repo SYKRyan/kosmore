@@ -7,6 +7,7 @@ import {
 import { sameView, viewConflict } from "../shared/collection-write";
 import type { Settings } from "../shared/types";
 import { button, el } from "../content/ui";
+import { reorderButtons } from "./reorder-buttons";
 import {
   installViewStyles,
   openViewEditor,
@@ -202,26 +203,8 @@ export class CollectionViewSettings {
       edit.setAttribute("aria-label", edit.title);
       edit.dataset.control = "edit-" + v.id;
       actions.append(edit);
-      for (const delta of [-1, 1]) {
-        const move = button(
-          delta < 0 ? "↑" : "↓",
-          () => {
-            const views = [...current.views];
-            [views[index], views[index + delta]] = [
-              views[index + delta],
-              views[index],
-            ];
-            this.set(key, { ...current, views });
-          },
-          "small ghost",
-        );
-        move.disabled =
-          index + delta < 0 || index + delta >= current.views.length;
-        move.dataset.control = (delta < 0 ? "up-" : "down-") + v.id;
-        move.setAttribute(
-          "aria-label",
-          (delta < 0 ? "Move up " : "Move down ") + v.name,
-        );
+      for (const move of reorderButtons(current.views, index, views => this.set(key, { ...current, views }), v.name)) {
+        move.dataset.control = move.dataset.move + "-" + v.id;
         actions.append(move);
       }
       row.dataset.viewId = v.id;
