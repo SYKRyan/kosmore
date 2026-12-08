@@ -84,7 +84,7 @@ Changing a test input also updates its availability field unless you override th
 
 | What to move | What to do |
 | --- | --- |
-| One function | Open its editor and choose **Export Function**. The JSON includes the function and every other function it calls, directly or indirectly. The recipient chooses **My Functions → Import Function**. |
+| One function | In **My Functions**, click the pencil beside the function, then **Export Function** at the top of the editor. The JSON includes the function and every other function it calls, directly or indirectly. The recipient chooses **My Functions → Import Function**. |
 | One policy | **Export Policy** downloads the open draft, its ordered rules and descriptions, switches, minimum overrides, and all functions called by its rules, including disabled rules. Beside **New Policy**, choose **Import Policy** to open it as a new draft. Test the policy with its bundled functions. **Save** keeps both together, and **Cancel** discards the import. |
 | All policies and functions | Choose **Settings → Backup & Restore → Export backup**. The backup includes unused functions as well as the functions your policies call. |
 

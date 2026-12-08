@@ -9,6 +9,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 | I want to… | Where to start |
 | --- | --- |
 | Check prices, see my listings, or keep a private note on a card | [Hover Tooltip](#hover-tooltip) · [Tooltip Stat Boxes](#tooltip-stat-boxes) |
+| Keep a card tooltip visible while browsing | [Pop out a card tooltip](#pop-out-a-card-tooltip) |
 | Put a particular copy in an album without leaving the page | [Pinned Albums](#pinned-albums) |
 | Reopen my doubles, quest cards, or another filtered collection | [Collection Views](#collection-views) |
 | Spot auctions, undercuts, valuable cards, and friend or quest matches | [Card Overlays](#card-overlays) |
@@ -77,6 +78,19 @@ Hover over a card or focus its link to inspect it. This works in places such as 
 **Adjust how it opens.** Under **Hover Tooltip**, set the hover and dismiss delays, dimensions, or **UI Scale** (20–200%). To change scale on a card tooltip, select the magnifying glass at the bottom left and drag the slider or enter a percentage. A collection view with custom tooltip settings saves its own scale. **Lock to browser zoom** keeps the tooltip at your chosen visual size when you zoom the page. **Tooltip takes focus** lets album shortcuts work after typing in a field. You can also close the tooltip after a successful album addition and choose whether that includes pinned tooltips.
 
 **On a touch screen**, **Mobile Friendly** offers three independent choices. Use the round overlay button to open the tooltip with a tap, use **Outside Click Closes Tooltip Only** so a dismissal tap leaves the card underneath alone, or use **Full Screen & Centered on Open** for more reading space.
+
+#### Pop out a card tooltip
+
+Click the pop-out icon at the top left of a card tooltip to open the card in a separate window. Hover over another card in any Kosmora tab to update that window. Quest and friend badges stack beside the card name, with Quest on top when both appear.
+
+Under **Settings → Hover Tooltip**, **Enable Pop Outs** is on by default. Choose a mode and select **Save** to use it for future pop-outs. **Open Tooltip** launches the currently selected mode directly from Settings, even before you save. Then hover over a card in Kosmora.
+
+| Mode | When to use it |
+| --- | --- |
+| **Window** (default) | Move or maximize the tooltip like a regular window. It stays open when the tab that opened it navigates, reloads, or closes. |
+| **Picture-in-Picture** | Keep a smaller tooltip above other windows in a browser that supports Document Picture-in-Picture. It closes when its opening tab loads a new document, reloads, or closes. To keep playing through page changes, click **Open Tooltip** in Settings, leave that Settings tab open, and browse in your game tab. |
+
+Resize the pop-out by dragging its edge. Each mode remembers its own window size. The two modes share a pop-out scale, adjustable from the footer magnifying glass. On first use, the size and scale come from the hover tooltip. Tooltip and album shortcuts work in the pop-out or in the game tab supplying its current card. Close the pop-out with the window’s close button or your tooltip close shortcut to return to in-page tooltips.
 
 ### Tooltip Stat Boxes
 
@@ -152,6 +166,8 @@ Auto-dismiss and auto-skip start off and work independently of hotkeys. Turning 
 
 On **Many at once**, open the **Show Them All and Keep Some** review to inspect cards before deciding which to keep. **Settings → Fusion** gives this review its own tooltip button and outside-click dismissal options, both on by default. The first tap outside an unpinned tooltip can dismiss it while preserving your card selection. Pinned card and friend tooltips step aside during review and return afterward.
 
+Each review option has its own **Disable when popped out** switch, on by default. With both switches on, hovering a review card updates the pop-out and clicking **Keep** acts on the first click. Turn off the switch under **Use Overlay Button Instead of Hover** if you prefer to tap a card’s tooltip button during review.
+
 Use **Card Overlays → Show Price Warning → Show in Fusion** to outline valuable cards in single or mass fusion, including review and results. **Family Impact Overlay** is currently unavailable. Check family tiers in Kosmora when deciding which copies to keep.
 
 ### Social
@@ -193,7 +209,7 @@ Use a backup to move settings, pricing policies, your entire **My Functions** li
 
 **Restoring pricing functions.** Merge keeps local functions and resolves name conflicts for incoming policies. Replace restores the library in the file. For an older backup that omits the library, Merge keeps your current functions and Replace clears them.
 
-Reconnect the same player to recover synced starting prices. Backups exclude the Services session, listing history, cached market prices, local Sale Rate observations, and per-tab tooltip state.
+Reconnect the same player to recover synced starting prices. Backups include the pop-out mode and Fusion review preferences. The remembered pop-out sizes and scale stay in the local browser profile. Backups also exclude the Services session, listing history, cached market prices, local Sale Rate observations, and per-tab tooltip state.
 
 ## Install or update from source
 
