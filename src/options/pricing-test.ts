@@ -14,11 +14,13 @@ import {
   decimalText,
   type Values,
   type Value,
+  valueText, type ScriptVariables,
 } from "../shared/expression-values";
 import {
   preparePolicy,
   pricingCatalog,
   runPolicy,
+  listingSuccessText,
 } from "../shared/pricing-evaluator";
 import type { PricingPolicy } from "../shared/pricing-policies";
 import { FINISH_LABEL, type Settings } from "../shared/types";
@@ -29,6 +31,18 @@ import {
 } from "./pricing-card-search";
 import serviceConfig from "../../public/services-config.json";
 import { visualBuilder, readOnlyOperand } from "./expression-builder";
+import { scriptRun } from "../shared/expressions";
+
+function variableSnapshot(current: ScriptVariables, previous?: ScriptVariables) {
+  const list = el("dl", "trace-variables");
+  for (const name of Object.keys(current) as (keyof ScriptVariables)[]) {
+    const pair = el("div");
+    if (previous && current[name] !== previous[name]) pair.className = "changed";
+    pair.append(el("dt", "", name), el("dd", "", valueText(current[name])));
+    list.append(pair);
+  }
+  return list;
+}
 
 const marketStore = new ServicesCardStore(),
   personalStore = new ListingHistoryStore();
@@ -221,7 +235,7 @@ export function pricingTest(
     }
     fields.replaceChildren();
     for (const [name, field] of Object.entries(pricingCatalog.fields)) {
-      if (name === "CurrentPrice") continue;
+      if (!name.startsWith("Card.")) continue;
       const row = el("div", "test-field"),
         enable = el("input"),
         caption = el("label"),
@@ -343,11 +357,16 @@ export function pricingTest(
       prepared,
       { ...values },
       settings(),
+      true,
     );
+    let previous = scriptRun().variables;
+    const start = el("div", "trace-start");
+    start.append(el("strong", "", "Start of policy"), variableSnapshot(previous));
+    trace.prepend(start);
     for (let step = iterator.next(); ; step = iterator.next()) {
       if (version !== revision || signal.aborted) return;
       if (step.done) {
-        const { price, raw, minimum, exit, message } = step.value;
+        const { price, raw, minimum, exit, message, variables } = step.value;
         const heading = el("div", "result-price"),
           details = el("dl");
         heading.append(
@@ -359,9 +378,14 @@ export function pricingTest(
         if (raw) row("Rule return", kosmo(raw));
         if (minimum && price)
           row("Minimum applied", minimum + " · " + kosmo(price));
-        if (!price) row("Reason", message);
+        if (!price) row("Listing warning", message);
+        else if (variables.SuccessMessage?.trim()) row("Listing success", variables.SuccessMessage);
+        else {
+          row("Sell Single", listingSuccessText(prepared.policy.name, price, false));
+          row("Sell Several", listingSuccessText(prepared.policy.name, price, true));
+        }
         row("Exit", exit);
-        summary.append(heading, details);
+        summary.append(heading, details, variableSnapshot(variables));
         summary.hidden = false;
         return;
       }
@@ -373,6 +397,7 @@ export function pricingTest(
         unreached: "○",
         skipped: "↷",
         returned: "✓",
+        failed: "!",
       }[event.state];
       box.box.dataset.state = event.state;
       box.status.textContent = {
@@ -381,32 +406,32 @@ export function pricingTest(
         unreached: "Not reached",
         skipped: "Skipped",
         returned: "Returned",
+        failed: "Failure",
       }[event.state];
-      const steps = (event.path ?? []).map((decision) => {
+      const steps = (event.steps ?? []).map(({label, variables, decision, depth}) => {
         const step = el("li", ""),
           line = el("div", "trace-decision");
-        line.append(el("span", "decision-branch", decision.branch));
-        if (decision.condition)
+        step.style.marginInlineStart = Math.min(depth, 5) + "rem";
+        if (label) line.append(el("code", "", label));
+        if (decision) line.append(el("span", "decision-branch", decision.branch));
+        if (decision?.condition)
           line.append(readOnlyOperand(decision.condition, prepared.catalog));
-        if (decision.result) {
+        if (decision?.result) {
           const result = el("strong", "decision-result", decision.result);
           result.dataset.result = decision.result;
           line.append(result);
         }
-        step.append(line);
+        step.append(line, variableSnapshot(variables, previous));
+        previous = variables;
         return step;
       });
-      if (event.state === "skipped" || event.state === "returned")
-        steps.push(
-          el(
-            "li",
-            "rule-outcome",
-            event.message.replace(
-              /^Returned ([\d.-]+) Kosmo$/,
-              (_, n: string) => "Returned " + kosmo(n),
-            ),
-          ),
-        );
+      if (event.state === "skipped" || event.state === "returned" || event.state === "failed") {
+        const outcome = el("li", "rule-outcome", event.state === "returned"
+          ? event.message.replace(/^Returned ([\d.-]+) Kosmo$/, (_, n: string) => "Returned " + kosmo(n))
+          : event.message);
+        outcome.append(variableSnapshot(previous));
+        steps.push(outcome);
+      }
       box.decisions.replaceChildren(...steps);
       if (event.state === "running")
         await new Promise<void>((resolve) =>

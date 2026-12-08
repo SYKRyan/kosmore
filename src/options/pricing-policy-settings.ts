@@ -182,6 +182,7 @@ function functionWorkspace(
   const editors = new Set<{
     editor: ReturnType<typeof expressionEditor>;
     type: PricingFunction["returns"];
+    scriptKind: "rule" | "function";
     caller: string;
     editing?: string;
   }>();
@@ -207,6 +208,7 @@ function functionWorkspace(
           compile(rewriteCalls(source, names), {
             ...updated.catalog,
             returns: open.type,
+            scriptKind: open.scriptKind,
           });
         } catch (error) {
           throw new Error(open.caller + " — " + messageOf(error));
@@ -217,7 +219,7 @@ function functionWorkspace(
     definitions = next;
     library = updated;
     for (const open of editors)
-      open.editor.refresh({ ...library.catalog, returns: open.type }, names);
+      open.editor.refresh({ ...library.catalog, returns: open.type, scriptKind: open.scriptKind }, names);
   }
   function create(
     source: string,
@@ -226,9 +228,10 @@ function functionWorkspace(
     editing?: string,
     isFunction = false,
   ) {
+    const scriptKind: "rule" | "function" = isFunction ? "function" : "rule";
     const editor = expressionEditor(
       source,
-      { ...library.catalog, returns: type },
+      { ...library.catalog, returns: type, scriptKind },
       {
         edit,
         importFile: async (file) => {
@@ -237,14 +240,14 @@ function functionWorkspace(
       },
       isFunction ? "Function script" : "Rule script",
     );
-    const open = { editor, type, caller, editing };
+    const open = { editor, type, caller, editing, scriptKind };
     editors.add(open);
     return {
       ...editor,
       release: () => editors.delete(open),
       setType(next: PricingFunction["returns"]) {
         open.type = next;
-        editor.refresh({ ...library.catalog, returns: next });
+        editor.refresh({ ...library.catalog, returns: next, scriptKind });
       },
     };
   }
@@ -610,7 +613,7 @@ export class PricingPolicySettings {
       row.append(el("strong", "", label), defaultValue, input, reset);
       (Object.hasOwn(SALE_MINIMUMS,category)?rarityFloors:specialFloors).append(row);
     }
-    const test = pricingTest(current, () => ({ ...this.settings(), salesPricingFunctions: workspace.definitions }), navigation.signal);
+    const test = pricingTest(() => current(editor.name.value.trim() || "Custom Pricing"), () => ({ ...this.settings(), salesPricingFunctions: workspace.definitions }), navigation.signal);
     editor.details.append(isDefault.field);
     editor.body.append(editorTabs("pricing-policy","Policy settings",["Rules","Minimums","Test"],[ruleList.host,floors,test.host],
       index => { if(index===2)void test.enter(); else test.leave(); }).tabSection);

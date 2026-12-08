@@ -9082,7 +9082,7 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   const standard = {id:"normal",name:"Standard policy",isDefault:true,rules:[base]};
   await pulsarSettings({salesCustomPricingEnabled:true, salesPricingFunctions:[
     {name:"IsNorthernLights",description:"Match the test subject",returns:"boolean",source:'return CardLabel() == "Northern Lights";'},
-    {name:"CardLabel",description:"Current subject name",returns:"text",source:"return Card.Name;"},
+    {name:"CardLabel",description:"Current subject name",returns:"text",source:'ClearAll(); SuccessMessage = "Priced by card name"; return Card.Name;'},
   ], salesPricingPolicies:[
     standard,{id:"alt",name:"Override policy",rules:[{...base,expression:{version:1,source:"return 250000;"}}]},
     {id:"off",name:"Disabled policy",enabled:false,rules:[]},
@@ -9090,6 +9090,7 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
   await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
   await expect(page.getByTestId("sell-start")).toHaveValue("6000.125");
+  await expect(page.locator("[data-kosmore-price-source]")).toHaveText("Priced by card name");
   await page.evaluate(async () => {await (await fetch("/api/collection/42")).json();});
   const options=await context.newPage();
   try {
@@ -9200,7 +9201,10 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
     await editor.getByRole("option").filter({hasText:COPY_A}).click();
     await editor.getByRole("button",{name:"Run",exact:true}).click();
     await expect(editor.locator(".result-price")).toHaveText("Final price6,000.125 Kosmo");
-    await expect(editor.locator(".decision-list li")).toHaveCount(2);
+    await expect(editor.locator(".policy-result")).toContainText("Listing successPriced by card name");
+    const assigned = editor.locator(".decision-list li").filter({has: editor.page().locator("code", {hasText: /^SuccessMessage =/})});
+    await expect(assigned.locator(".changed")).toHaveText('SuccessMessage"Priced by card name"');
+    await expect(editor.locator(".rule-outcome .trace-variables dd")).toHaveText(["6000.125", "null", '"Priced by card name"']);
     await editor.getByText("Card values and overrides",{exact:true}).click();
     await expect(overrideNumberOne).toBeChecked();
     await expect(numberOne).toHaveValue("false");
@@ -9224,6 +9228,48 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   await panel.getByRole("button",{name:"Custom Pricing",exact:true}).click();
   await expect(first.locator("input")).toHaveValue("6000.125");
   await expect(rows.last().locator("input")).toHaveValue("100000");
+  await expect(rows.locator("[data-kosmore-price-source]")).toHaveText(["Priced by card name", "Priced by card name"]);
+});
+
+test("rule failure reasons preserve listing prices and stay local to their batch row", async () => {
+  const reason = "No price for this copy";
+  const source = 'if (Card.Name == "Northern Lights") { SuccessMessage = "Price found"; return Percentage(120, 2); } FailureMessage = "No price for this copy"; return null;';
+  await pulsarSettings({salesCustomPricingEnabled:true, salesPricingPolicies:[{
+    id:"p", name:"Per copy", isDefault:true, rules:[{id:"r", name:"Check", enabled:true, expression:{version:1,source}}],
+  }, {id:"f", name:"Always unavailable", rules:[{id:"f1", name:"Explain", enabled:true, stopProcessing:true,
+    expression:{version:1,source:'return "No price for this copy";'}}]}]});
+  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+  const rows = page.locator(".bsell-row"), failed = rows.last();
+  const amount = await failed.locator("input").inputValue();
+  await page.locator("[data-kosmore-batch-prices]").getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(rows.first().locator("[data-kosmore-price-source]")).toHaveText("Price found");
+  await expect(failed.getByText(reason,{exact:true})).toBeVisible();
+  await expect(failed.locator("input")).toHaveValue(amount);
+  await expect(failed.locator("[data-kosmore-price-source]")).toHaveCount(0);
+
+  await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
+  await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(page.locator("[data-kosmore-price-source]")).toHaveText("Price found");
+  const before = await page.getByTestId("sell-start").inputValue();
+  await page.getByRole("button",{name:"Choose pricing policy"}).click();
+  await page.getByRole("menuitem",{name:"Always unavailable"}).click();
+  await expect(page.getByText(reason,{exact:true})).toBeVisible();
+  await expect(page.getByTestId("sell-start")).toHaveValue(before);
+  await expect(page.locator("[data-kosmore-price-source]")).toHaveCount(0);
+  await page.evaluate(async () => { await (await fetch("/api/collection/42")).json(); });
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    await options.getByRole("button",{name:"Edit Always unavailable"}).click();
+    const editor = options.locator(".pricing-policy-page");
+    await editor.getByRole("tab",{name:"Test",exact:true}).click();
+    await editor.getByRole("combobox",{name:"Test card"}).fill("northern");
+    await editor.getByRole("option").filter({hasText:COPY_A}).click();
+    await editor.getByRole("button",{name:"Run",exact:true}).click();
+    await expect(editor.locator(".rule-state")).toHaveText("Failure");
+    await expect(editor.locator(".policy-result")).toContainText("Listing warning" + reason);
+    await expect(editor.locator(".policy-result .trace-variables dd")).toHaveText(["null", JSON.stringify(reason), "null"]);
+  } finally { await options.close(); }
 });
 
 test("pending pricing respects a manual edit and an account switch", async () => {

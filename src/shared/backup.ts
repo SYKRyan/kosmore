@@ -2,7 +2,7 @@ import { readCollections } from "./collection-views";
 import { readPricingPolicies, selectDefault } from "./pricing-policies";
 import { compile } from "./expressions";
 import { pricingCatalog } from "./pricing-evaluator";
-import { functionLibrary, mergeFunctions, readFunctions, rewritePolicy } from "./pricing-functions";
+import { functionLibrary, mergeFunctions, readPortableFunctions, rewritePolicy } from "./pricing-functions";
 import { defaults, parseSavedSettings, parseSettings, SETTINGS_KEY } from "./settings";
 import { MARKET_FINISHES_KEY, parseMarketFinishes } from "./market-preferences";
 import {
@@ -111,10 +111,10 @@ function backupSettings(value: unknown): Settings {
   if (Object.hasOwn(raw, "salesPricingPolicies") &&
       stable(raw.salesPricingPolicies) !== stable(readPricingPolicies(raw.salesPricingPolicies)))
     throw new Error("Invalid pricing policies. Check the policy names, default, and rules.");
-  const definitions = Object.hasOwn(raw, "salesPricingFunctions") ? readFunctions(raw.salesPricingFunctions) : [];
+  const {definitions, names} = readPortableFunctions(Object.hasOwn(raw, "salesPricingFunctions") ? raw.salesPricingFunctions : []);
   const { catalog } = functionLibrary(pricingCatalog, definitions);
   for (const policy of readPricingPolicies(raw.salesPricingPolicies))
-    for (const rule of policy.rules)
+    for (const rule of rewritePolicy(policy, names, true).rules)
       if (rule.expression) {
         try { compile(rule.expression.source, catalog); }
         catch (error) { throw new Error("Invalid expression in " + policy.name + " / " + rule.name + ". " + messageOf(error)); }

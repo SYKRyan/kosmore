@@ -1,5 +1,5 @@
 import { compile, isScriptTrivia, tokens } from "./expressions";
-import { functions, type Catalog } from "./expression-values";
+import { clearOperations, functions, type Catalog } from "./expression-values";
 import type { PricingPolicy } from "./pricing-policies";
 
 export interface PricingFunction {
@@ -19,6 +19,7 @@ export function readFunctions(value: unknown): PricingFunction[] {
       typeof item.name !== "string" ||
       !/^[A-Za-z_]\w*$/.test(item.name) ||
       item.name in functions ||
+      item.name in clearOperations ||
       /^(if|else|return|true|false|null|Card|CurrentPrice)$/.test(item.name)
     )
       throw new Error(
@@ -42,13 +43,21 @@ export function readFunctions(value: unknown): PricingFunction[] {
   });
 }
 
-export function readSavedFunctions(value: unknown) {
-  if (value === undefined) return [];
-  try {
-    return readFunctions(value);
-  } catch {
-    return [];
+// Older libraries could use these names for their own zero-argument functions.
+export function readPortableFunctions(value: unknown) {
+  const names = new Map<string, string>();
+  if (!Array.isArray(value)) return {definitions: readFunctions(value), names};
+  const reserved = new Set(value.map(item => item?.name));
+  for (const name of ["Percentage", "ClearAll"]) {
+    if (!reserved.has(name)) continue;
+    let suffix = 2;
+    while (reserved.has(name + "_" + suffix)) suffix++;
+    names.set(name, name + "_" + suffix);
   }
+  const definitions = readFunctions(names.size ? value.map(fn =>
+    typeof fn?.source === "string" ? {...fn, name: names.get(fn.name) ?? fn.name,
+      source: rewriteCalls(fn.source, names, true)} : fn) : value);
+  return {definitions, names};
 }
 
 // Compile signatures first so that definition order never determines which calls resolve.
@@ -74,7 +83,7 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
     const fn = byName.get(name)!;
     let compiled;
     try {
-      compiled = compile(fn.source, { ...catalog, returns: fn.returns });
+      compiled = compile(fn.source, { ...catalog, returns: fn.returns, scriptKind: "function" });
       if (
         !compiled.body.length ||
         !tokens(fn.source).some((token) => token.text === "return")
@@ -86,6 +95,7 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
     const calls = [...compiled.calls].filter((call) => byName.has(call));
     for (const call of calls) {
       visit(call);
+      compiled.writesVariables ||= catalog.functions[call].script!.writesVariables;
       for (const field of catalog.functions[call].script!.fields)
         compiled.fields.add(field);
     }
@@ -113,15 +123,17 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
 export function rewriteCalls(
   source: string,
   names: ReadonlyMap<string, string>,
+  zeroArgumentsOnly = false,
 ) {
   if (!names.size) return source;
   const code = tokens(source);
-  let next = "";
+  let next = "", following = "";
   for (let i = code.length - 1; i >= 0; i--) {
     const token = code[i];
     if (isScriptTrivia(token.text)) continue;
     const original = token.text;
-    if (next === "(") token.text = names.get(original) ?? original;
+    if (next === "(" && (!zeroArgumentsOnly || following === ")")) token.text = names.get(original) ?? original;
+    following = next;
     next = original;
   }
   return code.map((token) => token.text).join("");
@@ -130,6 +142,7 @@ export function rewriteCalls(
 export function rewritePolicy<T extends Pick<PricingPolicy, "rules">>(
   policy: T,
   names: ReadonlyMap<string, string>,
+  zeroArgumentsOnly = false,
 ): T {
   if (!names.size) return policy;
   return {
@@ -140,7 +153,7 @@ export function rewritePolicy<T extends Pick<PricingPolicy, "rules">>(
             ...rule,
             expression: {
               ...rule.expression,
-              source: rewriteCalls(rule.expression.source, names),
+              source: rewriteCalls(rule.expression.source, names, zeroArgumentsOnly),
             },
           }
         : rule,

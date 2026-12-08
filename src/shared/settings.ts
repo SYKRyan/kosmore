@@ -1,5 +1,5 @@
 import { readCollections } from "./collection-views";
-import { readSavedFunctions } from "./pricing-functions";
+import { readPortableFunctions, rewritePolicy } from "./pricing-functions";
 import { includeExamplePolicy, readPricingPolicies } from "./pricing-policies";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
@@ -168,7 +168,13 @@ export function parseSavedSettings(value: unknown): Settings {
   if (v.popOutMode === "pictureInPicture") d.popOutMode = v.popOutMode;
   d.collectionViews = readCollections(v.collectionViews);
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
-  d.salesPricingFunctions = readSavedFunctions(v.salesPricingFunctions);
+  if (v.salesPricingFunctions !== undefined) {
+    try {
+      const {definitions, names} = readPortableFunctions(v.salesPricingFunctions);
+      d.salesPricingFunctions = definitions;
+      if (names.size) d.salesPricingPolicies = d.salesPricingPolicies.map(policy => rewritePolicy(policy, names, true));
+    } catch { /* Invalid saved libraries fall back to the default empty library. */ }
+  }
   d.hasHadPricingPolicy = v.hasHadPricingPolicy === true || d.salesPricingPolicies.length > 0;
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);

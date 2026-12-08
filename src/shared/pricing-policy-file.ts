@@ -1,7 +1,7 @@
 import { exportExpressionPolicy, importExpressionPolicy, type PolicyFileFeature } from "./expression-policy-file";
 import { pricingCatalog } from "./pricing-evaluator";
 import { compile } from "./expressions";
-import { functionLibrary, mergeFunctions, readFunctions, rewritePolicy, type PricingFunction } from "./pricing-functions";
+import { functionLibrary, mergeFunctions, readPortableFunctions, rewriteCalls, rewritePolicy, type PricingFunction } from "./pricing-functions";
 import { variantMinimums, type PolicyMinimums, type PricingPolicy } from "./pricing-policies";
 import { SALE_MINIMUMS, validSalePrice } from "./sales-prices";
 
@@ -35,10 +35,11 @@ export function importPricingPolicy(contents: string): PricingPolicy {
 
 export function importPricingBundle(contents: string, local: PricingFunction[]) {
   let incoming: PricingFunction[] = [];
+  let legacyNames = new Map<string, string>();
   const { policy, settings } = importExpressionPolicy({ ...pricingFeature, readFunctionCatalog(value) {
-    incoming = readFunctions(value);
+    ({definitions: incoming, names: legacyNames} = readPortableFunctions(value));
     return functionLibrary(pricingCatalog, incoming).catalog;
-  } }, contents);
+  }, importSource: source => rewriteCalls(source, legacyNames, true) }, contents);
   const merged = mergeFunctions(pricingCatalog, local, incoming);
   const imported: PricingPolicy = {
     ...policy, id: crypto.randomUUID(), isDefault: false, minimums: settings,
@@ -57,8 +58,8 @@ export function importPricingFunction(contents: string, local: PricingFunction[]
   const file = JSON.parse(contents);
   if (file?.format !== "kosmore.pricing-function" || file.version !== 1)
     throw new Error("Choose a supported KosMore pricing function file.");
-  const definitions = readFunctions(file.functions);
-  const needed = functionLibrary(pricingCatalog, definitions).bundle([file.name]);
+  const {definitions, names} = readPortableFunctions(file.functions);
+  const needed = functionLibrary(pricingCatalog, definitions).bundle([names.get(file.name) ?? file.name]);
   if (!needed.length || needed.length !== definitions.length) throw new Error("Invalid function bundle.");
   return mergeFunctions(pricingCatalog, local, needed).definitions;
 }

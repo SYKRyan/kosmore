@@ -28,6 +28,23 @@ export function divide(a: bigint, b: bigint) {
 export type Kind = "decimal" | "boolean" | "text" | "list" | "null";
 export type Value = bigint | boolean | string | string[] | null;
 export type Values = Record<string, Value | undefined>;
+export const messageVariables = ["FailureMessage", "SuccessMessage"] as const;
+export type MessageVariable = (typeof messageVariables)[number];
+export interface ScriptVariables {
+  CurrentPrice: bigint | null;
+  FailureMessage: string | null;
+  SuccessMessage: string | null;
+}
+export const clearOperations = {
+  "FailureMessage.Clear": ["FailureMessage"],
+  "SuccessMessage.Clear": ["SuccessMessage"],
+  "CurrentPrice.Clear": ["CurrentPrice"],
+  ClearAll: ["CurrentPrice", ...messageVariables],
+} as const;
+export type ClearOperation = keyof typeof clearOperations;
+export function valueText(value: Value) {
+  return typeof value === "bigint" ? decimalText(value) : JSON.stringify(value);
+}
 export interface Field {
   type: Kind;
   description: string;
@@ -39,7 +56,7 @@ export interface ExpressionFunction {
   result: Kind | "same";
   description: string;
   run?: (args: Value[]) => Value;
-  script?: { body: import("./expressions").Statement[]; fields: Set<string> };
+  script?: { body: import("./expressions").Statement[]; fields: Set<string>; writesVariables: boolean };
 }
 function numeric(
   description: string,
@@ -56,6 +73,12 @@ function numeric(
 }
 const sum = (args: bigint[]) => args.reduce((a, b) => a + b, 0n);
 export const functions: Record<string, ExpressionFunction> = {
+  Percentage: {
+    args: ["decimal", "decimal"],
+    result: "decimal",
+    description: "Percentage(partialValue, totalValue) returns the partial value as a percent of the total.",
+    run: ([partial, total]) => divide((partial as bigint) * 100n * SCALE, total as bigint),
+  },
   Sum: numeric("Add the supplied numbers.", sum, true),
   Avg: numeric(
     "Arithmetic mean of the supplied numbers.",
@@ -117,4 +140,5 @@ export interface Catalog {
   fields: Record<string, Field>;
   functions: Record<string, ExpressionFunction>;
   returns: Kind;
+  scriptKind: "rule" | "function";
 }

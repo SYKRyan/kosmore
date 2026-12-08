@@ -24,6 +24,7 @@ export interface PolicyFileFeature<T> {
   catalog: Catalog;
   readSettings: (value: unknown) => T;
   readFunctionCatalog?: (value: unknown) => Catalog;
+  importSource?: (source: string) => string;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -44,7 +45,7 @@ function readDetails(item: Record<string, unknown>, kind: string) {
   };
 }
 
-function readPolicy(value: unknown, catalog: Catalog): SharedExpressionPolicy {
+function readPolicy(value: unknown, catalog: Catalog, importSource?: (source: string) => string): SharedExpressionPolicy {
   if (!record(value) || !Array.isArray(value.rules))
     throw new Error("The policy must include an ordered list of rules.");
   const rules = value.rules.map((entry: unknown, index): SharedExpressionRule => {
@@ -57,12 +58,13 @@ function readPolicy(value: unknown, catalog: Catalog): SharedExpressionPolicy {
       const expr = entry.expression;
       if (!record(expr) || expr.version !== 1 || typeof expr.source !== "string")
         throw new Error(`Invalid or unsupported expression in ${rule.name}.`);
+      const source = importSource ? importSource(expr.source) : expr.source;
       try {
-        compile(expr.source, catalog);
+        compile(source, catalog);
       } catch (error) {
         throw new Error(`Rule “${rule.name}” — ${messageOf(error)}`);
       }
-      rule.expression = { version: 1, source: expr.source };
+      rule.expression = { version: 1, source };
     }
     return rule;
   });
@@ -89,5 +91,5 @@ export function importExpressionPolicy<T>(feature: PolicyFileFeature<T>, content
   if (file.version !== 1 && !(file.version === 2 && Array.isArray(file.functions) && feature.readFunctionCatalog)) throw new Error("This policy file version is unsupported.");
   if (file.feature !== feature.key) throw new Error("This policy was exported for a different feature.");
   const catalog = file.version === 2 ? feature.readFunctionCatalog!(file.functions) : feature.catalog;
-  return { policy: readPolicy(file.policy, catalog), settings: feature.readSettings(file.settings) };
+  return { policy: readPolicy(file.policy, catalog, feature.importSource), settings: feature.readSettings(file.settings) };
 }

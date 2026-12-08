@@ -1,4 +1,4 @@
-import { compile, evaluate, type BranchDecision } from "./expressions";
+import { compile, evaluate, scriptRun, type ScriptStep } from "./expressions";
 import { functionLibrary, type PricingFunction } from "./pricing-functions";
 import {
   decimalText,
@@ -6,6 +6,7 @@ import {
   type Catalog,
   type Field,
   type Values,
+  type ScriptVariables,
 } from "./expression-values";
 import { SALE_MINIMUMS, settingMicros, type SaleRarity } from "./sales-prices";
 import {
@@ -71,13 +72,20 @@ group("decimal", {
 fields.CurrentPrice = {
   type: "decimal",
   description:
-    "Raw price returned by the last successful rule. Initially unavailable.",
+    "Running price before minimums. Starts unavailable and can be cleared.",
 };
+fields.FailureMessage = {type: "text", description: "Validation message used when a rule returns an unavailable price."};
+fields.SuccessMessage = {type: "text", description: "Optional listing message when the policy applies a price."};
 export const pricingCatalog: Catalog = {
   fields,
   functions,
   returns: "decimal",
+  scriptKind: "rule",
 };
+export function listingSuccessText(source: string, displayed: string, batch: boolean, custom?: string | null) {
+  if (custom?.trim()) return custom;
+  return batch ? `${source} · ${displayed} Kosmo` : `Starting price set to ${displayed} Kosmo (${source}).`;
+}
 export type FloorSettings = Pick<
   Settings,
   "salesCustomMinimumsEnabled" | "salesCustomMinimums"
@@ -186,14 +194,15 @@ export function preparePolicy(policy: PricingPolicy, definitions: PricingFunctio
 }
 export interface TraceEvent {
   index: number;
-  state: "running" | "disabled" | "unreached" | "skipped" | "returned";
+  state: "running" | "disabled" | "unreached" | "skipped" | "returned" | "failed";
   message: string;
-  path?: BranchDecision[];
+  steps?: ScriptStep[];
 }
 export function* runPolicy(
   prepared: ReturnType<typeof preparePolicy>,
   values: Values,
   settings: FloorSettings,
+  detailed = false,
 ): Generator<
   TraceEvent,
   {
@@ -202,10 +211,12 @@ export function* runPolicy(
     minimum?: string;
     message: string;
     exit: string;
+    variables: ScriptVariables;
   }
 > {
-  let current: bigint | null = null,
-    stopped = false,
+  const run = scriptRun();
+  const { variables } = run;
+  let stopped = false,
     exit = "End of policy";
   for (const [index, { rule, compiled, error }] of prepared.rules.entries()) {
     if (stopped || !rule.enabled) {
@@ -217,16 +228,17 @@ export function* runPolicy(
       continue;
     }
     yield { index, state: "running", message: "Running" };
-    const path: BranchDecision[] = [];
+    const steps: ScriptStep[] | undefined = detailed ? [] : undefined;
     try {
       if (!compiled) throw new Error(error);
       const v = evaluate(
         compiled.body,
         prepared.catalog,
-        { ...values, CurrentPrice: current },
-        path,
+        values, run, steps ? step => steps.push(step) : undefined,
       );
-      if (typeof v !== "bigint") {
+      const outcome = typeof v === "bigint" ? "Returned " + decimalText(v) + " Kosmo"
+        : v === null ? run.failureReason : null;
+      if (outcome === null) {
         yield {
           index,
           state: "skipped",
@@ -234,34 +246,35 @@ export function* runPolicy(
             v === undefined
               ? "No return path"
               : "Returned an unavailable value",
-          path,
+          steps,
         };
         continue;
       }
-      current = v;
       if (rule.stopProcessing) {
         stopped = true;
         exit = "Stopped at " + rule.name;
       }
       yield {
         index,
-        state: "returned",
-        message: "Returned " + decimalText(v) + " Kosmo",
-        path,
+        state: typeof v === "bigint" ? "returned" : "failed",
+        message: outcome,
+        steps,
       };
     } catch (cause) {
       yield {
         index,
         state: "skipped",
         message: (cause as Error).message,
-        path,
+        steps,
       };
     }
   }
+  const current = variables.CurrentPrice;
   return current === null
-    ? { exit, message: "No rule returned a price." }
+    ? { exit, variables, message: run.failureReason ?? "No rule returned a price." }
     : {
         exit,
+        variables,
         raw: decimalText(current),
         ...applyFloor(current, values, prepared.policy, settings),
       };

@@ -8,7 +8,7 @@ import {
   ExpressionError,
   type Statement,
 } from "../shared/expressions";
-import type { Catalog } from "../shared/expression-values";
+import { clearOperations, type Catalog } from "../shared/expression-values";
 import { expressionCodeSurface } from "./expression-code-surface";
 import { visualBuilder } from "./expression-builder";
 import { rewriteCalls } from "../shared/pricing-functions";
@@ -99,6 +99,10 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
       detail: f.description,
       insert: key + (f.script ? "()" : "("),
       group: f.script ? "My Functions" : "Functions",
+    })),
+    ...Object.entries(clearOperations).map(([key, names]) => ({
+      key, signature: key + "()", detail: "Set " + names.join(", ") + " to null.",
+      insert: key + "()", group: "Functions",
     })),
   ];
   let catalogItems = getItems();

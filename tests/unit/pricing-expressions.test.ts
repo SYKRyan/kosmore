@@ -47,6 +47,27 @@ function simulate(p: PricingPolicy, values = card, settings = defaults()) {
   return { ...next.value, events };
 }
 describe("expression language", () => {
+  it("edits message statements, clears and text returns in the visual builder", () => {
+    const editor = expressionEditor("", pricingCatalog);
+    const click = (label: string) => {
+      const control = [...editor.builder.querySelectorAll("button")].find(b => b.textContent === label);
+      expect(control).toBeDefined();
+      control!.click();
+    };
+    click("Set FailureMessage");
+    const input = editor.builder.querySelector<HTMLInputElement>('[aria-label="Text value"]')!;
+    input.value = "Explain the failure";
+    input.dispatchEvent(new Event("input"));
+    click("SuccessMessage.Clear()");
+    click("+ Return");
+    const value = editor.builder.querySelector<HTMLSelectElement>('[aria-label="Value or operation"]')!;
+    value.value = "field:FailureMessage";
+    value.dispatchEvent(new Event("change"));
+    expect(editor.source()).toBe('FailureMessage = "Explain the failure";\nSuccessMessage.Clear();\nreturn FailureMessage;');
+    const strict = expressionEditor("return 10;", {...pricingCatalog, scriptKind:"function"});
+    strict.builder.querySelector<HTMLButtonElement>('[aria-label="Edit return value"]')!.click();
+    expect(strict.builder.querySelector('option[value="literal:text"]')).toBeNull();
+  });
   it("limits builder moves to sibling statements and refreshes both arrows after a move", () => {
     const editor = expressionEditor("if (true) { return 1; return 2; return 3; }", pricingCatalog);
     const moves = (direction: string) => [...editor.builder.querySelectorAll<HTMLButtonElement>(`[data-move="${direction}"]`)];

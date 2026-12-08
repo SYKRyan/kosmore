@@ -38,7 +38,7 @@ import { observePage, affected, type PageChanges } from "./page-changes";
 import { BatchQuickPrices, customPricingButton, ROW_PRICE_WARNINGS, SALE_BADGES, updateRowPriceWarning, type PriceSource } from "./batch-quick-prices";
 import { loadingStarCss } from "./loading-star";
 import { SPLIT_STYLE } from "./batch-quick-prices";
-import { preparePolicy, runPolicy } from "../shared/pricing-evaluator";
+import { listingSuccessText, preparePolicy, runPolicy } from "../shared/pricing-evaluator";
 import { pricingValues } from "../shared/pricing-card";
 import type { PricingPolicy } from "../shared/pricing-policies";
 
@@ -1002,11 +1002,11 @@ export class SalesOverlays {
   private minimum(entry: Entry) {
     return entry.target.rarity ? SALE_MINIMUMS[entry.target.rarity] : 1;
   }
-  private setPrice(entry: Entry, value: string, source: string) {
+  private setPrice(entry: Entry, value: string, source: string, custom?: string | null) {
     fillSalesInput(entry.target.input, value);
     entry.status.className = "status";
     entry.status.textContent = "";
-    this.showPriceSuccess(entry, source);
+    this.showPriceSuccess(entry, source, custom);
   }
   private discountButton(entry: Entry, price: string) {
     const settings = this.settings!;
@@ -1060,12 +1060,12 @@ export class SalesOverlays {
     entry.priceSuccess?.message.remove();
     entry.priceSuccess = undefined;
   }
-  private showPriceSuccess(entry: Entry, source: string) {
+  private showPriceSuccess(entry: Entry, source: string, custom?: string | null) {
     const message = entry.priceSuccess?.message ?? el("div");
     message.setAttribute("data-kosmore-price-source", "");
     message.setAttribute("role", "status");
     const displayed = entry.target.input.value;
-    const text = entry.batchRow ? `${source} · ${displayed} Kosmo` : `Starting price set to ${displayed} Kosmo (${source}).`;
+    const text = listingSuccessText(source, displayed, !!entry.batchRow, custom);
     message.replaceChildren(cardIcon("check"), el("span", "", text));
     entry.priceSuccess = { message, amount: priceAmount(displayed) };
     this.mountPriceFeedback(entry);
@@ -1124,12 +1124,13 @@ export class SalesOverlays {
       const run = runPolicy(prepared, pricingValues(target,data,settings),settings);
       let result = run.next();
       while (!result.done) result = run.next();
-      if (result.value.price !== undefined) this.setPrice(entry,result.value.price,prepared.policy.name);
+      if (result.value.price !== undefined) this.setPrice(entry,result.value.price,prepared.policy.name,result.value.variables.SuccessMessage);
       else message = result.value.message;
     } catch (error) {
       if (!valid()) return;
       message = messageOf(error);
     }
+    if (message) this.clearPriceSuccess(entry);
     if (entry.batchRow) {
       entry.priceWarnings = updateRowPriceWarning(entry.batchRow,"Custom Pricing",!!message,message);
       this.mountPriceFeedback(entry); this.updateBatchWarning();
