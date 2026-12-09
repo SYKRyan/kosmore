@@ -15,6 +15,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 | Spot auctions, undercuts, valuable cards, and friend or quest matches | [Card Overlays](#card-overlays) |
 | Set starting prices on one card or across a whole batch | [Sales Overlay](#sales-overlay) |
 | Write a pricing rule, reuse a function, or share a policy | [Custom Pricing guide](docs/CUSTOM-PRICING.md) |
+| Give selected cards a colored glow | [Custom Highlights guide](docs/CUSTOM-PRICING.md#custom-highlights) |
 | Step through a pack, inspect the summary, or skip the next reveal | [Pack Openings](#pack-openings) |
 | Check prices while choosing which cards to keep | [Fusion](#fusion) |
 | Remember what someone collects and find cards to offer them | [Social and trade reminders](#social) |
@@ -141,7 +142,7 @@ if (Card.IsShiny) {
 }
 ```
 
-Returning `true` without setting `HighlightColor` uses the policy color. A matching highlight takes priority over the red price warning. A false result leaves any price warning visible. Use **Test** to preview the glow on a cached card. Pricing and highlight policies share compatible functions, the expression builder, and the script editor.
+Returning `true` uses the policy color unless a rule has set `HighlightColor` for this card. A matching highlight takes priority over the red price warning. Enable **Card Overlays**, **Show Custom Highlights**, and the switch for each location you want. A Collection View can also choose its own highlight policy in its **Card Overlays** override. [Set up and test a highlight policy](docs/CUSTOM-PRICING.md#custom-highlights)
 
 **Choose where tooltips and badges appear.** Both **Hover Tooltip** and **Card Overlays** have separate switches for full-art cards, user profiles, individual tome pages, Vortex, and the other Pulsar games. The Pulsar switch covers Constellation, Aion, Photon, Horizon, Umbra, Parallax, Nadir, and Kepler. The hub keeps its usual settings. Hiding tooltips also hides their open buttons. Cards in profile bios and compact Market Activity thumbnails support inspection without on-card price badges.
 
@@ -212,7 +213,7 @@ Use letters, numbers, or F1–F12, optionally with Ctrl, Alt, Shift, or Meta. Pa
 
 ### Backup & Restore
 
-Use a backup to move settings, pricing policies, your entire **My Functions** library, Collection Views, hotkeys, pinned albums, market finish filters, friend families and notes, and private card notes. The file includes all saved accounts and keeps their notes, views, and album shortcuts associated with the original player. To share one policy or function, use its own export control. [Sharing pricing scripts](docs/CUSTOM-PRICING.md#share-or-restore)
+Use a backup to move settings, pricing and highlight policies, highlight selections by location, your entire **My Functions** library, Collection Views, hotkeys, pinned albums, market finish filters, friend families and notes, and private card notes. The file includes all saved accounts and keeps their notes, views, and album shortcuts associated with the original player. To share one policy or function, use its own export control. [Sharing policies and functions](docs/CUSTOM-PRICING.md#share-or-restore)
 
 1. In **Settings → Backup & Restore**, choose **Export backup** and keep the JSON file somewhere private. It contains readable notes.
 2. In the destination browser, save or cancel pending Settings edits, then choose the file and review the import preview. You can do this without a signed-in game tab.

@@ -1,4 +1,4 @@
-# Custom Pricing
+# Custom Pricing and Custom Highlights
 
 A pricing policy calculates a starting price in Kosmo for the specific copy you’re selling. Open **Settings → Sales Overlay → Pricing Policies** to create one. **Show Custom Pricing button** controls whether the policy button appears on sell screens.
 
@@ -10,6 +10,34 @@ On first use, KosMore adds **Example Policy** with two rules, in this order.
 2. **Undercut Last Sale/Median** takes the higher available price from Last Sale and the 30-day Median, subtracts 1, and rounds down. A Last Sale of 90 and a Median of 100 produce 99 before minimums. If both prices are unavailable, the policy leaves the starting price as entered.
 
 Choose **New Policy** to start from scratch, or use the **Duplicate** icon beside Edit to open a copy. Both pricing and highlight policy lists support duplication. Give the policy a name, add rules, and use the arrows to set their order. Optional policy and rule descriptions appear beneath their names in the lists. Save each rule into the policy draft, then **Save** the policy to keep your changes.
+
+## Custom Highlights
+
+To try highlights on your Collection, open **Settings → Card Overlays**. Enable **Card Overlays**, **Show Custom Highlights**, and **Highlight cards in Collection**, leave **Use default policy** selected, and save the section. The first-use **Example Policy** gives shiny cards a turquoise glow (`#42EFDC`). The master highlight switch and all three location switches start off.
+
+Albums and Pack Openings each have their own switch and policy selector. Pack highlights appear on recap cards and require **Pack Openings** to be enabled. **Use default policy** follows changes to the default. If you disable or delete a location’s chosen policy, that location falls back to the enabled default. A saved Collection View can choose a different policy in its **Card Overlays** override.
+
+Under **Highlight Policies**, duplicate the example or choose **New Policy**. Set **Default Highlight Color**, then add a rule. For example, this script highlights mythics in gold and other shiny cards in the policy color.
+
+```text
+if (Card.IsMythic) {
+    HighlightColor = "#FFD700";
+    return true;
+}
+return Card.IsShiny;
+```
+
+| Rule result | What happens on this card |
+| --- | --- |
+| `return true;` | Applies the current `HighlightColor`, or the policy color if the variable is empty. |
+| `return false;` | Removes any custom highlight chosen by an earlier rule. An applicable red price warning can show. |
+| `return null;` or no return | Keeps the previous highlight decision and continues to the next enabled rule. |
+
+**Stop Processing** starts on for new rules. Either boolean return stops the policy when this switch is on. To give later rules a chance on a nonmatch, put the return inside an `if` and leave the other path empty. With **Stop Processing** off, the last boolean return decides the result.
+
+`HighlightColor` carries forward between rules for the same card. Use `HighlightColor.Clear();` before a later `return true;` to restore the policy color. Colors accept hex strings with 3, 4, 6, or 8 digits after `#`, or the built-ins `Red()`, `Orange()`, `Yellow()`, `Green()`, `Blue()`, `Purple()`, `Pink()`, `White()`, and `Black()`.
+
+On **Test**, choose a cached card and select **Run**. Check **Apply Highlight** or **Don't Apply Highlight** and read the rule trace to see which return decided it. For the script above, try a mythic, a shiny non-mythic, and an ordinary common. Save the policy when the results match what you want to see.
 
 ## Write a rule
 
@@ -99,6 +127,8 @@ return 100;
 
 Use `return TargetPrice();` in any pricing rule. Functions take no arguments. Each call sees the current card and the rule’s `CurrentPrice`. Functions can call other functions, provided the calls never loop back to the starting function. The visual builder offers each function wherever its return type fits.
 
+Both policy editors use the same **My Functions** library. A helper that reads only card fields, such as `return Card.IsShiny && Card.IsQuest;`, works in both. A helper that reads `CurrentPrice` or sets a listing message is pricing-only. A helper that sets `HighlightColor` is highlight-only. A function that calls another helper inherits its restrictions.
+
 Functions that can write or clear variables execute on each call, including through nested calls. If a rule exceeds 4,096 such calls, the tester reports the limit and the policy advances to the next rule.
 
 Select a function’s name to insert a call, or use the pencil icon in its row to edit its name, description, return type, or script. **New Function** and **Import Function** sit below the list on the right. Renaming updates the calls in your policies, other functions, and open draft. If deleting a function or changing its return type would break a caller, the editor identifies it so you can update it first. In a regular policy editor, saving a function updates the shared library immediately, even if you later cancel the rule or policy.
@@ -123,7 +153,7 @@ The rule trace shows the values of `CurrentPrice`, `FailureMessage`, and `Succes
 | What to move | What to do |
 | --- | --- |
 | One function | In **My Functions**, click the pencil beside the function, then **Export Function** at the top of the editor. The JSON includes the function and every other function it calls, directly or indirectly. The recipient chooses **My Functions → Import Function**. |
-| One policy | **Export Policy** downloads the open draft, its ordered rules and descriptions, switches, minimum overrides, and all functions called by its rules, including disabled rules. Beside **New Policy**, choose **Import Policy** to open it as a new draft. Test the policy with its bundled functions. **Save** keeps both together, and **Cancel** discards the import. |
+| One policy | **Export Policy** downloads the open draft, its ordered rules, descriptions, switches, and functions called by any rule, including disabled rules. Pricing exports include minimum overrides. Highlight exports include the default color. Choose **Import Policy** in the matching policy list to open a new draft. Test it with its bundled functions, then **Save** to keep both or **Cancel** to discard the import. |
 | All policies and functions | Choose **Settings → Backup & Restore → Export backup**. The backup includes unused functions as well as the functions your policies call. |
 
 The recipient keeps their existing default policy unless they select a new one. Imports reuse matching function definitions. If a name already belongs to a different definition, KosMore keeps both, gives the incoming function a unique name such as `TargetPrice_2`, and updates the imported calls. Importing the same unchanged file again reuses that copy.
