@@ -48,6 +48,26 @@ const definitions = [
   fn("Match", "boolean", 'return Label() == "Label()";'),
   fn("Label", "text", "return Card.Name;"),
 ];
+
+it("evaluates all rarity helpers directly and through a shared function using Card.Rarity", () => {
+  for (const rarity of ["Mythic", "Legendary", "Epic", "Rare", "Uncommon", "Common"]) {
+    const field = "Card.Is" + rarity;
+    const library = functionLibrary(pricingCatalog, [fn("Matches", "boolean", "return " + field + ";")]);
+    const catalog = {...library.catalog, returns: "boolean" as const};
+    const script = compile("return Matches();", catalog);
+    expect(library.catalog.functions.Matches.script!.fields).toEqual(new Set([field, "Card.Rarity"]));
+    expect(catalog.fields[field].type).toBe("boolean");
+    expect(catalog.functions[field]).toBeUndefined();
+    const legacy = compile("return " + field + "();", catalog);
+    expect(printScript(legacy.body)).toContain("return " + field + ";");
+    for (const actual of [rarity, undefined, "Other"]) {
+      const values = pricingValues({subjectId:"42", name:"Example", rarity:actual}, {}, defaults());
+      expect(evaluate(script.body, catalog, values)).toBe(actual === rarity);
+      expect(evaluate(legacy.body, catalog, values)).toBe(actual === rarity);
+    }
+    expect(() => compile("return Card.Is" + rarity + "(1);", catalog)).toThrow();
+  }
+});
 const policy: PricingPolicy = {
   id: "p",
   name: "Pricing",

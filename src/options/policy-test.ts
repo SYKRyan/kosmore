@@ -1,6 +1,7 @@
 import { button, el } from "../content/ui";
+import { appendStopProcessingIcon } from "./rule-indicators";
 import { ListingHistoryStore } from "../listing-history-store";
-import type { TestCopy } from "../pricing-collection";
+import { cachedMarketSales, type TestCopy } from "../pricing-collection";
 import { ServicesCardStore } from "../services-card-store";
 import { ListingCacheService } from "../shared/listing-cache";
 import {
@@ -12,18 +13,20 @@ import {
 import {
   decimal,
   decimalText,
+  rarityFlags,
   type Values,
   type Value,
   valueText, type ScriptVariables,
 } from "../shared/expression-values";
 import {
   preparePolicy,
-  pricingCatalog,
+  pricingCatalog, highlightCatalog,
   runPolicy,
   listingSuccessText,
 } from "../shared/pricing-evaluator";
 import type { PricingPolicy } from "../shared/pricing-policies";
-import { FINISH_LABEL, type Settings } from "../shared/types";
+import { FINISHES, FINISH_LABEL, type Settings } from "../shared/types";
+import { policyLastSale } from "../shared/last-sale";
 import {
   pricingCardSearch,
   matchDetails,
@@ -31,14 +34,28 @@ import {
 } from "./pricing-card-search";
 import serviceConfig from "../../public/services-config.json";
 import { visualBuilder, readOnlyOperand } from "./expression-builder";
+import { defaultHighlightColor, validHexColor } from "../shared/highlight-colors";
 import { scriptRun } from "../shared/expressions";
+
+function colorPreview(hex: string) {
+  const preview = el("span", "test-color-preview");
+  const swatch = el("span", "highlight-color-swatch");
+  swatch.style.backgroundColor = hex;
+  swatch.setAttribute("aria-hidden", "true");
+  preview.append(swatch, hex);
+  return preview;
+}
 
 function variableSnapshot(current: ScriptVariables, previous?: ScriptVariables) {
   const list = el("dl", "trace-variables");
   for (const name of Object.keys(current) as (keyof ScriptVariables)[]) {
+    if (current.HighlightColor !== undefined && name !== "HighlightColor") continue;
     const pair = el("div");
     if (previous && current[name] !== previous[name]) pair.className = "changed";
-    pair.append(el("dt", "", name), el("dd", "", valueText(current[name])));
+    const value = current[name];
+    const display = el("dd");
+    display.append(name === "HighlightColor" && validHexColor(value) ? colorPreview(value) : valueText(value ?? null));
+    pair.append(el("dt", "", name), display);
     list.append(pair);
   }
   return list;
@@ -86,10 +103,11 @@ async function loadValues(
     chrome.storage.local,
     chrome.storage.session,
   );
-  const [shared, latest, tracked, privateRows] = await Promise.all([
+  const [shared, latest, tracked, observedSales, privateRows] = await Promise.all([
     base ? marketStore.get("cards", JSON.stringify([base, id])) : undefined,
     account ? personalStore.latest(account, scope, id) : undefined,
     account ? listings.tracked(account, id) : undefined,
+    cachedMarketSales(id),
     linked
       ? Promise.all(
           ["all", id].map((k) =>
@@ -111,6 +129,7 @@ async function loadValues(
     (r) => r.subjectId === id && Date.parse(r.endsAt) > asOf,
   );
   const data: PricingData = {
+    observedSales,
     native: copy.native,
     asOf,
     myLast: latest?.startPrice,
@@ -127,7 +146,7 @@ async function loadValues(
         ? discountBase(tracked.listings, settings.salesDiscountThreshold)
         : undefined,
   };
-  return pricingValues(copy.target, data, settings);
+  return data;
 }
 function kosmo(price: string) {
   const [integer, fraction] = price.split(".");
@@ -137,11 +156,13 @@ function kosmo(price: string) {
     " Kosmo"
   );
 }
-export function pricingTest(
+export function policyTest(
   policy: () => PricingPolicy,
   settings: () => Settings,
   signal: AbortSignal,
+  highlights = false,
 ) {
+  const catalog = highlights ? highlightCatalog : pricingCatalog;
   const host = el("div", "pricing-test"),
     info = el("p", "test-card-meta"),
     inspector = el("details", "test-inspector"),
@@ -156,6 +177,8 @@ export function pricingTest(
   summary.setAttribute("role", "status");
   let selected: CardMatch | undefined,
     baseline: Values = {},
+    cardData: PricingData = {},
+    overrides: Values = {},
     values: Values = {},
     account: string | undefined,
     base = serviceConfig.defaultBaseUrl,
@@ -174,12 +197,14 @@ export function pricingTest(
     (match) => {
       if (!match && !selected) return;
       selected = match;
+      overrides = {};
       finish.value = "plain";
       void choose();
     },
   );
   const run = button("Run", () => void execute(), "test-run"),
     reset = button("Reset overrides", () => {
+      overrides = {};
       initializeFields();
       resetTrace();
     });
@@ -197,7 +222,7 @@ export function pricingTest(
     summary.replaceChildren();
     boxes.length = 0;
     trace.replaceChildren();
-    const prepared = preparePolicy(policy(), settings().salesPricingFunctions);
+    const prepared = preparePolicy(policy(), settings().salesPricingFunctions, catalog);
     for (const { rule, compiled, error } of prepared.rules) {
       const box = el("section", "test-rule"),
         header = el("header"),
@@ -206,7 +231,9 @@ export function pricingTest(
         decisions = el("ol", "decision-list"),
         definition = el("details", "rule-definition");
       icon.setAttribute("aria-hidden", "true");
-      header.append(icon, el("strong", "", rule.name), status);
+      header.append(icon, el("strong", "", rule.name));
+      appendStopProcessingIcon(header, rule);
+      header.append(status);
       definition.append(el("summary", "", "Rule expression"));
       try {
         if (!compiled) throw new Error(error);
@@ -221,15 +248,23 @@ export function pricingTest(
       boxes.push({ box, status, icon, decisions });
     }
   }
-  function initializeFields(overrides: Values = {}) {
+  function initializeFields() {
     values = { ...baseline, ...overrides };
     const guards = new Map<string, HTMLSelectElement | HTMLInputElement>();
-    function refreshGuards() {
-      for (const [name, value] of Object.entries(availabilityFields(values))) {
+    const format = (v: Value) => v === null ? "" : typeof v === "bigint" ? decimalText(v)
+      : Array.isArray(v) ? JSON.stringify(v) : String(v);
+    function refreshDerivedFields() {
+      const finish = FINISHES.find(key => FINISH_LABEL[key] === values["Card.Finish"]);
+      const numberOne = values["Card.IsNumberOne"];
+      const sale = policyLastSale(finish, typeof numberOne === "boolean" ? numberOne : undefined,
+        finish && cardData.view?.card?.markets[finish], cardData.observedSales);
+      const derived = { ...availabilityFields(values), ...rarityFlags(values["Card.Rarity"]), "Card.LastSale": sale ? BigInt(sale.price) : null,
+        "Card.LastSaleDate": sale?.soldAt ?? null };
+      for (const [name, value] of Object.entries(derived)) {
         const control = guards.get(name);
         if (control?.disabled) {
           values[name] = value;
-          control.value = String(value);
+          control.value = format(value);
         }
       }
     }
@@ -248,14 +283,6 @@ export function pricingTest(
         for (const s of ["", "true", "false"])
           input.add(new Option(s || "Unavailable", s));
       else input.placeholder = "Unavailable";
-      const format = (v: Value) =>
-        v === null
-          ? ""
-          : typeof v === "bigint"
-            ? decimalText(v)
-            : Array.isArray(v)
-              ? JSON.stringify(v)
-              : String(v);
       input.value = format(value);
       input.disabled = !enable.checked;
       input.setAttribute("aria-label", name);
@@ -267,16 +294,20 @@ export function pricingTest(
           name.slice(5).replace(/([a-z])([A-Z])/g, "$1 $2"),
         ),
       );
-      if (Object.hasOwn(availabilityFields(values), name)) guards.set(name, input);
+      guards.set(name, input);
       enable.onchange = () => {
         input.disabled = !enable.checked;
-        if (enable.checked) input.focus();
+        if (enable.checked) {
+          overrides[name] = values[name];
+          input.focus();
+        }
         else {
+          delete overrides[name];
           values[name] = baseline[name];
           input.value = format(values[name] ?? null);
           input.setCustomValidity("");
         }
-        refreshGuards();
+        refreshDerivedFields();
         resetTrace();
       };
       input.oninput = () => {
@@ -295,8 +326,8 @@ export function pricingTest(
               throw new Error("Use a JSON list of text values.");
             v = parsed;
           }
-          values[name] = v;
-          refreshGuards();
+          overrides[name] = values[name] = v;
+          refreshDerivedFields();
           input.setCustomValidity("");
         } catch (error) {
           input.setCustomValidity((error as Error).message);
@@ -306,7 +337,7 @@ export function pricingTest(
       row.append(caption, input);
       fields.append(row);
     }
-    refreshGuards();
+    refreshDerivedFields();
   }
   async function choose() {
     const version = ++selection;
@@ -333,8 +364,9 @@ export function pricingTest(
             };
       const snapshot = await loadValues(copy, account, settings());
       if (version !== selection || signal.aborted) return;
-      baseline = snapshot;
-      initializeFields({ "Card.IsNumberOne": false });
+      cardData = snapshot;
+      baseline = pricingValues(copy.target, snapshot, settings());
+      initializeFields();
       run.disabled = reset.disabled = false;
       inspector.hidden = false;
     } catch (error) {
@@ -342,6 +374,12 @@ export function pricingTest(
     }
   }
   async function execute() {
+    if (highlights && !validHexColor(policy().defaultColor)) {
+      resetTrace();
+      summary.textContent = "Enter a valid default highlight color.";
+      summary.hidden = false;
+      return;
+    }
     for (const field of fields.querySelectorAll<HTMLInputElement>(
       "input,select",
     ))
@@ -352,14 +390,14 @@ export function pricingTest(
       }
     resetTrace();
     const version = revision;
-    const prepared = preparePolicy(policy(), settings().salesPricingFunctions);
+    const prepared = preparePolicy(policy(), settings().salesPricingFunctions, catalog);
     const iterator = runPolicy(
       prepared,
       { ...values },
       settings(),
       true,
     );
-    let previous = scriptRun().variables;
+    let previous = scriptRun({}, highlights).variables;
     const start = el("div", "trace-start");
     start.append(el("strong", "", "Start of policy"), variableSnapshot(previous));
     trace.prepend(start);
@@ -369,6 +407,17 @@ export function pricingTest(
         const { price, raw, minimum, exit, message, variables } = step.value;
         const heading = el("div", "result-price"),
           details = el("dl");
+        if (highlights) {
+          const { color } = step.value;
+          const result = el("div", "test-highlight-result");
+          const hex = color ?? variables.HighlightColor ?? prepared.policy.defaultColor ?? defaultHighlightColor;
+          result.append(el("strong", "", color ? "Apply Highlight" : "Don't Apply Highlight"), colorPreview(hex));
+          heading.append(el("span", "", "Custom highlight"), result);
+          details.append(el("dt", "", "Exit"), el("dd", "", exit));
+          summary.append(heading, details, variableSnapshot(variables));
+          summary.hidden = false;
+          return;
+        }
         heading.append(
           el("span", "", "Final price"),
           el("strong", "", price ? kosmo(price) : "No price"),
@@ -429,7 +478,9 @@ export function pricingTest(
         const outcome = el("li", "rule-outcome", event.state === "returned"
           ? event.message.replace(/^Returned ([\d.-]+) Kosmo$/, (_, n: string) => "Returned " + kosmo(n))
           : event.message);
-        outcome.append(variableSnapshot(previous));
+        const final = event.variables ?? previous;
+        outcome.append(variableSnapshot(final, previous));
+        previous = final;
         steps.push(outcome);
       }
       box.decisions.replaceChildren(...steps);

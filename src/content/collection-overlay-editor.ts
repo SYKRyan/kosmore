@@ -5,6 +5,7 @@ import {
   snapshotOverlays,
   type OverlaySwitch,
 } from "../shared/collection-overlay-settings";
+import { renderHighlightChoices } from "./highlight-policy-select";
 import { validWarningThreshold } from "../shared/sales-prices";
 import type { Settings } from "../shared/types";
 import { button, el } from "./ui";
@@ -16,6 +17,7 @@ const parentSwitch: Partial<Record<OverlaySwitch, OverlaySwitch>> = {
   warnUndercutListings: "showOnSaleOverlay",
   showLastSalePriceOverlay: "showSaleHistoryOverlay",
   useMedianOverlayPrice: "showLastSalePriceOverlay",
+  collectionShowHighlights: "showCustomHighlights",
   collectionShowPriceWarning: "showPriceWarning",
   collectionWarningOmitMythic: "collectionShowPriceWarning",
 };
@@ -40,6 +42,10 @@ export function collectionOverlayEditor(
   threshold.required = true;
   const amount = el("label", "kmv-overlay-child", "Collection price warning threshold (Kosmo)");
   amount.append(threshold);
+  const policy = el("select");
+  const policyLabel = el("label", "kmv-overlay-child", "Collection highlight policy");
+  policyLabel.append(policy);
+  policy.onchange = () => { if (custom) custom.collectionHighlightPolicy = policy.value; };
   const reset = button("Restore current KosMore settings", () => {
     custom = snapshotOverlays(globals());
     sync();
@@ -58,6 +64,8 @@ export function collectionOverlayEditor(
       input.checked = s[key];
       input.disabled = !available(key);
     }
+    renderHighlightChoices(policy, globals().highlightPolicies, s.collectionHighlightPolicy);
+    policy.disabled = !s.collectionShowHighlights || !available("collectionShowHighlights");
     threshold.value = String(s.collectionWarningThreshold);
     threshold.disabled =
       !s.collectionShowPriceWarning || !available("collectionShowPriceWarning");
@@ -81,6 +89,7 @@ export function collectionOverlayEditor(
     });
     inputs.set(key, input);
     controls.append(label);
+    if (key === "collectionShowHighlights") controls.append(policyLabel);
     if (key === "collectionShowPriceWarning") controls.append(amount);
   }
   threshold.addEventListener("input", () => {

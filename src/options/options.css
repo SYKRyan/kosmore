@@ -373,9 +373,22 @@ h2 {
   padding: 0;
   border: 0;
 }
+.highlight-color-swatch { display: inline-block; width: 1.3rem; height: 1.3rem; border: 1px solid currentColor; border-radius: 4px; vertical-align: middle; }
 .price-warning-locations {
   margin-inline: 0;
 }
+.highlight-locations {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 20px;
+}
+.highlight-locations > .row { grid-column: 1 / -1; }
+.highlight-locations > .settings-subsetting-text {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+.highlight-locations > .settings-subsetting-text > label { white-space: nowrap; }
+.highlight-locations select { min-width: 0; }
 .panel[id]
   > :is(
     .settings-group-content,
@@ -644,6 +657,8 @@ input.section-switch:checked::before {
   grid-template-rows: subgrid;
 }
 .pricing-name-row > .pricing-switch { grid-area:2 / 2; justify-self:end; white-space:nowrap; }
+.highlight-color-controls { grid-area:2 / 1; display:flex; align-items:center; gap:4px; }
+.kmv-dialog .highlight-color-controls input[type="text"] { box-sizing:content-box; width:9ch; font-family:monospace; }
 .pricing-item-text { flex:1; min-width:0; }
 .pricing-description { color:var(--settings-muted); font-size:.82rem; line-height:1.45; margin:.2rem 0 0; white-space:pre-line; overflow-wrap:anywhere; }
 .pricing-switch + .pricing-description {
@@ -1128,7 +1143,8 @@ button[data-move]:disabled {
   min-inline-size: 0;
   padding: 0;
 }
-.sales-subsettings > .pricing-list {
+.sales-subsettings > .pricing-list,
+.highlight-locations + .pricing-list {
   margin-block-start: 8px;
 }
 .sales-discount-mode {
@@ -1548,6 +1564,9 @@ button.icon-remove:is(:hover, :focus-visible):not(:disabled) {
 .result-price { display:grid; gap:.1rem; }
 .result-price span,.policy-result dt { color:#b6d8d9; font-size:.83rem; }
 .result-price strong { color:#d9fff5; font-size:1.45rem; line-height:1.25; }
+.test-highlight-result { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .75rem; }
+.test-color-preview { display:inline-flex; align-items:center; gap:.3rem; white-space:nowrap; }
+.result-price .test-color-preview { font-size:1rem; }
 .policy-result dl:not(.trace-variables) { display:grid; grid-template-columns:auto 1fr; gap:.22rem .8rem; margin:0; }
 .policy-result dd { margin:0; overflow-wrap:anywhere; }
 .test-rule { padding:.65rem .8rem; }

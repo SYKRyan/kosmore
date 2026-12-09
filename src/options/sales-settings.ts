@@ -2,7 +2,7 @@ import { button, el } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
 import { headerIcon } from "../content/icons";
 import { segmentedControl } from "./segmented-control";
-import { PricingPolicySettings } from "./pricing-policy-settings";
+import { ExpressionPolicySettings } from "./expression-policy-settings";
 import type { Settings } from "../shared/types";
 import {
   SALE_MINIMUMS,
@@ -101,7 +101,7 @@ export class SalesSettings {
     click: HTMLInputElement;
     adjustment: HTMLInputElement;
   }[] = [];
-  constructor(private change: (update: Partial<Settings>) => void, private policies: PricingPolicySettings) {
+  constructor(private change: (update: Partial<Settings>) => void, private policies: ExpressionPolicySettings) {
     this.host.append(
       el("h2", "", "Sales Overlay"),
       el(

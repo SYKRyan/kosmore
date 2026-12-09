@@ -52,18 +52,26 @@ var l = Object.keys({
 	showQuestOverlay: "Show quest icon on cards",
 	showPriceWarning: "Show price warning",
 	collectionShowPriceWarning: "Show in Collection",
-	collectionWarningOmitMythic: "Exclude Mythics"
+	collectionWarningOmitMythic: "Exclude Mythics",
+	showCustomHighlights: "Show Custom Highlights",
+	collectionShowHighlights: "Show highlights in Collection"
 });
 function u(e) {
 	return {
 		...Object.fromEntries(l.map((t) => [t, e[t]])),
+		collectionHighlightPolicy: e.collectionHighlightPolicy,
 		collectionWarningThreshold: e.collectionWarningThreshold
 	};
 }
 function d(e) {
-	if (!e || typeof e != "object" || !("enabled" in e) || typeof e.enabled != "boolean" || !("settings" in e)) return;
-	let t = e.settings;
-	if (t && l.every((e) => typeof t[e] == "boolean") && a(t.collectionWarningThreshold)) return {
+	if (!e || typeof e != "object" || !("enabled" in e) || typeof e.enabled != "boolean" || !("settings" in e) || !e.settings || typeof e.settings != "object") return;
+	let t = {
+		showCustomHighlights: !1,
+		collectionShowHighlights: !1,
+		collectionHighlightPolicy: "",
+		...e.settings
+	};
+	if (typeof t.collectionHighlightPolicy == "string" && l.every((e) => typeof t[e] == "boolean") && a(t.collectionWarningThreshold)) return {
 		enabled: e.enabled,
 		settings: u(t)
 	};
@@ -678,38 +686,38 @@ function R(e) {
 	if (typeof e != "string") throw Error("Kosmora returned an unfamiliar text value.");
 	return e;
 }
-function ge(e) {
+function z(e) {
 	if (typeof e != "number" || !Number.isSafeInteger(e) || e < 0) throw Error("Kosmora returned an unfamiliar count.");
 	return e;
 }
-function _e(e) {
+function ge(e) {
 	let t = R(e);
 	if (!/^\d{1,18}$/.test(t)) throw Error("Invalid card identifier.");
 	return BigInt(t).toString();
 }
-function z(e) {
+function B(e) {
 	let t = R(e);
 	if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(t)) throw Error("Invalid copy or album identifier.");
 	return t;
 }
-function B(e) {
+function V(e) {
 	let t = R(e);
 	if (!/^\d+$/.test(t)) throw Error("Invalid market price.");
 	return t;
 }
-function ve(e) {
+function H(e) {
 	let t = R(e);
 	if (!Number.isFinite(Date.parse(t))) throw Error("Invalid sale date.");
 	return t;
 }
-function ye(e) {
+function _e(e) {
 	return {
 		veil: e.veil === !0,
 		fullArt: !!e.fullArt
 	};
 }
-function be(e) {
-	let t = L(e), n = _e(t.subjectId), r = t.interest ? L(t.interest) : void 0, i = t.popularity ? L(t.popularity) : void 0;
+function ve(e) {
+	let t = L(e), n = ge(t.subjectId), r = t.interest ? L(t.interest) : void 0, i = t.popularity ? L(t.popularity) : void 0;
 	if (!Array.isArray(t.copies)) throw Error("Owned copies are unavailable.");
 	let a = new Set((Array.isArray(t.trades) ? t.trades : []).flatMap((e) => e && typeof e == "object" && typeof e.copy == "string" ? [e.copy.toLowerCase()] : [])), o = null;
 	try {
@@ -720,20 +728,20 @@ function be(e) {
 		name: R(t.name),
 		rarity: R(t.rarity),
 		families: o,
-		interested: r && typeof r.count == "number" ? ge(r.count) : null,
+		interested: r && typeof r.count == "number" ? z(r.count) : null,
 		readership: i && typeof i.medianDailyViews == "number" && Number.isFinite(i.medianDailyViews) && i.medianDailyViews >= 0 ? i.medianDailyViews : null,
 		readershipSource: i && typeof i.source == "string" ? i.source : void 0,
 		copies: t.copies.map((e) => {
 			let r = L(e);
 			return {
-				id: z(r.id),
+				id: B(r.id),
 				subjectId: n,
 				state: R(r.state),
-				auctionId: r.auction_id == null ? void 0 : z(r.auction_id),
+				auctionId: r.auction_id == null ? void 0 : B(r.auction_id),
 				...Object.hasOwn(r, "inAlbum") ? { lockedInAlbum: !!r.inAlbum } : {},
 				...typeof r.exclusive == "boolean" ? { exclusive: r.exclusive } : {},
 				...Array.isArray(t.trades) && typeof r.id == "string" ? { inTrade: a.has(r.id.toLowerCase()) } : {},
-				variant: ye(r),
+				variant: _e(r),
 				...typeof r.veil != "boolean" && !r.fullArt && { finishKnown: !1 },
 				serial: typeof r.serial == "number" ? r.serial : void 0,
 				...typeof r.numberOne == "boolean" && { numberOne: r.numberOne },
@@ -742,76 +750,101 @@ function be(e) {
 		})
 	};
 }
+function ye(e, t) {
+	let n = L(L(e).prices), r = z(n.count);
+	if (n.days !== 30) throw Error("The market reporting window changed. History is unavailable until the integration is updated.");
+	if (!Array.isArray(n.sales)) throw Error("Market history is unavailable.");
+	let i = n.sales.map((e) => {
+		let n = L(e);
+		return {
+			auctionId: B(n.auctionId),
+			price: V(n.price),
+			soldAt: H(n.soldAt),
+			...n.numberOne === !0 && { numberOne: !0 },
+			finish: t
+		};
+	});
+	return {
+		finish: t,
+		count: r,
+		days: z(n.days),
+		median: r ? V(n.median) : null,
+		low: r ? V(n.low) : null,
+		high: r ? V(n.high) : null,
+		sales: i,
+		complete: i.length === r
+	};
+}
 // src/shared/types.ts
-var xe = [
+var be = [
 	"plain",
 	"veil",
 	"fullart"
-], Se = {
+], xe = {
 	plain: "Standard",
 	veil: "Shiny",
 	fullart: "Full art"
 };
-function V(e) {
+function U(e) {
 	return e instanceof Error ? e.message : "The request failed. Please try again.";
 }
 // src/shared/sale-observations.ts
-var Ce = (e, t) => ({
+var Se = (e, t) => ({
 	sold: e,
 	total: t,
 	percent: t ? Math.round(e / t * 100) : null
 });
-function we(e, t) {
+function Ce(e, t) {
 	let n = 0, r = 0;
 	for (let i of t) n += e[i].sold, r += e[i].total;
-	return Ce(n, r);
+	return Se(n, r);
 }
-function Te(e) {
+function we(e) {
 	return e.fullArt ? "fullart" : e.veil === !0 ? "veil" : "plain";
 }
 // src/kosmora/my-listings.ts
-var H = [
+var W = [
 	"selling",
 	"sold",
 	"unsold"
-], Ee = () => ({
+], Te = () => ({
 	selling: 50,
 	sold: 50,
 	unsold: 50
 });
-function U(e) {
+function G(e) {
 	if (typeof e == "string") try {
-		return z(e).toLowerCase();
+		return B(e).toLowerCase();
 	} catch {
 		return;
 	}
 }
-var De = (e) => /^cancel/i.test(e ?? "");
-function Oe(e) {
-	if (e === "expired" || De(e)) return "unsold";
+var Ee = (e) => /^cancel/i.test(e ?? "");
+function De(e) {
+	if (e === "expired" || Ee(e)) return "unsold";
 	if (e === "sold") return "sold";
 	if (e === "open") return "selling";
 }
-function ke(e) {
+function Oe(e) {
 	let { state: t, endsAt: n } = e;
 	if (typeof t != "string" || typeof n != "string" || !Number.isFinite(Date.parse(n))) return;
-	let r = Oe(t);
+	let r = De(t);
 	if (r) return {
 		group: r,
 		state: t,
 		endsAt: n
 	};
 }
-function Ae(e) {
+function ke(e) {
 	if (!e || typeof e != "object") return !1;
 	let { copyId: t, outcome: n } = e;
-	return (t !== void 0 || n !== void 0) && (t === void 0 || typeof t == "string" && U(t) === t) && (n === void 0 || !!n && typeof n == "object" && ke({
+	return (t !== void 0 || n !== void 0) && (t === void 0 || typeof t == "string" && G(t) === t) && (n === void 0 || !!n && typeof n == "object" && Oe({
 		state: n.state,
 		endsAt: n.endsAt
-	})?.group === n.group && H.includes(n.group));
+	})?.group === n.group && W.includes(n.group));
 }
-function je(e, t) {
-	let n = t.copyId ?? e.copyId, r = e.group ?? Oe(e.state), i = r === "sold" || r === "unsold" ? void 0 : t.outcome;
+function Ae(e, t) {
+	let n = t.copyId ?? e.copyId, r = e.group ?? De(e.state), i = r === "sold" || r === "unsold" ? void 0 : t.outcome;
 	return n === e.copyId && (!i || e.group === i.group && e.state === i.state && e.endsAt === i.endsAt) ? e : i ? {
 		...e,
 		copyId: n,
@@ -823,10 +856,10 @@ function je(e, t) {
 		copyId: n
 	};
 }
-function Me(e) {
+function je(e) {
 	try {
 		let t = L(e);
-		return z(t.id), _e(t.subjectId), ve(t.endsAt), B(t.startPrice), R(t.state), H.includes(t.group) && (t.copyId === void 0 || U(t.copyId) === t.copyId) && [
+		return B(t.id), ge(t.subjectId), H(t.endsAt), V(t.startPrice), R(t.state), W.includes(t.group) && (t.copyId === void 0 || G(t.copyId) === t.copyId) && [
 			"plain",
 			"veil",
 			"fullart"
@@ -835,61 +868,61 @@ function Me(e) {
 		return !1;
 	}
 }
-function Ne(e) {
+function Me(e) {
 	if (!e || typeof e != "object") return !1;
 	let t = e;
-	return Pe(t.limits) && Array.isArray(t.listings) && t.listings.every(Me) && [t.totals, t.counts].every((e) => e && H.every((t) => Number.isSafeInteger(e[t]) && e[t] >= 0)) && (t.startedAt === void 0 || Number.isFinite(t.startedAt) && t.startedAt >= 0) && Number.isFinite(t.fetchedAt) && t.fetchedAt >= 0;
+	return Ne(t.limits) && Array.isArray(t.listings) && t.listings.every(je) && [t.totals, t.counts].every((e) => e && W.every((t) => Number.isSafeInteger(e[t]) && e[t] >= 0)) && (t.startedAt === void 0 || Number.isFinite(t.startedAt) && t.startedAt >= 0) && Number.isFinite(t.fetchedAt) && t.fetchedAt >= 0;
 }
-function Pe(e) {
-	return !e || typeof e != "object" ? !1 : H.every((t) => {
+function Ne(e) {
+	return !e || typeof e != "object" ? !1 : W.every((t) => {
 		let n = e[t];
 		return Number.isInteger(n) && n >= 1 && n <= 1e6;
 	});
 }
-var Fe = (e) => H.every((t) => e.counts[t] >= e.totals[t]);
-function Ie(e, t = H) {
+var Pe = (e) => W.every((t) => e.counts[t] >= e.totals[t]);
+function Fe(e, t = W) {
 	let n = { ...e.limits };
 	for (let r of t) if (e.counts[r] < e.totals[r] && (n[r] = Math.min(e.totals[r], Math.max(n[r] * 2, 50)), n[r] <= e.limits[r])) throw Error("Your listing history stopped before all auctions were returned.");
 	return n;
 }
 // src/kosmora/listing-capture.ts
-function Le(e) {
+function Ie(e) {
 	try {
 		let t = L(e);
-		return z(t.auctionId), typeof t.submittedAt == "number" && Number.isSafeInteger(t.submittedAt) && t.submittedAt > 0 && (t.startPrice === void 0 || B(t.startPrice) === t.startPrice) && (t.copyId === void 0 || U(t.copyId) === t.copyId);
+		return B(t.auctionId), typeof t.submittedAt == "number" && Number.isSafeInteger(t.submittedAt) && t.submittedAt > 0 && (t.startPrice === void 0 || V(t.startPrice) === t.startPrice) && (t.copyId === void 0 || G(t.copyId) === t.copyId);
 	} catch {
 		return !1;
 	}
 }
-function W(e) {
+function K(e) {
 	try {
 		let t = L(e);
-		return z(t.id) === t.id && (t.finish === void 0 || [
+		return B(t.id) === t.id && (t.finish === void 0 || [
 			"plain",
 			"veil",
 			"fullart"
-		].includes(String(t.finish))) && _e(t.subjectId) === t.subjectId && B(t.startPrice) === t.startPrice && (t.copyId === void 0 || U(t.copyId) === t.copyId) && typeof t.submittedAt == "number" && Number.isSafeInteger(t.submittedAt) && t.submittedAt > 0;
+		].includes(String(t.finish))) && ge(t.subjectId) === t.subjectId && V(t.startPrice) === t.startPrice && (t.copyId === void 0 || G(t.copyId) === t.copyId) && typeof t.submittedAt == "number" && Number.isSafeInteger(t.submittedAt) && t.submittedAt > 0;
 	} catch {
 		return !1;
 	}
 }
 // src/shared/services.ts
-var Re = "kosmore.servicesConnectionChanged", G = (e) => typeof e == "string" && /^[1-9]\d{0,17}$/.test(e);
-function ze(e) {
+var Le = "kosmore.servicesConnectionChanged", q = (e) => typeof e == "string" && /^[1-9]\d{0,17}$/.test(e);
+function Re(e) {
 	let t = new URL(e.trim());
 	if (t.protocol !== "https:" && !(t.protocol === "http:" && ["localhost", "127.0.0.1"].includes(t.hostname)) || t.username || t.password || t.search || t.hash || /[?#]/.test(e) || ["kosmora.io", "developers.kosmora.io"].includes(t.hostname)) throw Error("Use HTTPS, or use HTTP with localhost or 127.0.0.1 for local testing.");
 	return t.origin + t.pathname.replace(/\/+$/, "").replace(/\/v1$/, "");
 }
-function Be(e) {
+function ze(e) {
 	let { protocol: t, hostname: n } = new URL(e);
 	return `${t}//${n}/*`;
 }
-function Ve(e) {
+function Be(e) {
 	if (e === "shiny") return "veil";
 	if (e === "plain" || e === "fullart") return e;
 	throw Error("Invalid card finish.");
 }
-function He(e, t) {
+function Ve(e, t) {
 	let n = L(e), r = L(n.card);
 	if (r.id !== t) throw Error("Card ID mismatch.");
 	let i = {};
@@ -898,20 +931,20 @@ function He(e, t) {
 		"shiny",
 		"fullart"
 	]) {
-		let t = Ve(e), r = L(L(n.sales)[e]), a = L(r.last30Days), o = r.lastSale === null ? void 0 : L(r.lastSale), s = L(n.history)[e];
+		let t = Be(e), r = L(L(n.sales)[e]), a = L(r.last30Days), o = r.lastSale === null ? void 0 : L(r.lastSale), s = L(n.history)[e];
 		if (!Array.isArray(s)) throw Error("Daily history unavailable.");
 		i[t] = {
 			finish: t,
 			days: 30,
-			count: ge(a.count),
+			count: z(a.count),
 			complete: !1,
 			sales: [],
-			low: r.low === null ? null : B(r.low),
-			median: a.median === null ? null : B(a.median),
-			high: r.high === null ? null : B(r.high),
+			low: r.low === null ? null : V(r.low),
+			median: a.median === null ? null : V(a.median),
+			high: r.high === null ? null : V(r.high),
 			...o && { lastSale: {
-				price: B(o.price),
-				soldAt: ve(o.at),
+				price: V(o.price),
+				soldAt: H(o.at),
 				finish: t,
 				numberOne: o.numberOne === !0
 			} },
@@ -920,10 +953,10 @@ function He(e, t) {
 				if (typeof t.day != "string" || !/^\d{4}-\d{2}-\d{2}$/.test(t.day)) throw Error("Invalid sales day.");
 				return {
 					day: t.day,
-					count: ge(t.count),
-					low: B(t.low),
-					median: B(t.median),
-					high: B(t.high)
+					count: z(t.count),
+					low: V(t.low),
+					median: V(t.median),
+					high: V(t.high)
 				};
 			})
 		};
@@ -944,36 +977,36 @@ function He(e, t) {
 		auctions: n.auctions.map((e) => {
 			let t = L(e);
 			return {
-				finish: Ve(t.finish),
-				price: B(t.price),
+				finish: Be(t.finish),
+				price: V(t.price),
 				...typeof t.bids == "number" && Number.isSafeInteger(t.bids) && t.bids >= 0 && { bids: t.bids },
-				endsAt: ve(t.endsAt)
+				endsAt: H(t.endsAt)
 			};
 		}),
 		markets: i
 	};
 }
-function Ue(e, t) {
+function He(e, t) {
 	if (!Array.isArray(e)) throw Error("Open listings unavailable.");
 	return e.map((e) => {
 		let n = L(e);
 		if (L(n.card).id !== t || typeof n.id != "string" || !/^[0-9a-f]{24}$/.test(n.id)) throw Error("Invalid listing.");
 		return {
 			id: n.id,
-			finish: Ve(n.finish),
-			startPrice: B(n.startPrice),
+			finish: Be(n.finish),
+			startPrice: V(n.startPrice),
 			...typeof n.price == "string" && /^\d+$/.test(n.price) && { price: n.price },
 			...typeof n.bids == "number" && Number.isSafeInteger(n.bids) && n.bids >= 0 && { bids: n.bids },
-			endsAt: ve(n.endsAt)
+			endsAt: H(n.endsAt)
 		};
 	});
 }
 // src/shared/sale-status.ts
-var We = (e) => e === "plain" || e === "veil" || e === "fullart", Ge = (e) => "kosmore.saleStatus." + e, Ke = 864e5;
-function qe(e) {
-	return !!e && typeof e.auctionId == "string" && U(e.auctionId) === e.auctionId && (e.subjectId === void 0 || G(e.subjectId)) && (e.finish === void 0 || We(e.finish)) && (e.startPrice === void 0 || e.kind === "listed" && typeof e.startPrice == "string" && /^\d+$/.test(e.startPrice)) && (e.copyId === void 0 || U(e.copyId) === e.copyId) && (e.relistOf === void 0 || U(e.relistOf) === e.relistOf) && (e.kind === "listed" || e.kind === "canceled") && Number.isSafeInteger(e.at) && e.at > 0 && e.at <= Date.now();
+var Ue = (e) => e === "plain" || e === "veil" || e === "fullart", We = (e) => "kosmore.saleStatus." + e, Ge = 864e5;
+function Ke(e) {
+	return !!e && typeof e.auctionId == "string" && G(e.auctionId) === e.auctionId && (e.subjectId === void 0 || q(e.subjectId)) && (e.finish === void 0 || Ue(e.finish)) && (e.startPrice === void 0 || e.kind === "listed" && typeof e.startPrice == "string" && /^\d+$/.test(e.startPrice)) && (e.copyId === void 0 || G(e.copyId) === e.copyId) && (e.relistOf === void 0 || G(e.relistOf) === e.relistOf) && (e.kind === "listed" || e.kind === "canceled") && Number.isSafeInteger(e.at) && e.at > 0 && e.at <= Date.now();
 }
-function Je(e, t, n, r = Date.now()) {
+function qe(e, t, n, r = Date.now()) {
 	let i = { ...e };
 	for (let { auctionId: e, subjectId: n, copyId: r, relistOf: a, kind: o, at: s, finish: c, startPrice: l } of t) {
 		let t = i[e];
@@ -1008,15 +1041,15 @@ function Je(e, t, n, r = Date.now()) {
 			...d !== void 0 && { startPrice: d }
 		}, a.set(e, i[e]), l && c && o.set(c, l));
 	}
-	for (let [e, t] of Object.entries(i)) Math.max(t.listed ?? 0, t.canceled ?? 0) <= r - Ke && delete i[e];
+	for (let [e, t] of Object.entries(i)) Math.max(t.listed ?? 0, t.canceled ?? 0) <= r - Ge && delete i[e];
 	return i;
 }
 // src/shared/messages.ts
-var Ye = (e) => typeof e == "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(e);
-function Xe(e) {
+var Je = (e) => typeof e == "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(e);
+function Ye(e) {
 	if (!e || typeof e != "object") return !1;
 	let t = e;
-	return Ye(t.requestId) && (t.op === "listingCopiesObserved" && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && /^[1-9]\d{0,17}$/.test(t.subjectId) && t.copies && Number.isSafeInteger(t.copies.at) && t.copies.at > 0 && t.copies.at <= Date.now() && (t.copies.finishes === void 0 || t.copies.finishes !== null && typeof t.copies.finishes == "object" && Object.entries(t.copies.finishes).every(([e, t]) => U(e) === e && We(t))) && Array.isArray(t.copies.auctionIds) && t.copies.auctionIds.every((e) => typeof e == "string" && U(e) === e) || t.op === "listingObserved" && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && t.subjectId === "0" && Array.isArray(t.rows) && (t.saveHistory === void 0 || typeof t.saveHistory == "boolean") && t.rows.length <= 500 && t.rows.every(Me) || [
+	return Je(t.requestId) && (t.op === "listingCopiesObserved" && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && /^[1-9]\d{0,17}$/.test(t.subjectId) && t.copies && Number.isSafeInteger(t.copies.at) && t.copies.at > 0 && t.copies.at <= Date.now() && (t.copies.finishes === void 0 || t.copies.finishes !== null && typeof t.copies.finishes == "object" && Object.entries(t.copies.finishes).every(([e, t]) => G(e) === e && Ue(t))) && Array.isArray(t.copies.auctionIds) && t.copies.auctionIds.every((e) => typeof e == "string" && G(e) === e) || t.op === "listingObserved" && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && t.subjectId === "0" && Array.isArray(t.rows) && (t.saveHistory === void 0 || typeof t.saveHistory == "boolean") && t.rows.length <= 500 && t.rows.every(je) || [
 		"listingCache",
 		"listingSavedPrice",
 		"listingAccountVerified",
@@ -1024,7 +1057,7 @@ function Xe(e) {
 		"listingHistory",
 		"listingRecord",
 		"listingMetadata"
-	].includes(t.op) && "accountKey" in t && "subjectId" in t && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && typeof t.subjectId == "string" && /^\d+$/.test(t.subjectId) && (t.op !== "listingRecord" || Array.isArray(t.records) && t.records.length <= 500 && t.records.every(W) && (t.changes === void 0 || Array.isArray(t.changes) && t.changes.length <= 500 && t.changes.every(qe)) && (t.receipts === void 0 || Array.isArray(t.receipts) && t.receipts.length <= 500 && t.receipts.every(Le))) && (t.op !== "listingMetadata" || Array.isArray(t.metadata) && t.metadata.length <= 100 && t.metadata.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] == "string" && U(e[0]) === e[0] && Ae(e[1]))) && (t.op !== "listingHistory" || ["more", "refresh"].includes(t.mode) && (t.limits === void 0 || Pe(t.limits))) || t.op === "listingCancel" && Ye(t.target) || t.op === "openOptions" && (t.section === void 0 || t.section === "stat-boxes") || [
+	].includes(t.op) && "accountKey" in t && "subjectId" in t && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && typeof t.subjectId == "string" && /^\d+$/.test(t.subjectId) && (t.op !== "listingRecord" || Array.isArray(t.records) && t.records.length <= 500 && t.records.every(K) && (t.changes === void 0 || Array.isArray(t.changes) && t.changes.length <= 500 && t.changes.every(Ke)) && (t.receipts === void 0 || Array.isArray(t.receipts) && t.receipts.length <= 500 && t.receipts.every(Ie))) && (t.op !== "listingMetadata" || Array.isArray(t.metadata) && t.metadata.length <= 100 && t.metadata.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] == "string" && G(e[0]) === e[0] && ke(e[1]))) && (t.op !== "listingHistory" || ["more", "refresh"].includes(t.mode) && (t.limits === void 0 || Ne(t.limits))) || t.op === "listingCancel" && Je(t.target) || t.op === "openOptions" && (t.section === void 0 || t.section === "stat-boxes") || [
 		"sessions",
 		"popupState",
 		"popupActive",
@@ -1036,24 +1069,42 @@ function Xe(e) {
 		minHeight: 160
 	}) || (t.op === "albums" || t.op === "families") && Number.isInteger(t.tabId) && t.tabId >= 0 && /^[a-z0-9_]{1,24}$/.test(t.accountKey));
 }
+// src/shared/highlight-colors.ts
+var Xe = "#42EFDC", Ze = {
+	Red: "#FF0000",
+	Orange: "#FFA500",
+	Yellow: "#FFFF00",
+	Green: "#008000",
+	Blue: "#0000FF",
+	Purple: "#800080",
+	Pink: "#FFC0CB",
+	White: "#FFFFFF",
+	Black: "#000000"
+};
+function Qe(e) {
+	return typeof e == "string" && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(e);
+}
 // src/shared/expression-values.ts
-var K = 1000000n;
-function Ze(e, t) {
+var J = 1000000n;
+function $e(e, t) {
 	if (!t) throw Error("Division by zero.");
 	let n = e < 0n == t < 0n, r = (e) => e < 0n ? -e : e, i = (r(e) + r(t) / 2n) / r(t);
 	return n ? i : -i;
 }
-var Qe = {
+new Map(Object.keys(e).map((e) => ["Card.Is" + e, e]));
+var et = {
 	"FailureMessage.Clear": ["FailureMessage"],
 	"SuccessMessage.Clear": ["SuccessMessage"],
 	"CurrentPrice.Clear": ["CurrentPrice"],
+	"HighlightColor.Clear": ["HighlightColor"],
 	ClearAll: [
 		"CurrentPrice",
 		"FailureMessage",
-		"SuccessMessage"
+		"SuccessMessage",
+		"HighlightColor"
 	]
 };
-function q(e, t, n = !1) {
+function Y(e, t, n = !1) {
 	return {
 		args: ["decimal"],
 		result: "decimal",
@@ -1062,21 +1113,27 @@ function q(e, t, n = !1) {
 		run: (e) => t(e)
 	};
 }
-var $e = (e) => e.reduce((e, t) => e + t, 0n), et = {
+var tt = (e) => e.reduce((e, t) => e + t, 0n), nt = {
+	...Object.fromEntries(Object.entries(Ze).map(([e, t]) => [e, {
+		args: [],
+		result: "text",
+		description: "Return " + t + ".",
+		run: () => t
+	}])),
 	Percentage: {
 		args: ["decimal", "decimal"],
 		result: "decimal",
 		description: "Percentage(partialValue, totalValue) returns the partial value as a percent of the total.",
-		run: ([e, t]) => Ze(e * 100n * K, t)
+		run: ([e, t]) => $e(e * 100n * J, t)
 	},
-	Sum: q("Add the supplied numbers.", $e, !0),
-	Avg: q("Arithmetic mean of the supplied numbers.", (e) => Ze($e(e), BigInt(e.length)), !0),
-	Min: q("Smallest supplied number.", (e) => e.reduce((e, t) => e < t ? e : t), !0),
-	Max: q("Largest supplied number.", (e) => e.reduce((e, t) => e > t ? e : t), !0),
-	Round: q("Round to the nearest whole number, ties away from zero.", ([e]) => Ze(e, K) * K),
-	Floor: q("Round down to a whole number.", ([e]) => (e / K - (e % 1000000n < 0n ? 1n : 0n)) * K),
-	Ceil: q("Round up to a whole number.", ([e]) => (e / K + (e % 1000000n > 0n ? 1n : 0n)) * K),
-	Abs: q("Absolute value.", ([e]) => e < 0n ? -e : e),
+	Sum: Y("Add the supplied numbers.", tt, !0),
+	Avg: Y("Arithmetic mean of the supplied numbers.", (e) => $e(tt(e), BigInt(e.length)), !0),
+	Min: Y("Smallest supplied number.", (e) => e.reduce((e, t) => e < t ? e : t), !0),
+	Max: Y("Largest supplied number.", (e) => e.reduce((e, t) => e > t ? e : t), !0),
+	Round: Y("Round to the nearest whole number, ties away from zero.", ([e]) => $e(e, J) * J),
+	Floor: Y("Round down to a whole number.", ([e]) => (e / J - (e % 1000000n < 0n ? 1n : 0n)) * J),
+	Ceil: Y("Round up to a whole number.", ([e]) => (e / J + (e % 1000000n > 0n ? 1n : 0n)) * J),
+	Abs: Y("Absolute value.", ([e]) => e < 0n ? -e : e),
 	Contains: {
 		args: ["list", "text"],
 		result: "boolean",
@@ -1087,7 +1144,7 @@ var $e = (e) => e.reduce((e, t) => e + t, 0n), et = {
 		args: ["list"],
 		result: "decimal",
 		description: "Number of items in a list.",
-		run: ([e]) => BigInt(e.length) * K
+		run: ([e]) => BigInt(e.length) * J
 	},
 	IsNull: {
 		args: ["any"],
@@ -1106,10 +1163,10 @@ var $e = (e) => e.reduce((e, t) => e + t, 0n), et = {
 	}
 };
 // src/shared/expressions.ts
-function tt(e) {
+function rt(e) {
 	return !e.trim() || e.startsWith("//");
 }
-function nt(e) {
+function it(e) {
 	return [...e.matchAll(/\s+|\/\/[^\r\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<unfinished>"(?:\\.|[^"\\\n])*\\?|'(?:\\.|[^'\\\n])*\\?)|\d+(?:\.\d+)?|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|&&|\|\||==|!=|>=|<=|./gs)].map((e) => ({
 		text: e[0],
 		at: e.index,
@@ -1117,11 +1174,11 @@ function nt(e) {
 	}));
 }
 // src/shared/pricing-functions.ts
-function rt(e) {
+function at(e) {
 	if (!Array.isArray(e)) throw Error("Expected a list of pricing functions.");
 	let t = /* @__PURE__ */ new Set();
 	return e.map((e) => {
-		if (!e || typeof e.name != "string" || !/^[A-Za-z_]\w*$/.test(e.name) || e.name in et || e.name in Qe || /^(if|else|return|true|false|null|Card|CurrentPrice)$/.test(e.name)) throw Error("Use a callable function name distinct from built-in names and keywords.");
+		if (!e || typeof e.name != "string" || !/^[A-Za-z_]\w*$/.test(e.name) || e.name in nt || e.name in et || /^(if|else|return|true|false|null|Card|CurrentPrice)$/.test(e.name)) throw Error("Use a callable function name distinct from built-in names and keywords.");
 		if (t.has(e.name)) throw Error("Duplicate function name: " + e.name);
 		if (t.add(e.name), ![
 			"boolean",
@@ -1136,69 +1193,73 @@ function rt(e) {
 		};
 	});
 }
-function it(e) {
+function ot(e) {
 	let t = /* @__PURE__ */ new Map();
 	if (!Array.isArray(e)) return {
-		definitions: rt(e),
+		definitions: at(e),
 		names: t
 	};
 	let n = new Set(e.map((e) => e?.name));
-	for (let e of ["Percentage", "ClearAll"]) {
+	for (let e of [
+		"Percentage",
+		"ClearAll",
+		...Object.keys(Ze)
+	]) {
 		if (!n.has(e)) continue;
 		let r = 2;
 		for (; n.has(e + "_" + r);) r++;
 		t.set(e, e + "_" + r);
 	}
 	return {
-		definitions: rt(t.size ? e.map((e) => typeof e?.source == "string" ? {
+		definitions: at(t.size ? e.map((e) => typeof e?.source == "string" ? {
 			...e,
 			name: t.get(e.name) ?? e.name,
-			source: at(e.source, t, !0)
+			source: st(e.source, t, !0)
 		} : e) : e),
 		names: t
 	};
 }
-function at(e, t, n = !1) {
+function st(e, t, n = !1) {
 	if (!t.size) return e;
-	let r = nt(e), i = "", a = "";
+	let r = it(e), i = "", a = "";
 	for (let e = r.length - 1; e >= 0; e--) {
 		let o = r[e];
-		if (tt(o.text)) continue;
+		if (rt(o.text)) continue;
 		let s = o.text;
 		i !== "(" || n && a !== ")" || (o.text = t.get(s) ?? s), a = i, i = s;
 	}
 	return r.map((e) => e.text).join("");
 }
-function ot(e, t, n = !1) {
+function ct(e, t, n = !1) {
 	return t.size ? {
 		...e,
 		rules: e.rules.map((e) => e.expression ? {
 			...e,
 			expression: {
 				...e.expression,
-				source: at(e.expression.source, t, n)
+				source: st(e.expression.source, t, n)
 			}
 		} : e)
 	} : e;
 }
 // src/shared/pricing-policies.ts
-var st = {
+var lt = {
 	FullArt: 1e5,
 	Shiny: 5e3,
 	NumberOne: 5e3
 };
-function ct(e, t = e.find((e) => e.enabled !== !1 && e.isDefault)?.id) {
+function ut(e, t = e.find((e) => e.enabled !== !1 && e.isDefault)?.id) {
 	return e.some((e) => e.enabled !== !1 && e.id === t) || (t = e.find((e) => e.enabled !== !1)?.id), e.map((e) => ({
 		...e,
 		isDefault: e.id === t
 	}));
 }
-var lt = "first-use", ut = "kosmore-example-policy", dt = "Example Policy";
-function ft(e, t, n = lt) {
-	if (n === "first-use" && (t || e.length > 0) || e.some((e) => e.id === ut || e.name.toLowerCase() === dt.toLowerCase())) return e;
+var dt = "first-use", ft = "kosmore-example-policy", pt = "Example Policy";
+function mt(e, t, n = dt) {
+	if (n === "first-use" && (t || e.length > 0) || e.some((e) => e.id === ft || e.name.toLowerCase() === pt.toLowerCase())) return e;
 	let r = {
-		id: ut,
-		name: dt,
+		id: ft,
+		name: pt,
 		description: "Undercut the lowest active listing by 1 Kosmo. If no listing price is available, use recent sale prices.",
 		isDefault: !1,
 		rules: [{
@@ -1223,22 +1284,42 @@ function ft(e, t, n = lt) {
 			}
 		}]
 	};
-	return ct([...e, r]);
+	return ut([...e, r]);
 }
-function pt(e) {
+function ht() {
+	return {
+		id: "kosmore-highlight-example",
+		name: "Example Policy",
+		isDefault: !0,
+		description: "Highlight shiny cards using the policy’s default color.",
+		defaultColor: Xe,
+		rules: [{
+			id: "highlight-shiny",
+			name: "Shiny cards",
+			enabled: !0,
+			stopProcessing: !0,
+			expression: {
+				version: 1,
+				source: "return Card.IsShiny;"
+			}
+		}]
+	};
+}
+function gt(e) {
 	if (!Array.isArray(e)) return [];
 	let t = /* @__PURE__ */ new Set();
 	return e.filter((e) => !e || typeof e.id != "string" || !e.id.trim() || t.has(e.id) || typeof e.name != "string" || !e.name.trim() ? !1 : (t.add(e.id), !0));
 }
-function mt(t) {
-	return ct(pt(t).map((t) => ({
+function _t(t, n = !1) {
+	return ut(gt(t).map((t) => ({
 		id: t.id,
 		name: t.name.trim(),
 		...typeof t.description == "string" && t.description.trim() && { description: t.description.trim() },
 		isDefault: t.isDefault === !0,
 		...t.enabled === !1 && { enabled: !1 },
-		...t.minimums && typeof t.minimums == "object" ? { minimums: Object.fromEntries(Object.entries(t.minimums).filter(([t, n]) => (Object.hasOwn(e, t) || Object.hasOwn(st, t)) && i(n, Object.hasOwn(e, t) ? e[t] : 0))) } : {},
-		rules: pt(t.rules).map((e) => ({
+		...n && { defaultColor: Qe(t.defaultColor) ? t.defaultColor : "#42EFDC" },
+		...!n && t.minimums && typeof t.minimums == "object" ? { minimums: Object.fromEntries(Object.entries(t.minimums).filter(([t, n]) => (Object.hasOwn(e, t) || Object.hasOwn(lt, t)) && i(n, Object.hasOwn(e, t) ? e[t] : 0))) } : {},
+		rules: gt(t.rules).map((e) => ({
 			id: e.id,
 			name: e.name.trim(),
 			...typeof e.description == "string" && e.description.trim() && { description: e.description.trim() },
@@ -1252,7 +1333,7 @@ function mt(t) {
 	})));
 }
 // src/shared/stat-catalog.ts
-var ht = [
+var vt = [
 	{
 		id: "minPrice",
 		label: "Min Price",
@@ -1314,17 +1395,17 @@ var ht = [
 		description: "Estimated share sold for the selected finishes. Uses 30 days of locally cached sales and auction history, including stale data. The estimate divides sales by sales plus known unsold and still-open listings. Enabling it makes no additional requests.",
 		source: "observed",
 		preview: { value: "67% · 3" },
-		read: (e) => gt(e)
+		read: (e) => yt(e)
 	}
 ];
-function gt(e) {
+function yt(e) {
 	if (!e.saleRates) return {
 		value: "—",
 		title: "Loading card details…"
 	};
-	let t = we(e.saleRates, e.finishes), n = `${xe.filter((t) => e.finishes.includes(t)).map((t) => {
+	let t = Ce(e.saleRates, e.finishes), n = `${be.filter((t) => e.finishes.includes(t)).map((t) => {
 		let n = e.saleRates[t];
-		return `${Se[t]}: ${n.total ? `${n.sold} of ${n.total} sold` : "none observed"}`;
+		return `${xe[t]}: ${n.total ? `${n.sold} of ${n.total} sold` : "none observed"}`;
 	}).join(" · ")}. Estimated from locally cached sales, unsold outcomes and open auctions over 30 days. Cached snapshots may be stale.`;
 	return t.percent === null ? {
 		value: "—",
@@ -1334,13 +1415,13 @@ function gt(e) {
 		title: n
 	};
 }
-var _t = () => ht.map(({ id: e }) => ({
+var bt = () => vt.map(({ id: e }) => ({
 	id: e,
 	enabled: !0
 }));
-function vt(e) {
-	if (!Array.isArray(e)) return _t();
-	let t = new Map(ht.map((e) => [e.id, e])), n = /* @__PURE__ */ new Set(), r = [];
+function xt(e) {
+	if (!Array.isArray(e)) return bt();
+	let t = new Map(vt.map((e) => [e.id, e])), n = /* @__PURE__ */ new Set(), r = [];
 	for (let i of e) {
 		if (!i || typeof i != "object") continue;
 		let { id: e, enabled: a } = i;
@@ -1349,9 +1430,9 @@ function vt(e) {
 			enabled: typeof a != "boolean" || a
 		}));
 	}
-	return [...r, ..._t().filter((e) => !n.has(e.id))];
+	return [...r, ...bt().filter((e) => !n.has(e.id))];
 }
-function yt(e, t = "per friend") {
+function St(e, t = "per friend") {
 	let n = [];
 	for (let r of e) {
 		let e = r.trim().replace(/\s+/g, " ");
@@ -1363,7 +1444,7 @@ function yt(e, t = "per friend") {
 	return n;
 }
 // src/shared/settings.ts
-var J = "kosmore.settings", bt = () => ({
+var X = "kosmore.settings", Ct = () => ({
 	schemaVersion: 1,
 	enabled: !0,
 	disableHoverTooltipInPulsar: !1,
@@ -1411,6 +1492,15 @@ var J = "kosmore.settings", bt = () => ({
 	autoSkipOpening: !1,
 	autoDismissFoundPack: !1,
 	showRemainingPackCount: !0,
+	showCustomHighlights: !1,
+	packShowHighlights: !1,
+	collectionShowHighlights: !1,
+	albumsShowHighlights: !1,
+	packHighlightPolicy: "",
+	collectionHighlightPolicy: "",
+	albumsHighlightPolicy: "",
+	highlightPolicies: [],
+	hasHadHighlightPolicy: !1,
 	packShowPriceWarning: !1,
 	showPriceWarning: !0,
 	collectionShowPriceWarning: !1,
@@ -1496,27 +1586,33 @@ var J = "kosmore.settings", bt = () => ({
 	showFusionFamilyOverlay: !0,
 	showTradeFamilyOverlay: !0,
 	showVortexFamilyOverlay: !0,
-	stats: _t(),
+	stats: bt(),
 	hotkeys: {},
 	packOpeningHotkeys: {},
 	hoverTooltipHotkeys: {},
 	pinnedAlbums: {},
 	pinnedAlbumHotkeys: {}
 });
-function xt(t) {
-	let n = bt();
+function wt(t) {
+	let n = Ct();
 	if (!t || typeof t != "object") return n;
 	let r = t;
 	if (r.schemaVersion !== 1) return n;
-	if (r.popOutMode === "pictureInPicture" && (n.popOutMode = r.popOutMode), n.collectionViews = F(r.collectionViews), n.salesPricingPolicies = mt(r.salesPricingPolicies), r.salesPricingFunctions !== void 0) try {
-		let { definitions: e, names: t } = it(r.salesPricingFunctions);
-		n.salesPricingFunctions = e, t.size && (n.salesPricingPolicies = n.salesPricingPolicies.map((e) => ot(e, t, !0)));
+	r.popOutMode === "pictureInPicture" && (n.popOutMode = r.popOutMode), n.collectionViews = F(r.collectionViews), n.salesPricingPolicies = _t(r.salesPricingPolicies), n.highlightPolicies = _t(r.highlightPolicies, !0), n.hasHadHighlightPolicy = r.hasHadHighlightPolicy === !0 || n.highlightPolicies.length > 0;
+	for (let e of [
+		"packHighlightPolicy",
+		"collectionHighlightPolicy",
+		"albumsHighlightPolicy"
+	]) typeof r[e] == "string" && n.highlightPolicies.some((t) => t.id === r[e] && t.enabled !== !1) && (n[e] = r[e]);
+	if (r.salesPricingFunctions !== void 0) try {
+		let { definitions: e, names: t } = ot(r.salesPricingFunctions);
+		n.salesPricingFunctions = e, t.size && (n.highlightPolicies = n.highlightPolicies.map((e) => ct(e, t, !0))), t.size && (n.salesPricingPolicies = n.salesPricingPolicies.map((e) => ct(e, t, !0)));
 	} catch {}
-	if (n.hasHadPricingPolicy = r.hasHadPricingPolicy === !0 || n.salesPricingPolicies.length > 0, n.stats = vt(r.stats), n.hotkeys = oe(r.hotkeys), n.packOpeningHotkeys = A(r.packOpeningHotkeys, n.hotkeys), n.hoverTooltipHotkeys = se(r.hoverTooltipHotkeys, n.hotkeys, n.packOpeningHotkeys), n.popupPosition = v(r.popupPosition), n.friendTooltipPosition = v(r.friendTooltipPosition), Array.isArray(r.familyBlacklist) && r.familyBlacklist.every((e) => typeof e == "string")) try {
-		n.familyBlacklist = yt(r.familyBlacklist, "in the family blacklist");
+	if (n.hasHadPricingPolicy = r.hasHadPricingPolicy === !0 || n.salesPricingPolicies.length > 0, n.stats = xt(r.stats), n.hotkeys = oe(r.hotkeys), n.packOpeningHotkeys = A(r.packOpeningHotkeys, n.hotkeys), n.hoverTooltipHotkeys = se(r.hoverTooltipHotkeys, n.hotkeys, n.packOpeningHotkeys), n.popupPosition = v(r.popupPosition), n.friendTooltipPosition = v(r.friendTooltipPosition), Array.isArray(r.familyBlacklist) && r.familyBlacklist.every((e) => typeof e == "string")) try {
+		n.familyBlacklist = St(r.familyBlacklist, "in the family blacklist");
 	} catch {}
 	typeof r.enabled == "boolean" && (n.enabled = r.enabled);
-	for (let e of /* @__PURE__ */ "disableHoverTooltipInPulsar.disableCardOverlaysInPulsar.disableHoverTooltipInVortex.disableHoverTooltipOnFullArts.disableHoverTooltipOnUserProfiles.disableHoverTooltipInTomes.disableCardOverlaysInVortex.disableCardOverlaysOnFullArts.disableCardOverlaysOnUserProfiles.disableCardOverlaysInTomes.useOverlayButtonInsteadOfHover.tooltipTakesFocus.outsideClickClosesTooltipOnly.fullScreenCenteredOnOpen.lockTooltipToBrowserZoom.enablePopOuts.lockFriendTooltipToBrowserZoom.socialEnabled.socialRemindersMasterEnabled.profileRemindersEnabled.profileRemindersPinned.socialRemindersEnabled.socialRemindersPinned.tradeRemindersEnabled.showTradeFamilyBadges.showTradePossibleInterest.tradeRaritySymbols.showTradeNotes.tradeNotesPinned.showTradeFamilyOverlay.showVortexFamilyOverlay.collectionViewsEnabled.collectionViewsRestore.collectionViewsControls.collectionViewsCreate.collectionViewsUpdate.collectionViewsEdit.collectionViewsHotkeys.collectionViewsAnywhere.collectionViewsPinned.fusionSettingsEnabled.fusionShowPriceWarning.fusionReviewOverlayButton.fusionReviewOverlayButtonDisableWhenPoppedOut.fusionReviewOutsideClickOnly.fusionReviewOutsideClickOnlyDisableWhenPoppedOut.familyImpactOverlaysEnabled.useFamilyBlacklist.showSalesFamilyOverlay.friendTooltipEnabled.hotkeysEnabled.navigationHotkeysEnabled.hoverTooltipHotkeysEnabled.packOpeningsEnabled.packOpeningHotkeysEnabled.anyKeyDismissesFoundPack.autoSkipOpening.autoDismissFoundPack.showRemainingPackCount.packShowPriceWarning.packWarningOmitMythic.showPriceWarning.collectionShowPriceWarning.collectionWarningOmitMythic.albumsShowPriceWarning.albumsWarningOmitMythic.cardOverlaysEnabled.showAuctionBidCounts.highlightLowestListings.warnUndercutListings.salesOverlaysEnabled.showSalesLastSale.salesLastSaleSetsPrice.showSalesMedian.salesMedianSetsPrice.useMedianOverlayPrice.showSalesLowestListing.salesLowestListingSetsPrice.showSalesMyLastListing.salesMyLastListingSetsPrice.salesDiscountEnabled.salesCustomPricingEnabled.salesCustomMinimumsEnabled.salesQuickPricesEnabled.statBoxesEnabled.pinnedAlbumsEnabled".split(".")) typeof r[e] == "boolean" && (n[e] = r[e]);
+	for (let e of /* @__PURE__ */ "disableHoverTooltipInPulsar.disableCardOverlaysInPulsar.disableHoverTooltipInVortex.disableHoverTooltipOnFullArts.disableHoverTooltipOnUserProfiles.disableHoverTooltipInTomes.disableCardOverlaysInVortex.disableCardOverlaysOnFullArts.disableCardOverlaysOnUserProfiles.disableCardOverlaysInTomes.useOverlayButtonInsteadOfHover.tooltipTakesFocus.outsideClickClosesTooltipOnly.fullScreenCenteredOnOpen.lockTooltipToBrowserZoom.enablePopOuts.lockFriendTooltipToBrowserZoom.socialEnabled.socialRemindersMasterEnabled.profileRemindersEnabled.profileRemindersPinned.socialRemindersEnabled.socialRemindersPinned.tradeRemindersEnabled.showTradeFamilyBadges.showTradePossibleInterest.tradeRaritySymbols.showTradeNotes.tradeNotesPinned.showTradeFamilyOverlay.showVortexFamilyOverlay.collectionViewsEnabled.collectionViewsRestore.collectionViewsControls.collectionViewsCreate.collectionViewsUpdate.collectionViewsEdit.collectionViewsHotkeys.collectionViewsAnywhere.collectionViewsPinned.fusionSettingsEnabled.fusionShowPriceWarning.fusionReviewOverlayButton.fusionReviewOverlayButtonDisableWhenPoppedOut.fusionReviewOutsideClickOnly.fusionReviewOutsideClickOnlyDisableWhenPoppedOut.familyImpactOverlaysEnabled.useFamilyBlacklist.showSalesFamilyOverlay.friendTooltipEnabled.hotkeysEnabled.navigationHotkeysEnabled.hoverTooltipHotkeysEnabled.packOpeningsEnabled.packOpeningHotkeysEnabled.anyKeyDismissesFoundPack.autoSkipOpening.autoDismissFoundPack.showRemainingPackCount.packShowPriceWarning.packWarningOmitMythic.showCustomHighlights.packShowHighlights.collectionShowHighlights.albumsShowHighlights.showPriceWarning.collectionShowPriceWarning.collectionWarningOmitMythic.albumsShowPriceWarning.albumsWarningOmitMythic.cardOverlaysEnabled.showAuctionBidCounts.highlightLowestListings.warnUndercutListings.salesOverlaysEnabled.showSalesLastSale.salesLastSaleSetsPrice.showSalesMedian.salesMedianSetsPrice.useMedianOverlayPrice.showSalesLowestListing.salesLowestListingSetsPrice.showSalesMyLastListing.salesMyLastListingSetsPrice.salesDiscountEnabled.salesCustomPricingEnabled.salesCustomMinimumsEnabled.salesQuickPricesEnabled.statBoxesEnabled.pinnedAlbumsEnabled".split(".")) typeof r[e] == "boolean" && (n[e] = r[e]);
 	for (let e of [
 		"salesLastSaleAdjustment",
 		"salesMedianAdjustment",
@@ -1608,23 +1704,23 @@ function xt(t) {
 	});
 	return n.pinnedAlbumHotkeys = ae(r.pinnedAlbumHotkeys, n.pinnedAlbums, n.hotkeys, n.packOpeningHotkeys, n.hoverTooltipHotkeys), n;
 }
-function St(e) {
-	let t = xt(e);
-	return t.salesPricingPolicies = ft(t.salesPricingPolicies, t.hasHadPricingPolicy), t.hasHadPricingPolicy ||= t.salesPricingPolicies.length > 0, t;
+function Tt(e) {
+	let t = wt(e);
+	return t.hasHadHighlightPolicy || (t.highlightPolicies = [ht()]), t.hasHadHighlightPolicy = !0, t.salesPricingPolicies = mt(t.salesPricingPolicies, t.hasHadPricingPolicy), t.hasHadPricingPolicy ||= t.salesPricingPolicies.length > 0, t;
 }
-async function Ct() {
-	return St((await chrome.storage.local.get(J))[J]);
+async function Et() {
+	return Tt((await chrome.storage.local.get(X))[X]);
 }
-function wt(e) {
-	return navigator.locks.request(J, e);
+function Dt(e) {
+	return navigator.locks.request(X, e);
 }
-async function Tt(e) {
-	let t = St(e);
-	return await chrome.storage.local.set({ [J]: t }), t;
+async function Ot(e) {
+	let t = Tt(e);
+	return await chrome.storage.local.set({ [X]: t }), t;
 }
 // src/shared/listing-cache.ts
-var Et = "kosmore.myListingPrices", Dt = "kosmore.listingHistory.", Ot = (e) => e > 0 && Date.now() - e < 3e5, kt = (e, t) => H.every((n) => e.counts[n] >= e.totals[n] || e.limits[n] >= t[n]), At = () => new DOMException("Listing lookup canceled.", "AbortError");
-function jt(e, t) {
+var kt = "kosmore.myListingPrices", At = "kosmore.listingHistory.", jt = (e) => e > 0 && Date.now() - e < 3e5, Mt = (e, t) => W.every((n) => e.counts[n] >= e.totals[n] || e.limits[n] >= t[n]), Nt = () => new DOMException("Listing lookup canceled.", "AbortError");
+function Pt(e, t) {
 	let n = new Map(t.map((e) => [e.id, e])), r = new Map(e.map((e) => [e.id, e])), i = /* @__PURE__ */ new Map(), a = [];
 	for (let t of e) n.has(t.id) ? (i.set(t.id, a), a = []) : a.push(t);
 	if (!i.size) return [...e, ...t];
@@ -1646,7 +1742,7 @@ function jt(e, t) {
 	}
 	return o.concat(a);
 }
-var Mt = class {
+var Ft = class {
 	local;
 	session;
 	writes = Promise.resolve();
@@ -1665,7 +1761,7 @@ var Mt = class {
 	}
 	updateSaleStatus(e, t, n = [], r) {
 		return this.write(async () => {
-			let i = Ge(e), a = (await this.local.get(i))[i];
+			let i = We(e), a = (await this.local.get(i))[i];
 			if (!a && !t.length && !r?.auctionIds.length) return;
 			let o = new Set(t.filter((e) => !e.subjectId || !e.finish).map((e) => e.auctionId)), s = [...n];
 			if (o.size) for (let [e, t] of Object.entries(a?.copies ?? {})) for (let n of t.auctionIds) o.has(n) && s.push({
@@ -1673,7 +1769,7 @@ var Mt = class {
 				subjectId: e,
 				finish: t.finishes?.[n]
 			});
-			let c = Je(a?.changes ?? {}, t, s), l = new Set(Object.values(c).map((e) => e.subjectId)), u = { ...a?.copies };
+			let c = qe(a?.changes ?? {}, t, s), l = new Set(Object.values(c).map((e) => e.subjectId)), u = { ...a?.copies };
 			for (let [e, t] of Object.entries(u)) !l.has(e) && (!t.auctionIds.length || t.at < Date.now() - 864e5) && delete u[e];
 			r && (l.has(r.subjectId) || r.auctionIds.length || a?.copies[r.subjectId]) && r.at >= (u[r.subjectId]?.at ?? 0) && (u[r.subjectId] = {
 				at: r.at,
@@ -1698,7 +1794,7 @@ var Mt = class {
 			hasMore: !0,
 			checkedAt: 0
 		};
-		if (r && W(r.latest) && r.latest.subjectId === n) {
+		if (r && K(r.latest) && r.latest.subjectId === n) {
 			let { id: e, startPrice: t, submittedAt: n, copyId: a } = r.latest;
 			i.listings.push({
 				id: e,
@@ -1711,12 +1807,12 @@ var Mt = class {
 			}), i.checkedAt = r.reconciledAt ?? 0;
 		} else {
 			let e = t;
-			Me(e?.listing) && e.listing.subjectId === n && i.listings.push(this.serverRow(e.listing));
+			je(e?.listing) && e.listing.subjectId === n && i.listings.push(this.serverRow(e.listing));
 		}
 		return i;
 	}
 	async readTracked(e, t) {
-		let n = t.map((t) => this.key(e, t)), r = await this.local.get(n), i = n.some((e) => r[e] === void 0) ? await (this.legacyIndex ??= this.local.get(Et).then((e) => e[Et]).catch(() => {
+		let n = t.map((t) => this.key(e, t)), r = await this.local.get(n), i = n.some((e) => r[e] === void 0) ? await (this.legacyIndex ??= this.local.get(kt).then((e) => e[kt]).catch(() => {
 			this.legacyIndex = void 0;
 		})) : void 0;
 		return t.map((t, a) => this.decode(r[n[a]], i?.entries?.[`${e}:${t}`], t));
@@ -1755,7 +1851,7 @@ var Mt = class {
 		return this.write(async () => {
 			r.throwIfAborted();
 			let [i] = await this.readTracked(e, [t]), a = !1, o = i.listings.map((e) => {
-				let t = n.get(e.id.toLowerCase()), r = t ? je(e, t) : e;
+				let t = n.get(e.id.toLowerCase()), r = t ? Ae(e, t) : e;
 				return r !== e && (a = !0), r;
 			});
 			return r.throwIfAborted(), a && await this.local.set({ [this.key(e, t)]: {
@@ -1810,7 +1906,7 @@ var Mt = class {
 			i.throwIfAborted();
 			let a = [...t.keys()], o = await this.readTracked(e, a), s = {};
 			for (let [i, c] of a.entries()) {
-				let a = o[i], l = t.get(c).map((e) => this.serverRow(e)), u = jt(a.listings, l), d = a.listings[0], f = !d || l.some((e) => e.id === d.id) && n >= (d.submittedAt ?? a.checkedAt), p = f ? l[0]?.id ?? d?.id : d.id, m = u.findIndex((e) => e.id === p);
+				let a = o[i], l = t.get(c).map((e) => this.serverRow(e)), u = Pt(a.listings, l), d = a.listings[0], f = !d || l.some((e) => e.id === d.id) && n >= (d.submittedAt ?? a.checkedAt), p = f ? l[0]?.id ?? d?.id : d.id, m = u.findIndex((e) => e.id === p);
 				m > 0 && u.unshift(...u.splice(m, 1)), s[this.key(e, c)] = this.saveState(a, u, r, f ? Math.max(n, a.checkedAt) : a.checkedAt);
 			}
 			i.throwIfAborted(), await this.local.set(s);
@@ -1819,13 +1915,13 @@ var Mt = class {
 	async history(e, t, n, r, i, a) {
 		let o = Date.now(), s = await this.batch(e);
 		i.throwIfAborted();
-		let c = n === "refresh", l = s && Ot(s.fetchedAt) ? s : void 0, u = c ? {
+		let c = n === "refresh", l = s && jt(s.fetchedAt) ? s : void 0, u = c ? {
 			selling: 180,
 			sold: 180,
 			unsold: 180
-		} : a ?? (l ? Ie(l) : Ee()), d = await this.ensure(e, u, r, i, c || !!s && !l);
-		if (c && H.some((e) => d.counts[e] < Math.min(d.totals[e], 180))) throw Error("Your listing history stopped before the newest auctions were returned.");
-		let f = /* @__PURE__ */ new Map(), p = Fe(d) && (!c || d.listings.length <= 180);
+		} : a ?? (l ? Fe(l) : Te()), d = await this.ensure(e, u, r, i, c || !!s && !l);
+		if (c && W.some((e) => d.counts[e] < Math.min(d.totals[e], 180))) throw Error("Your listing history stopped before the newest auctions were returned.");
+		let f = /* @__PURE__ */ new Map(), p = Pe(d) && (!c || d.listings.length <= 180);
 		f.set(t, []);
 		let m = c ? d.listings.slice(0, 180) : d.listings;
 		for (let e of m) {
@@ -1840,8 +1936,8 @@ var Mt = class {
 	}
 	async invalidate(e) {
 		this.epochs.set(e, (this.epochs.get(e) ?? 0) + 1), await this.write(async () => {
-			let t = Dt + e, n = await this.session.get(t);
-			Ne(n[t]) && await this.session.set({ [t]: {
+			let t = At + e, n = await this.session.get(t);
+			Me(n[t]) && await this.session.set({ [t]: {
 				...n[t],
 				fetchedAt: 0
 			} });
@@ -1850,7 +1946,7 @@ var Mt = class {
 	async saveBatch(e, t, n) {
 		await this.write(async () => {
 			if (this.epochs.get(e) !== n) return;
-			let r = await this.session.get(null), i = Dt + e, a = Object.keys(r).filter((e) => e.startsWith(Dt)), o = JSON.stringify(t).length * 2;
+			let r = await this.session.get(null), i = At + e, a = Object.keys(r).filter((e) => e.startsWith(At)), o = JSON.stringify(t).length * 2;
 			if (o > 6e6) return;
 			let s = a.filter((e) => e !== i).sort((e, t) => Number(r[e]?.fetchedAt ?? 0) - Number(r[t]?.fetchedAt ?? 0));
 			o += s.reduce((e, t) => e + JSON.stringify(r[t]).length * 2, 0);
@@ -1864,15 +1960,15 @@ var Mt = class {
 	}
 	async batch(e) {
 		await this.writes;
-		let t = Dt + e, n = (await this.session.get(t))[t];
-		return Ne(n) ? n : void 0;
+		let t = At + e, n = (await this.session.get(t))[t];
+		return Me(n) ? n : void 0;
 	}
 	async ensure(e, t, n, r, i = !1) {
 		for (r.throwIfAborted(), this.epochs.has(e) || this.epochs.set(e, 0);;) {
 			let a = this.epochs.get(e);
 			if (!i) {
 				let n = await this.batch(e);
-				if (r.throwIfAborted(), n && Ot(n.fetchedAt) && kt(n, t)) return n;
+				if (r.throwIfAborted(), n && jt(n.fetchedAt) && Mt(n, t)) return n;
 			}
 			let o = this.pending.get(e);
 			if (!o || o.controller.signal.aborted) {
@@ -1899,7 +1995,7 @@ var Mt = class {
 							if (n.controller.signal.aborted || !/Receiving end|port closed|tab.*closed|No tab/i.test(String(e))) throw e;
 						}
 					}
-					if (!i || !Ne(i)) throw Error("Your listing history is unavailable.");
+					if (!i || !Me(i)) throw Error("Your listing history is unavailable.");
 					n.controller.signal.throwIfAborted(), i = {
 						...i,
 						startedAt: t
@@ -1908,8 +2004,8 @@ var Mt = class {
 					if (o && i.fetchedAt <= o.fetchedAt && (i = {
 						...i,
 						fetchedAt: o.fetchedAt + 1
-					}), o && Ot(o.fetchedAt)) {
-						for (let e of H) if (n.limits[e] > o.limits[e] && i.counts[e] <= o.counts[e] && i.counts[e] < i.totals[e]) throw Error("Your listing history stopped before all auctions were returned.");
+					}), o && jt(o.fetchedAt)) {
+						for (let e of W) if (n.limits[e] > o.limits[e] && i.counts[e] <= o.counts[e] && i.counts[e] < i.totals[e]) throw Error("Your listing history stopped before all auctions were returned.");
 					}
 					return await this.saveBatch(e, i, a), i;
 				});
@@ -1917,9 +2013,9 @@ var Mt = class {
 					this.pending.get(e) === n && this.pending.delete(e);
 				};
 				n.promise.then(r, r);
-			} else if (!o.started) for (let e of H) o.limits[e] = Math.max(o.limits[e], t[e]);
+			} else if (!o.started) for (let e of W) o.limits[e] = Math.max(o.limits[e], t[e]);
 			let s = await this.consume(o, n, r);
-			if (r.throwIfAborted(), kt(s, t)) return s;
+			if (r.throwIfAborted(), Mt(s, t)) return s;
 			i = !1;
 		}
 	}
@@ -1931,7 +2027,7 @@ var Mt = class {
 				let r = e.readers.get(t) - 1;
 				return r ? e.readers.set(t, r) : e.readers.delete(t), e.users || e.controller.abort(), !0;
 			}, s = () => {
-				o() && i(At());
+				o() && i(Nt());
 			};
 			n.addEventListener("abort", s, { once: !0 }), n.aborted ? s() : e.promise.then((e) => {
 				o() && r(e);
@@ -1942,9 +2038,9 @@ var Mt = class {
 	}
 };
 // src/listing-background.ts
-function Nt(e) {
-	let t = new Mt(chrome.storage.local, chrome.storage.session);
-	chrome.runtime.onMessage.addListener((n, r, i) => r.id !== chrome.runtime.id || r.tab?.id === void 0 || r.frameId !== 0 || !r.url?.startsWith("https://kosmora.io/") || !Xe(n) || n.op !== "listingCache" && n.op !== "listingSavedPrice" && n.op !== "listingAccountVerified" && n.op !== "listingRecord" && n.op !== "listingCopiesObserved" && n.op !== "listingObserved" ? !1 : ((async () => {
+function It(e) {
+	let t = new Ft(chrome.storage.local, chrome.storage.session);
+	chrome.runtime.onMessage.addListener((n, r, i) => r.id !== chrome.runtime.id || r.tab?.id === void 0 || r.frameId !== 0 || !r.url?.startsWith("https://kosmora.io/") || !Ye(n) || n.op !== "listingCache" && n.op !== "listingSavedPrice" && n.op !== "listingAccountVerified" && n.op !== "listingRecord" && n.op !== "listingCopiesObserved" && n.op !== "listingObserved" ? !1 : ((async () => {
 		let { accountKey: r, subjectId: i } = n;
 		if (n.op === "listingCopiesObserved") return await t.updateSaleStatus(r, [], [], {
 			subjectId: i,
@@ -1963,7 +2059,7 @@ function Nt(e) {
 					copyId: r ?? o?.[e]?.copyId,
 					startPrice: i
 				};
-				W(n) ? s.push(n) : c.push({
+				K(n) ? s.push(n) : c.push({
 					auctionId: e,
 					submittedAt: t
 				});
@@ -1988,21 +2084,21 @@ function Nt(e) {
 	}), (e) => i({
 		requestId: n.requestId,
 		ok: !1,
-		error: V(e)
+		error: U(e)
 	})), !0));
 }
 // src/listing-history-store.ts
-var Pt = () => ({
+var Lt = () => ({
 	cursor: 0,
 	uploaded: 0,
 	erasedAt: 0
-}), Ft = 2 ** 53 - 1, Y = (e) => "local:" + e;
-function X(e) {
+}), Rt = 2 ** 53 - 1, Z = (e) => "local:" + e;
+function Q(e) {
 	return new Promise((t, n) => {
 		e.onsuccess = () => t(e.result), e.onerror = () => n(e.error);
 	});
 }
-var It = class {
+var zt = class {
 	database;
 	imports = /* @__PURE__ */ new Map();
 	open() {
@@ -2048,7 +2144,7 @@ var It = class {
 	async insert(e, t, n, r = !1, i) {
 		for (let a of n) {
 			let n = a.id.toLowerCase();
-			await X(e.index("auction").getKey([t, n])) || await X(e.add({
+			await Q(e.index("auction").getKey([t, n])) || await Q(e.add({
 				id: n,
 				subjectId: a.subjectId,
 				startPrice: a.startPrice,
@@ -2063,16 +2159,16 @@ var It = class {
 	}
 	capture(e, t, n, r) {
 		return this.transaction("readwrite", async (i, a) => {
-			let o = r ? await X(a.get(r)) : void 0, s = o?.generation === void 0 ? void 0 : JSON.stringify([r, o.generation]);
-			if (await this.insert(i, Y(e), t, !1, s), !n.length) return;
-			let c = "receipts:" + e, l = await X(a.get(c)) ?? /* @__PURE__ */ new Map();
+			let o = r ? await Q(a.get(r)) : void 0, s = o?.generation === void 0 ? void 0 : JSON.stringify([r, o.generation]);
+			if (await this.insert(i, Z(e), t, !1, s), !n.length) return;
+			let c = "receipts:" + e, l = await Q(a.get(c)) ?? /* @__PURE__ */ new Map();
 			for (let e of n) l.has(e.auctionId) || l.set(e.auctionId, e.submittedAt);
-			await X(a.put(l, c));
+			await Q(a.put(l, c));
 		});
 	}
 	resolveReceipts(e, t) {
 		return this.transaction("readwrite", async (n, r) => {
-			let i = "receipts:" + e, a = await X(r.get(i)), o = [];
+			let i = "receipts:" + e, a = await Q(r.get(i)), o = [];
 			if (!a?.size) return o;
 			for (let e of t) {
 				let t = e.id.toLowerCase(), n = a.get(t);
@@ -2085,7 +2181,7 @@ var It = class {
 					copyId: e.copyId
 				}));
 			}
-			return o.length && (await this.insert(n, Y(e), o), await X(r.put(a, i))), o;
+			return o.length && (await this.insert(n, Z(e), o), await Q(r.put(a, i))), o;
 		});
 	}
 	importVerified(e) {
@@ -2098,7 +2194,7 @@ var It = class {
 	}
 	async importLegacy(e) {
 		let t = "import:" + e;
-		if (await this.transaction("readonly", (e, n) => X(n.get(t)))) return;
+		if (await this.transaction("readonly", (e, n) => Q(n.get(t)))) return;
 		let n = await chrome.storage.local.get(null), r = "kosmore.listingRecord." + e + ".", i = [];
 		function a(e, t) {
 			if (!t || typeof t != "object") return;
@@ -2106,25 +2202,25 @@ var It = class {
 				...t,
 				subjectId: e
 			};
-			W(n) && i.push(n);
+			K(n) && i.push(n);
 		}
 		for (let [e, t] of Object.entries(n)) {
 			if (!e.startsWith(r) || !t || typeof t != "object") continue;
 			let n = e.slice(r.length);
 			if ("latest" in t && a(n, t.latest), "listings" in t && Array.isArray(t.listings)) for (let e of t.listings) a(n, e);
 		}
-		let o = n[Et];
+		let o = n[kt];
 		for (let [t, n] of Object.entries(o?.entries ?? {})) t.startsWith(e + ":") && a(t.slice(e.length + 1), n?.listing);
 		await this.transaction("readwrite", async (n, r) => {
-			await X(r.get(t)) || (await this.insert(n, Y(e), i, !0), await X(r.put(!0, t)));
+			await Q(r.get(t)) || (await this.insert(n, Z(e), i, !0), await Q(r.put(!0, t)));
 		});
 	}
 	async knownSubjects(e, t, n) {
 		return await this.importVerified(e), this.transaction("readonly", async (r, i) => {
-			let a = await X(i.get("cutoff:" + e)) ?? 0, o = [Y(e), ...t ? [t] : []], s = [];
+			let a = await Q(i.get("cutoff:" + e)) ?? 0, o = [Z(e), ...t ? [t] : []], s = [];
 			for (let { auctionId: e, relistOf: t, copyId: i } of n) for (let n of o) {
 				let o;
-				if (o = await X(r.index("auction").get([n, t ?? e])), (!o || o.submittedAt <= a) && i) {
+				if (o = await Q(r.index("auction").get([n, t ?? e])), (!o || o.submittedAt <= a) && i) {
 					let e = IDBKeyRange.bound([
 						n,
 						i,
@@ -2132,9 +2228,9 @@ var It = class {
 					], [
 						n,
 						i,
-						Ft
+						Rt
 					]);
-					o = (await X(r.index("copy").openCursor(e, "prev")))?.value;
+					o = (await Q(r.index("copy").openCursor(e, "prev")))?.value;
 				}
 				if (o && o.submittedAt > a) {
 					s.push({
@@ -2151,8 +2247,8 @@ var It = class {
 	}
 	async latest(e, t, n) {
 		return await this.importVerified(e), this.transaction("readonly", async (r, i) => {
-			let a = await X(i.get("cutoff:" + e)) ?? 0;
-			return (await Promise.all([Y(e), ...t ? [t] : []].map(async (e) => {
+			let a = await Q(i.get("cutoff:" + e)) ?? 0;
+			return (await Promise.all([Z(e), ...t ? [t] : []].map(async (e) => {
 				let t = IDBKeyRange.bound([
 					e,
 					n,
@@ -2160,23 +2256,23 @@ var It = class {
 				], [
 					e,
 					n,
-					Ft,
+					Rt,
 					[]
 				]);
-				return (await X(r.index("latest").openCursor(t, "prev")))?.value;
+				return (await Q(r.index("latest").openCursor(t, "prev")))?.value;
 			}))).filter((e) => !!e).sort((e, t) => t.submittedAt - e.submittedAt || (e.id < t.id ? 1 : e.id > t.id ? -1 : 0))[0];
 		});
 	}
 	state(e) {
-		return this.transaction("readonly", async (t, n) => await X(n.get(e)) ?? Pt());
+		return this.transaction("readonly", async (t, n) => await Q(n.get(e)) ?? Lt());
 	}
 	pending(e, t) {
-		return this.transaction("readonly", (n) => X(n.index("outbox").getAll(IDBKeyRange.bound([Y(e), t + 1], [Y(e), Ft]), 40)));
+		return this.transaction("readonly", (n) => Q(n.index("outbox").getAll(IDBKeyRange.bound([Z(e), t + 1], [Z(e), Rt]), 40)));
 	}
 	acknowledge(e, t, n) {
 		return this.transaction("readwrite", async (r, i) => {
-			let a = await X(i.get(e));
-			a?.generation === t && await X(i.put({
+			let a = await Q(i.get(e));
+			a?.generation === t && await Q(i.put({
 				...a,
 				uploaded: Math.max(a.uploaded, n)
 			}, e));
@@ -2184,14 +2280,14 @@ var It = class {
 	}
 	apply(e, t, n) {
 		return this.transaction("readwrite", async (r, i) => {
-			let a = await X(i.get(e)) ?? Pt();
+			let a = await Q(i.get(e)) ?? Lt();
 			if (a.generation !== void 0 && n.generation < a.generation) return !1;
 			let o = a.generation !== n.generation;
 			if (!o && a.cursor > n.cursor) return !1;
 			if (o && n.erasedAt) {
 				let o = r.index("outbox");
-				for (let r of [e, Y(t)]) {
-					let t = IDBKeyRange.bound([r, 0], [r, Ft]), i = o.openCursor(t);
+				for (let r of [e, Z(t)]) {
+					let t = IDBKeyRange.bound([r, 0], [r, Rt]), i = o.openCursor(t);
 					await new Promise((t, o) => {
 						i.onerror = () => o(i.error), i.onsuccess = () => {
 							let o = i.result;
@@ -2199,26 +2295,26 @@ var It = class {
 						};
 					});
 				}
-				await X(i.put(!0, "import:" + t));
-				let s = "receipts:" + t, c = await X(i.get(s));
+				await Q(i.put(!0, "import:" + t));
+				let s = "receipts:" + t, c = await Q(i.get(s));
 				if (c) {
 					for (let [e, t] of c) t <= n.erasedAt && c.delete(e);
-					await X(i.put(c, s));
+					await Q(i.put(c, s));
 				}
-				let l = await X(i.get("cutoff:" + t)) ?? 0;
-				await X(i.put(Math.max(l, n.erasedAt), "cutoff:" + t));
+				let l = await Q(i.get("cutoff:" + t)) ?? 0;
+				await Q(i.put(Math.max(l, n.erasedAt), "cutoff:" + t));
 			}
 			await this.insert(r, e, n.records);
 			for (let e of n.records) {
-				let n = await X(r.index("auction").get([Y(t), e.id]));
-				n && (n.submittedAt !== e.submittedAt || n.startPrice !== e.startPrice || n.subjectId !== e.subjectId) && await X(r.put({
+				let n = await Q(r.index("auction").get([Z(t), e.id]));
+				n && (n.submittedAt !== e.submittedAt || n.startPrice !== e.startPrice || n.subjectId !== e.subjectId) && await Q(r.put({
 					...n,
 					subjectId: e.subjectId,
 					startPrice: e.startPrice,
 					submittedAt: e.submittedAt
 				}));
 			}
-			return await X(i.put({
+			return await Q(i.put({
 				...a,
 				generation: n.generation,
 				cursor: n.cursor,
@@ -2226,14 +2322,14 @@ var It = class {
 			}, e)), !!n.records.length || o && !!n.erasedAt;
 		});
 	}
-}, Lt = "/v1/me/listing-history", Rt = "kosmore.listing-history", Z = (e) => typeof e == "number" && Number.isSafeInteger(e) && e >= 0;
-function zt(e) {
-	if (!e || !Z(e.generation) || !Z(e.cursor) || !Z(e.erasedAt) || typeof e.hasMore != "boolean" || !Array.isArray(e.records) || !e.records.every(W)) throw Error("Services returned invalid listing history.");
+}, Bt = "/v1/me/listing-history", Vt = "kosmore.listing-history", $ = (e) => typeof e == "number" && Number.isSafeInteger(e) && e >= 0;
+function Ht(e) {
+	if (!e || !$(e.generation) || !$(e.cursor) || !$(e.erasedAt) || typeof e.hasMore != "boolean" || !Array.isArray(e.records) || !e.records.every(K)) throw Error("Services returned invalid listing history.");
 	return e;
 }
-var Bt = class {
+var Ut = class {
 	link;
-	store = new It();
+	store = new zt();
 	work = Promise.resolve();
 	queued = /* @__PURE__ */ new Map();
 	retry = /* @__PURE__ */ new Map();
@@ -2242,12 +2338,12 @@ var Bt = class {
 	}
 	install() {
 		let e = async () => {
-			chrome.alarms && !await chrome.alarms.get(Rt) && await chrome.alarms.create(Rt, { periodInMinutes: 5 });
+			chrome.alarms && !await chrome.alarms.get(Vt) && await chrome.alarms.create(Vt, { periodInMinutes: 5 });
 		};
 		e().catch(() => {}), chrome.runtime.onStartup?.addListener(() => {
 			e().catch(() => {}), this.schedule();
 		}), chrome.alarms?.onAlarm.addListener((e) => {
-			e.name === Rt && chrome.tabs.query({ url: "https://kosmora.io/*" }).then((e) => {
+			e.name === Vt && chrome.tabs.query({ url: "https://kosmora.io/*" }).then((e) => {
 				e.length && this.schedule();
 			});
 		});
@@ -2316,7 +2412,7 @@ var Bt = class {
 		do {
 			let r = new URLSearchParams({ after: String(t.cursor) });
 			t.generation !== void 0 && r.set("generation", String(t.generation));
-			let i = zt(await (await this.checked(e, Lt + "/changes?" + r)).json());
+			let i = Ht(await (await this.checked(e, Bt + "/changes?" + r)).json());
 			if (i.hasMore && (!i.records.length || i.generation === t.generation && i.cursor <= t.cursor)) throw Error("Listing history cursor did not advance.");
 			if (e.signal.throwIfAborted(), n = await this.store.apply(e.scope, e.handle, i) || n, t = await this.store.state(e.scope), !i.hasMore) break;
 		} while (!e.signal.aborted);
@@ -2334,7 +2430,7 @@ var Bt = class {
 				startPrice: r,
 				submittedAt: i
 			}));
-			r.length && await this.checked(e, Lt + "/batch", "POST", {
+			r.length && await this.checked(e, Bt + "/batch", "POST", {
 				generation: n.generation,
 				records: r
 			});
@@ -2348,8 +2444,8 @@ var Bt = class {
 			if (!n || n.scope !== JSON.stringify([t, e])) throw Error("The linked Services account changed.");
 			let r = await this.store.state(n.scope);
 			r.generation === void 0 && (r = await this.pull(n));
-			let i = await (await this.checked(n, Lt + "?generation=" + r.generation, "DELETE")).json();
-			if (!Z(i.generation) || i.generation <= r.generation || !Z(i.erasedAt)) throw Error("Services could not confirm erasure.");
+			let i = await (await this.checked(n, Bt + "?generation=" + r.generation, "DELETE")).json();
+			if (!$(i.generation) || i.generation <= r.generation || !$(i.erasedAt)) throw Error("Services could not confirm erasure.");
 			await this.store.apply(n.scope, n.handle, {
 				...i,
 				records: [],
@@ -2358,7 +2454,7 @@ var Bt = class {
 			}), await this.changed(n.handle);
 		});
 	}
-}, Vt = class {
+}, Wt = class {
 	db;
 	open() {
 		return this.db ??= new Promise((e, t) => {
@@ -2455,18 +2551,18 @@ var Bt = class {
 			}
 		});
 	}
-}, Ht = 864e5, Q = 100, Ut = "kosmore.deferredCard", Wt = "kosmore.pendingAccountLink", Gt = 1;
-function Kt(e) {
+}, Gt = 864e5, Kt = 100, qt = "kosmore.deferredCard", Jt = "kosmore.pendingAccountLink", Yt = 1;
+function Xt(e) {
 	return !e.interests || [...e.interests].some((e) => !e.aborted);
 }
-function qt() {
-	let e = new Vt(), t = "", n, r = !0, i, a = new AbortController(), o = 0, s = /* @__PURE__ */ new Map(), c = /* @__PURE__ */ new Map(), l = !1, u, d, f, p = 0, m = /* @__PURE__ */ new Map(), h, g = 0, _ = /* @__PURE__ */ new Set(), v, y = fetch(chrome.runtime.getURL("services-config.json")).then(async (e) => {
+function Zt() {
+	let e = new Wt(), t = "", n, r = !0, i, a = new AbortController(), o = 0, s = /* @__PURE__ */ new Map(), c = /* @__PURE__ */ new Map(), l = !1, u, d, f, p = 0, m = /* @__PURE__ */ new Map(), h, g = 0, _ = /* @__PURE__ */ new Set(), v, y = fetch(chrome.runtime.getURL("services-config.json")).then(async (e) => {
 		if (!e.ok) throw Error("Could not load the packaged Services URL.");
 		let t = L(await e.json());
 		if (typeof t.defaultBaseUrl != "string") throw Error("Missing defaultBaseUrl in services-config.json.");
 		return {
-			defaultBase: ze(t.defaultBaseUrl),
-			legacyBase: typeof t.legacyBaseUrl == "string" ? ze(t.legacyBaseUrl) : void 0
+			defaultBase: Re(t.defaultBaseUrl),
+			legacyBase: typeof t.legacyBaseUrl == "string" ? Re(t.legacyBaseUrl) : void 0
 		};
 	}), b = Promise.all([e.connection(), y]).then(async ([a, o]) => {
 		n = o.defaultBase;
@@ -2477,9 +2573,9 @@ function qt() {
 			base: t,
 			usesDefault: r,
 			session: i
-		}, c), d = (await chrome.storage.session?.get(Wt))?.[Wt], d && d.target !== t && await k(), c && await E();
-		let l = (await chrome.storage?.session?.get(Ut))?.[Ut];
-		l?.base === t && l?.player === i?.playerId && G(l?.id) && (v = l.id);
+		}, c), d = (await chrome.storage.session?.get(Jt))?.[Jt], d && d.target !== t && await k(), c && await E();
+		let l = (await chrome.storage?.session?.get(qt))?.[qt];
+		l?.base === t && l?.player === i?.playerId && q(l?.id) && (v = l.id);
 	}), x = Promise.resolve(), S = (e) => {
 		let t = x.then(e);
 		return x = t.catch(() => {}), t;
@@ -2487,12 +2583,12 @@ function qt() {
 		let t = L(await e.json()), n = t.retentionDays, r = t.freshnessSeconds;
 		if (typeof n != "number" || !Number.isInteger(n) || n < 1 || typeof r != "number" || !Number.isInteger(r) || r < 1 || r > n * 86400) throw Error("Invalid card cache configuration.");
 		return {
-			retention: n * Ht,
+			retention: n * Gt,
 			freshness: r * 1e3
 		};
 	});
 	C.catch(() => {}), b.catch(() => {});
-	let w = new Bt(async () => {
+	let w = new Ut(async () => {
 		await b;
 		let e = i, n = t, r = a.signal;
 		if (!(!e?.handle || e.blocked || e.expiresAt <= Date.now() || e.scopes && !e.scopes.includes("listings"))) return {
@@ -2521,11 +2617,11 @@ function qt() {
 		}
 	});
 	async function E(e) {
-		v = e, e ? await chrome.storage?.session?.set({ [Ut]: {
+		v = e, e ? await chrome.storage?.session?.set({ [qt]: {
 			id: e,
 			base: t,
 			player: i?.playerId
-		} }).catch(() => {}) : await chrome.storage?.session?.remove(Ut).catch(() => {});
+		} }).catch(() => {}) : await chrome.storage?.session?.remove(qt).catch(() => {});
 	}
 	async function D(n, o, l = r) {
 		await k(), a.abort(), a = new AbortController();
@@ -2536,7 +2632,7 @@ function qt() {
 			base: t,
 			usesDefault: r,
 			session: i
-		}), await chrome.storage.local.set({ [Re]: crypto.randomUUID() });
+		}), await chrome.storage.local.set({ [Le]: crypto.randomUUID() });
 	}
 	async function O(e, t, n, r, i, a = i === void 0 ? "GET" : "POST") {
 		return fetch(e + t, {
@@ -2554,10 +2650,10 @@ function qt() {
 	}
 	let ee = (e) => btoa(String.fromCharCode(...e)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), te = () => ee(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32)));
 	async function k() {
-		d && (await chrome.storage.session.remove(Wt), d = void 0, await chrome.declarativeNetRequest?.updateSessionRules({ removeRuleIds: [Gt] }));
+		d && (await chrome.storage.session.remove(Jt), d = void 0, await chrome.declarativeNetRequest?.updateSessionRules({ removeRuleIds: [Yt] }));
 	}
 	async function ne(e) {
-		await chrome.storage.session.set({ [Wt]: e }), d = e;
+		await chrome.storage.session.set({ [Jt]: e }), d = e;
 	}
 	async function re(e, t, n) {
 		let r = te(), i = te(), a = async (e) => ee(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e)))), o = t ? await a(t) : void 0, s = d;
@@ -2582,9 +2678,9 @@ function qt() {
 		};
 	}
 	async function ie(e, r, i = !1) {
-		let o = ze(e);
+		let o = Re(e);
 		if (i && !chrome.declarativeNetRequest?.updateSessionRules) throw Error("This browser cannot receive a sign-in link in another tab.");
-		if (!await chrome.permissions.contains({ origins: [Be(o)] })) throw Error("Allow access to the Services host before connecting.");
+		if (!await chrome.permissions.contains({ origins: [ze(o)] })) throw Error("Allow access to the Services host before connecting.");
 		u?.abort();
 		let s = new AbortController();
 		u = s;
@@ -2594,9 +2690,9 @@ function qt() {
 			if (e.throwIfAborted(), i) {
 				let e = chrome.runtime.id + "\\.chromiumapp\\.org";
 				await ne(c), await chrome.declarativeNetRequest.updateSessionRules({
-					removeRuleIds: [Gt],
+					removeRuleIds: [Yt],
 					addRules: [{
-						id: Gt,
+						id: Yt,
 						action: {
 							type: chrome.declarativeNetRequest.RuleActionType.REDIRECT,
 							redirect: { regexSubstitution: chrome.runtime.getURL("link-complete.html") + "#\\1" }
@@ -2621,7 +2717,7 @@ function qt() {
 				interactive: !0
 			});
 		} catch (e) {
-			throw /couldn.t create a browser window/i.test(V(e)) ? (await S(async () => {
+			throw /couldn.t create a browser window/i.test(U(e)) ? (await S(async () => {
 				l.throwIfAborted(), await ne(c);
 			}), Error("The browser could not open the sign-in window. Choose Copy Link to continue in another tab.")) : e;
 		}
@@ -2748,8 +2844,8 @@ function qt() {
 			if (!Array.isArray(a)) throw Error("Invalid listing snapshot.");
 			let u = a.flatMap((e) => {
 				let t = L(L(e).card).id;
-				if (!G(t)) throw Error("Invalid listing card.");
-				return Ue([e], t).map((e) => ({
+				if (!q(t)) throw Error("Invalid listing card.");
+				return He([e], t).map((e) => ({
 					...e,
 					subjectId: t
 				}));
@@ -2787,7 +2883,7 @@ function qt() {
 		let l = new Set(t), u = [], d = {}, f = [], h = [], _ = /* @__PURE__ */ new Set(), v = Date.now(), y = v + M(s.headers.get("Retry-After"), c.retryAfterSeconds), b = await e.getCards(t.map((e) => A(n, e))), x = new Map(t.map((e, t) => [e, b[t]]));
 		for (let e of c.cards) try {
 			let t = L(e), i = t.id;
-			if (!G(i) || !l.delete(i)) continue;
+			if (!q(i) || !l.delete(i)) continue;
 			if (a && c.myListingsStatus === "fresh" && Array.isArray(t.myListings)) {
 				let e = Date.parse(String(c.myListingsFreshUntilUtc));
 				_.add(i), h.push({
@@ -2795,7 +2891,7 @@ function qt() {
 					startedAt: o,
 					fetchedAt: v,
 					freshUntil: Number.isFinite(e) ? e : v + 6e4,
-					listings: Ue(t.myListings, i).map((e) => ({
+					listings: He(t.myListings, i).map((e) => ({
 						...e,
 						subjectId: i
 					}))
@@ -2819,11 +2915,11 @@ function qt() {
 				key: b,
 				fetchedAt: s,
 				freshUntil: t.status === "stale" ? Math.min(p, v) : p,
-				card: He(t.details, i)
+				card: Ve(t.details, i)
 			};
 			f.push(C), u.push(i), S || (d[i] = s);
 		} catch {
-			G(e?.id) && m.set(e.id, y);
+			q(e?.id) && m.set(e.id, y);
 		}
 		for (let e of l) m.set(e, y);
 		i.throwIfAborted(), await e.save(f, h, i), i.throwIfAborted();
@@ -2834,24 +2930,24 @@ function qt() {
 		l = !0;
 		try {
 			for (; s.size;) {
-				for (let [e, t] of s) Kt(t) || (s.delete(e), t.resolve());
+				for (let [e, t] of s) Xt(t) || (s.delete(e), t.resolve());
 				if (!s.size) break;
-				let e = [...s], n = e.filter(([, e]) => !e.background), r = n[0]?.[1].privateDemand ?? !1, o = n.filter(([, e]) => e.privateDemand === r).slice(0, Q), c = o.length ? o.some(([, e]) => e.scoped) : e[0][1].scoped;
+				let e = [...s], n = e.filter(([, e]) => !e.background), r = n[0]?.[1].privateDemand ?? !1, o = n.filter(([, e]) => e.privateDemand === r).slice(0, Kt), c = o.length ? o.some(([, e]) => e.scoped) : e[0][1].scoped;
 				for (let t of e) {
-					if (o.length === Q) break;
+					if (o.length === Kt) break;
 					t[1].background && t[1].scoped === c && o.push(t);
 				}
 				let l = i, u = a.signal, d = t;
 				try {
 					v && _.add(v);
 					for (let e of _) {
-						if (c || o.length === Q) break;
+						if (c || o.length === Kt) break;
 						_.delete(e), s.has(e) || (m.get(e) ?? 0) > Date.now() || (F(e, r), o.push([e, s.get(e)]));
 					}
 					if (v && o.some(([e]) => e === v) && await E(), u.throwIfAborted(), l && !l.blocked && l.expiresAt > Date.now() && p <= Date.now()) {
 						let e = await fe(o.map(([e]) => e), d);
 						u.throwIfAborted();
-						let t = e.filter((e) => Kt(s.get(e)));
+						let t = e.filter((e) => Xt(s.get(e)));
 						t.length && await ue(t, d, l, u, r);
 					}
 				} catch {
@@ -2974,7 +3070,7 @@ function qt() {
 				});
 				case "servicesSave": {
 					if (typeof o.base != "string") throw Error("Invalid Services URL.");
-					let a = o.base ? ze(o.base) : n;
+					let a = o.base ? Re(o.base) : n;
 					return a !== t && u?.abort(), S(async () => {
 						let o = a === n;
 						return a === t ? r !== o && (await e.saveConnection({
@@ -3003,7 +3099,7 @@ function qt() {
 					return T();
 				});
 				case "servicesCollectionAhead": {
-					if (!Array.isArray(o.ids) || o.ids.length > Q || !o.ids.every(G)) throw Error("Invalid collection card request.");
+					if (!Array.isArray(o.ids) || o.ids.length > Kt || !o.ids.every(q)) throw Error("Invalid collection card request.");
 					let e = new Set(o.ids), t = s.documentId ?? String(s.tab?.id);
 					if (c.get(t)?.abort(), c.delete(t), !e.size) return [];
 					let n = new AbortController();
@@ -3020,14 +3116,14 @@ function qt() {
 					return [];
 				}
 				case "servicesCollectionVisible": {
-					if (!Array.isArray(o.ids) || o.ids.length > Q || !o.ids.every(G)) throw Error("Invalid collection card request.");
+					if (!Array.isArray(o.ids) || o.ids.length > Kt || !o.ids.every(q)) throw Error("Invalid collection card request.");
 					let e = [...new Set(o.ids)], n = a.signal, r = new Set(await fe(e, t));
 					n.throwIfAborted();
 					for (let e of r) P(e, !1, { scoped: !0 });
 					return e.filter((e) => !r.has(e));
 				}
 				default:
-					if (!Array.isArray(o.ids) || o.ids.length > 500 || !o.ids.every(G)) throw Error("Invalid card request.");
+					if (!Array.isArray(o.ids) || o.ids.length > 500 || !o.ids.every(q)) throw Error("Invalid card request.");
 					return I(o.ids, typeof o.account == "string" && /^[a-z0-9_]{1,24}$/.test(o.account) ? o.account : void 0, o.op === "servicesObserve", o.op === "servicesPeek", o.op === "servicesRead" && o.includeMyListings === !0, o.op === "servicesPrefetch", o.collection === !0, o.op === "servicesRead" && o.waitForRefresh === !0);
 			}
 		}).then((e) => l({
@@ -3037,30 +3133,30 @@ function qt() {
 		}), (e) => l({
 			requestId: o.requestId,
 			ok: !1,
-			error: V(e)
+			error: U(e)
 		})), !0);
 	}), w;
 }
 // src/pricing-collection.ts
-var Jt;
-function Yt() {
-	return Jt ??= new Promise((e, t) => {
-		let n = indexedDB.open("kosmore.pricing-collection", 1);
+var Qt;
+function $t() {
+	return Qt ??= new Promise((e, t) => {
+		let n = indexedDB.open("kosmore.pricing-collection", 2);
 		n.onupgradeneeded = () => {
-			n.result.createObjectStore("observed", { keyPath: [
+			n.result.objectStoreNames.contains("observed") || n.result.createObjectStore("observed", { keyPath: [
 				"account",
 				"subject",
 				"key"
-			] }).createIndex("account", "account");
+			] }).createIndex("account", "account"), n.result.createObjectStore("marketSales");
 		}, n.onsuccess = () => e(n.result), n.onerror = () => t(n.error);
 	}).catch((e) => {
-		throw Jt = void 0, e;
+		throw Qt = void 0, e;
 	});
 }
-function Xt(e) {
+function en(e) {
 	return !e || typeof e != "object" || !("items" in e) || !Array.isArray(e.items) ? [] : e.items.flatMap((e) => {
 		let t = e?.card;
-		if (!t || !G(t.subjectId) || !(Number(e.quantity ?? e.available) > 0 || e.oneCopy === !0)) return [];
+		if (!t || !q(t.subjectId) || !(Number(e.quantity ?? e.available) > 0 || e.oneCopy === !0)) return [];
 		let n = typeof e.veil == "boolean" || t.fullArt === !0 ? {
 			veil: e.veil === !0,
 			fullArt: !!t.fullArt
@@ -3070,16 +3166,16 @@ function Xt(e) {
 			name: typeof t.name == "string" ? t.name : "Card " + t.subjectId,
 			rarity: typeof t.rarity == "string" ? t.rarity : void 0,
 			variant: n,
-			copyId: U(e.copy),
+			copyId: G(e.copy),
 			serial: Number.isSafeInteger(e.serial) ? e.serial : void 0,
 			numberOne: typeof e.numberOne == "boolean" ? e.numberOne : typeof t.numberOne == "boolean" ? t.numberOne : void 0
 		}];
 	});
 }
-async function Zt(e, t, n, r) {
+async function tn(e, t, n, r) {
 	let i = [];
 	if (n) {
-		let n = be(r);
+		let n = ve(r);
 		i.push({
 			account: e,
 			at: t,
@@ -3087,15 +3183,15 @@ async function Zt(e, t, n, r) {
 			key: "details",
 			native: n
 		});
-	} else for (let n of Xt(r)) i.push({
+	} else for (let n of en(r)) i.push({
 		account: e,
 		at: t,
 		subject: n.subjectId,
-		key: n.copyId ?? "group:" + (n.variant ? Te(n.variant) : "unknown"),
+		key: n.copyId ?? "group:" + (n.variant ? we(n.variant) : "unknown"),
 		target: n
 	});
 	if (!i.length) return;
-	let a = await Yt();
+	let a = await $t();
 	await new Promise((e, t) => {
 		let n = a.transaction("observed", "readwrite"), r = n.objectStore("observed");
 		for (let e of i) {
@@ -3111,32 +3207,54 @@ async function Zt(e, t, n, r) {
 		n.oncomplete = () => e(), n.onabort = () => t(n.error);
 	});
 }
-function Qt() {
-	chrome.runtime.onMessage.addListener((e, t, n) => e?.op !== "pricingCollectionObserved" || t.id !== chrome.runtime.id || t.frameId !== 0 || !t.url?.startsWith("https://kosmora.io/") || !/^[a-z0-9_]{1,24}$/.test(e.account) || !Number.isSafeInteger(e.at) ? !1 : (Zt(e.account, e.at, e.detail, e.raw).then(() => n(!0), () => n(!1)), !0));
+async function nn(e, t) {
+	if (!t.length) return;
+	let n = await $t();
+	await new Promise((r, i) => {
+		let a = n.transaction("marketSales", "readwrite"), o = a.objectStore("marketSales"), s = o.get(e);
+		s.onsuccess = () => {
+			let n = s.result ?? [];
+			for (let e of t) {
+				let t = n.findIndex((t) => t.finish === e.finish && !!t.numberOne == !!e.numberOne);
+				t < 0 ? n.push(e) : Date.parse(n[t].soldAt) < Date.parse(e.soldAt) && (n[t] = e);
+			}
+			o.put(n, e);
+		}, a.oncomplete = () => r(), a.onabort = () => i(a.error);
+	});
+}
+async function rn(e) {
+	let t = await $t();
+	return new Promise((n, r) => {
+		let i = t.transaction("marketSales").objectStore("marketSales").get(e);
+		i.onsuccess = () => n(i.result ?? []), i.onerror = () => r(i.error);
+	});
+}
+function an() {
+	chrome.runtime.onMessage.addListener((e, t, n) => t.id !== chrome.runtime.id || t.frameId !== 0 || !t.url?.startsWith("https://kosmora.io/") ? !1 : e?.op === "cachedMarketSales" && q(e.id) ? (rn(e.id).then(n, () => n([])), !0) : e?.op === "marketSalesObserved" && q(e.id) && Ue(e.finish) ? (Promise.resolve().then(() => nn(e.id, ye(e.raw, e.finish).sales)).then(() => n(!0), () => n(!1)), !0) : e?.op !== "pricingCollectionObserved" || !/^[a-z0-9_]{1,24}$/.test(e.account) || !Number.isSafeInteger(e.at) ? !1 : (tn(e.account, e.at, e.detail, e.raw).then(() => n(!0), () => n(!1)), !0));
 }
 // src/shared/release.ts
-var $t = "kosmore.githubRelease", en = 18e5;
-function tn(e) {
+var on = "kosmore.githubRelease", sn = 18e5;
+function cn(e) {
 	return typeof e == "string" && /^v?(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){0,3}$/.test(e) && e.replace(/^v/, "").split(".").every((e) => Number(e) <= 65535);
 }
-function nn(e) {
-	return Math.max(e.attemptedAt === void 0 ? 0 : e.attemptedAt + en, e.retryAt ?? 0);
+function ln(e) {
+	return Math.max(e.attemptedAt === void 0 ? 0 : e.attemptedAt + sn, e.retryAt ?? 0);
 }
 // src/release-check.ts
-var rn = "https://api.github.com/repos/SYKRyan/kosmore/releases/latest";
-function an(e) {
+var un = "https://api.github.com/repos/SYKRyan/kosmore/releases/latest";
+function dn(e) {
 	if (e.status !== 403 && e.status !== 429) return;
 	let t = e.headers.get("retry-after"), n = Number(e.headers.get("x-ratelimit-reset")) * 1e3, r = t && /^\d+$/.test(t) ? Date.now() + Number(t) * 1e3 : Date.parse(t ?? ""), i = Math.max(Number.isFinite(r) ? r : 0, Number.isFinite(n) ? n : 0);
 	return i > Date.now() ? i : void 0;
 }
-var on = class {
+var fn = class {
 	pending;
 	async check(e) {
 		if (this.pending) return this.pending;
 		let t = (await chrome.storage.local.get("kosmore.githubRelease"))["kosmore.githubRelease"] ?? {};
 		if (this.pending) return this.pending;
 		let n = Date.now();
-		return n < (t.retryAt ?? 0) || !e && n < nn(t) ? t : (this.pending = this.fetchRelease(t, n).finally(() => {
+		return n < (t.retryAt ?? 0) || !e && n < ln(t) ? t : (this.pending = this.fetchRelease(t, n).finally(() => {
 			this.pending = void 0;
 		}), this.pending);
 	}
@@ -3145,9 +3263,9 @@ var on = class {
 			...e,
 			attemptedAt: t
 		};
-		delete n.retryAt, await chrome.storage.local.set({ [$t]: n });
+		delete n.retryAt, await chrome.storage.local.set({ [on]: n });
 		try {
-			let e = await fetch(rn, {
+			let e = await fetch(un, {
 				headers: { Accept: "application/vnd.github+json" },
 				credentials: "omit",
 				cache: "no-store",
@@ -3155,27 +3273,27 @@ var on = class {
 				signal: AbortSignal.timeout(1e4)
 			});
 			if (!e.ok) {
-				let t = an(e);
+				let t = dn(e);
 				throw t && (n.retryAt = t), Error("Release request failed");
 			}
 			let t = await e.json();
-			if (t?.draft !== !1 || t.prerelease !== !1 || !tn(t.tag_name)) throw Error("Invalid release");
+			if (t?.draft !== !1 || t.prerelease !== !1 || !cn(t.tag_name)) throw Error("Invalid release");
 			n.tag = t.tag_name, n.checkedAt = Date.now(), delete n.failed;
 		} catch {
 			n.failed = !0;
 		}
-		return await chrome.storage.local.set({ [$t]: n }), n;
+		return await chrome.storage.local.set({ [on]: n }), n;
 	}
-}, $ = "kosmore.tooltipWindow.session", sn = "kosmore.tooltipWindow.size", cn = "kosmore.tooltipWindow.scale", ln = "tooltip.html";
+}, pn = "kosmore.tooltipWindow.session", mn = "kosmore.tooltipWindow.size", hn = "kosmore.tooltipWindow.scale", gn = "tooltip.html";
 // src/tooltip-window-background.ts
-function un() {
+function _n() {
 	let e = Promise.resolve();
 	function t(t) {
 		let n = e.then(t);
 		return e = n.then(() => {}, () => {}), n;
 	}
 	async function n() {
-		return (await chrome.storage.session.get($))[$];
+		return (await chrome.storage.session.get(pn))[pn];
 	}
 	async function r(e) {
 		let t = await chrome.tabs.query({ url: "https://kosmora.io/*" });
@@ -3185,7 +3303,7 @@ function un() {
 		}, { frameId: 0 }).catch(() => {});
 	}
 	async function i() {
-		await chrome.storage.session.remove($), await r(!1);
+		await chrome.storage.session.remove(pn), await r(!1);
 	}
 	function a(e, t) {
 		let n = {
@@ -3213,7 +3331,7 @@ function un() {
 		});
 	}), chrome.storage.local.onChanged.addListener((e) => {
 		if (!e["kosmore.settings"]) return;
-		let r = xt(e[J].newValue), a = xt(e[J].oldValue);
+		let r = wt(e[X].newValue), a = wt(e[X].oldValue);
 		(r.enablePopOuts !== a.enablePopOuts || r.popOutMode !== a.popOutMode) && t(async () => {
 			let e = await n();
 			!e || r.enablePopOuts && r.popOutMode === (e.mode ?? "window") || (await o(e), await i());
@@ -3227,12 +3345,12 @@ function un() {
 		(n || a !== e.outerSize?.width || o !== e.outerSize.height || r !== !!e.maximized) && (e.outerSize = {
 			width: a,
 			height: o
-		}, e.maximized = r, await chrome.storage.local.set({ [sn]: {
+		}, e.maximized = r, await chrome.storage.local.set({ [mn]: {
 			width: a,
 			height: o,
 			resized: !0,
 			...r && { maximized: r }
-		} }), await chrome.storage.session.set({ [$]: e }));
+		} }), await chrome.storage.session.set({ [pn]: e }));
 	}
 	chrome.windows.onRemoved.addListener((e) => {
 		t(async () => {
@@ -3246,7 +3364,7 @@ function un() {
 		});
 	}), chrome.runtime.onMessage.addListener((e, a, l) => {
 		if (a.id !== chrome.runtime.id || a.frameId !== 0 || !a.tab) return;
-		let u = a.url?.startsWith("https://kosmora.io/"), d = a.url?.split("#")[0] === chrome.runtime.getURL("options.html"), f = a.url === chrome.runtime.getURL(ln);
+		let u = a.url?.startsWith("https://kosmora.io/"), d = a.url?.split("#")[0] === chrome.runtime.getURL("options.html"), f = a.url === chrome.runtime.getURL(gn);
 		if (u && [
 			"tooltipWindowStatus",
 			"tooltipWindowOpen",
@@ -3289,15 +3407,15 @@ function un() {
 			} else {
 				if (e.op !== "tooltipWindowOpen") return !1;
 				let n = await chrome.storage.local.get([
-					J,
-					sn,
-					cn
-				]), r = xt(n[J]);
+					X,
+					mn,
+					hn
+				]), r = wt(n[X]);
 				if (!d && (!r.enablePopOuts || r.popOutMode === "pictureInPicture" != (typeof e.instance == "string"))) throw Error("Pop-out settings have changed. Open the tooltip again.");
-				let i = n[sn], a = i?.resized === !0 && Number.isInteger(i.width) && i.width > 0 && Number.isInteger(i.height) && i.height > 0, o = a ? i : {
+				let i = n[mn], a = i?.resized === !0 && Number.isInteger(i.width) && i.width > 0 && Number.isInteger(i.height) && i.height > 0, o = a ? i : {
 					width: Math.max(1, Math.round(e.width)),
 					height: Math.max(1, Math.round(e.height))
-				}, c = n[cn], f = typeof c == "number" && Number.isInteger(c) && c >= 20 && c <= 200 ? c : e.scale;
+				}, c = n[hn], f = typeof c == "number" && Number.isInteger(c) && c >= 20 && c <= 200 ? c : e.scale;
 				if (typeof e.instance == "string") {
 					if (t = {
 						mode: "pictureInPicture",
@@ -3314,7 +3432,7 @@ function un() {
 					let e = await chrome.windows.create({
 						type: "popup",
 						state: "normal",
-						url: chrome.runtime.getURL(ln),
+						url: chrome.runtime.getURL(gn),
 						width: o.width,
 						height: o.height
 					});
@@ -3332,76 +3450,79 @@ function un() {
 				}
 			}
 			try {
-				m && await chrome.storage.local.set({ [cn]: t.scale }), await chrome.storage.session.set({ [$]: t });
+				m && await chrome.storage.local.set({ [hn]: t.scale }), await chrome.storage.session.set({ [pn]: t });
 			} catch (e) {
 				throw m && t.mode !== "pictureInPicture" && await chrome.windows.remove(t.windowId).catch(() => {}), e;
 			}
 			return m && await r(!0), !0;
-		}).then((e) => l({ value: e }), (e) => l({ error: V(e) })), !0;
+		}).then((e) => l({ value: e }), (e) => l({ error: U(e) })), !0;
 	});
 }
 // src/background.ts
-un();
-var dn = new on();
-Qt(), Nt(qt()), chrome.runtime.onInstalled.addListener(() => {
-	wt(async () => {
-		let e = (await chrome.storage.local.get(J))[J];
+_n();
+var vn = new fn();
+an(), It(Zt()), chrome.runtime.onInstalled.addListener(() => {
+	Dt(async () => {
+		let e = (await chrome.storage.local.get(X))[X];
 		if (e !== void 0 && (!e || typeof e != "object" || !("schemaVersion" in e) || e.schemaVersion !== 1)) return;
-		let t = e, { salesPricingPolicies: n, hasHadPricingPolicy: r } = St(t);
-		(t?.hasHadPricingPolicy !== r || JSON.stringify(t?.salesPricingPolicies) !== JSON.stringify(n)) && await chrome.storage.local.set({ [J]: {
+		let t = e, { salesPricingPolicies: n, hasHadPricingPolicy: r, highlightPolicies: i, hasHadHighlightPolicy: a, salesPricingFunctions: o } = Tt(t);
+		(t?.hasHadHighlightPolicy !== a || JSON.stringify(t.highlightPolicies) !== JSON.stringify(i) || JSON.stringify(t.salesPricingFunctions ?? []) !== JSON.stringify(o) || t?.hasHadPricingPolicy !== r || JSON.stringify(t?.salesPricingPolicies) !== JSON.stringify(n)) && await chrome.storage.local.set({ [X]: {
 			schemaVersion: 1,
 			...t,
 			salesPricingPolicies: n,
-			hasHadPricingPolicy: r
+			hasHadPricingPolicy: r,
+			highlightPolicies: i,
+			hasHadHighlightPolicy: a,
+			salesPricingFunctions: o
 		} });
 	});
 });
-var fn = Promise.resolve();
-chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tradeNotesPin"].includes(e?.op) || t.id !== chrome.runtime.id || t.frameId !== 0 || !t.tab || !t.url?.startsWith("https://kosmora.io/") ? !1 : (wt(async () => {
-	let t = await Ct();
+var yn = Promise.resolve();
+chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tradeNotesPin"].includes(e?.op) || t.id !== chrome.runtime.id || t.frameId !== 0 || !t.tab || !t.url?.startsWith("https://kosmora.io/") ? !1 : (Dt(async () => {
+	let t = await Et();
 	if (e.op === "collectionViewChange") me(t, e.change);
 	else if (typeof e.pinned == "boolean") t.tradeNotesPinned = e.pinned;
 	else throw Error("Invalid pin setting.");
-	await Tt(t);
+	await Ot(t);
 }).then(() => n({ ok: !0 }), (e) => n({
 	ok: !1,
-	error: V(e)
+	error: U(e)
 })), !0)), chrome.tabs.onZoomChange.addListener(({ tabId: e, newZoomFactor: t }) => {
 	chrome.tabs.sendMessage(e, {
 		op: "browserZoomChanged",
 		zoom: t
 	}).catch(() => {});
 }), chrome.tabs.onRemoved.addListener((e) => {
-	fn = fn.then(() => chrome.storage.session.remove([`${h}${e}`, `${_}${e}`])).catch(() => {});
+	yn = yn.then(() => chrome.storage.session.remove([`${h}${e}`, `${_}${e}`])).catch(() => {});
 }), chrome.action.onClicked.addListener(() => {
 	chrome.runtime.openOptionsPage();
 }), chrome.runtime.onMessage.addListener((e, t, n) => {
-	if (t.id !== chrome.runtime.id || !Xe(e)) return !1;
+	if (t.id !== chrome.runtime.id || !Ye(e)) return !1;
 	let r = t.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("options.html"), i = !!t.tab && t.url?.startsWith("https://kosmora.io/");
-	if (e.op === "setTooltipScale" && i && t.frameId === 0) return wt(async () => {
-		let t = await Ct();
+	if (e.op === "setTooltipScale" && i && t.frameId === 0) return Dt(async () => {
+		let t = await Et();
 		if (e.view) {
 			let { account: n, id: r } = e.view, i = t.collectionViews[n]?.views.find((e) => e.id === r);
 			if (!t.collectionViewsEnabled || !i?.enabled || !i.tooltip?.enabled) throw Error("This collection view no longer uses custom tooltip settings.");
 			i.tooltip.settings.tooltipUiScale = e.percent;
 		} else t.tooltipUiScale = e.percent;
-		await Tt(t);
+		await Ot(t);
 	}).then(() => n({
 		requestId: e.requestId,
 		ok: !0
 	}), (t) => n({
 		requestId: e.requestId,
 		ok: !1,
-		error: V(t)
+		error: U(t)
 	})), !0;
-	if (e.op === "checkRelease") return !r && !(i && t.frameId === 0) ? !1 : (dn.check(r).then((t) => n({
+	if (e.op === "checkRelease") return !r && !(i && t.frameId === 0) ? !1 : (vn.check(r).then((t) => n({
 		requestId: e.requestId,
 		ok: !0,
 		data: t
 	}), (t) => n({
 		requestId: e.requestId,
 		ok: !1,
-		error: V(t)
+		error: U(t)
 	})), !0);
 	if (e.op === "browserZoom" && i && t.tab?.id !== void 0) return chrome.tabs.getZoom(t.tab.id).then((t) => n({
 		requestId: e.requestId,
@@ -3410,10 +3531,10 @@ chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tra
 	}), (t) => n({
 		requestId: e.requestId,
 		ok: !1,
-		error: V(t)
+		error: U(t)
 	})), !0;
 	if ((e.op === "popupState" || e.op === "popupActive" || e.op === "popupLayout" || e.op === "friendPopupState" || e.op === "friendPopupLayout") && (i || t.url === chrome.runtime.getURL("tooltip.html") && (e.op === "friendPopupState" || e.op === "friendPopupLayout")) && t.tab?.id !== void 0 && t.frameId === 0) {
-		let r = e.op === "friendPopupState" || e.op === "friendPopupLayout", i = `${r ? _ : h}${t.tab.id}`, a = fn.then(async () => {
+		let r = e.op === "friendPopupState" || e.op === "friendPopupLayout", i = `${r ? _ : h}${t.tab.id}`, a = yn.then(async () => {
 			let t = (await chrome.storage.session.get(i))[i], n = y(t), a = t && typeof t == "object" && "pinned" in t && typeof t.pinned == "boolean";
 			if (!r && !a) {
 				let e = y((await chrome.storage.local.get(g))[g]);
@@ -3432,25 +3553,25 @@ chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tra
 			return o.tab !== void 0 && (n.tab = o.tab), o.pinned !== void 0 && (n.pinned = o.pinned), o.position && !s && (n.position = v(o.position)), await chrome.storage.session.set({ [i]: n }), !r && (o.pinned !== void 0 || o.position && !s) && await chrome.storage.local.set({ [g]: {
 				pinned: n.pinned,
 				position: n.position
-			} }), (o.position || o.width !== void 0 || o.height !== void 0) && await wt(async () => {
-				let e = await Ct();
+			} }), (o.position || o.width !== void 0 || o.height !== void 0) && await Dt(async () => {
+				let e = await Et();
 				if (s) {
 					let t = e.collectionViews[s.account]?.views.find((e) => e.id === s.id);
 					if (e.collectionViewsEnabled && t?.enabled && t.tooltip?.enabled) {
 						let n = t.tooltip.settings;
-						o.position && (n.popupPosition = v(o.position)), o.width !== void 0 && (n.popupWidth = Math.round(o.width)), o.height !== void 0 && (n.popupHeight = Math.round(o.height)), await Tt(e);
+						o.position && (n.popupPosition = v(o.position)), o.width !== void 0 && (n.popupWidth = Math.round(o.width)), o.height !== void 0 && (n.popupHeight = Math.round(o.height)), await Ot(e);
 					}
-				} else o.position && (e[r ? "friendTooltipPosition" : "popupPosition"] = v(o.position)), o.width !== void 0 && (e[r ? "friendTooltipWidth" : "popupWidth"] = Math.round(o.width)), o.height !== void 0 && (e[r ? "friendTooltipHeight" : "popupHeight"] = Math.round(o.height)), await Tt(e);
+				} else o.position && (e[r ? "friendTooltipPosition" : "popupPosition"] = v(o.position)), o.width !== void 0 && (e[r ? "friendTooltipWidth" : "popupWidth"] = Math.round(o.width)), o.height !== void 0 && (e[r ? "friendTooltipHeight" : "popupHeight"] = Math.round(o.height)), await Ot(e);
 			}), n;
 		});
-		return fn = a.then(() => {}, () => {}), a.then((t) => n({
+		return yn = a.then(() => {}, () => {}), a.then((t) => n({
 			requestId: e.requestId,
 			ok: !0,
 			data: t
 		}), (t) => n({
 			requestId: e.requestId,
 			ok: !1,
-			error: V(t)
+			error: U(t)
 		})), !0;
 	}
 	return e.op === "openOptions" && i ? ((e.section ? chrome.tabs.create({ url: chrome.runtime.getURL("options.html#stat-boxes") }) : chrome.runtime.openOptionsPage()).then(() => n({
@@ -3460,7 +3581,7 @@ chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tra
 	}), (t) => n({
 		requestId: e.requestId,
 		ok: !1,
-		error: V(t)
+		error: U(t)
 	})), !0) : r ? ((async () => {
 		if (e.op === "sessions") {
 			let t = await chrome.tabs.query({ url: "https://kosmora.io/*" });
@@ -3494,7 +3615,7 @@ chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tra
 	}), (t) => n({
 		requestId: e.requestId,
 		ok: !1,
-		error: V(t)
+		error: U(t)
 	})), !0) : !1;
 });
 

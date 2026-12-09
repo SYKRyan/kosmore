@@ -2,13 +2,16 @@ import {
   decimal,
   divide,
   SCALE,
-  clearOperations, messageVariables, valueText,
-  type ClearOperation, type MessageVariable, type ScriptVariables,
+  rarityFields,
+  clearOperations, writableVariables, clearableOperations, valueText,
+  type ClearOperation, type TextVariable, type ScriptVariables,
   type Catalog,
   type Kind,
   type Values,
   type Value,
 } from "./expression-values";
+
+import { validHexColor } from "./highlight-colors";
 
 export type Expr =
   | { kind: "literal"; text: string }
@@ -18,7 +21,7 @@ export type Expr =
   | { kind: "binary"; op: string; left: Expr; right: Expr };
 export type Statement =
   | { kind: "return"; value: Expr }
-  | { kind: "assign"; name: MessageVariable; value: Expr }
+  | { kind: "assign"; name: TextVariable; value: Expr }
   | { kind: "clear"; name: ClearOperation }
   | {
       kind: "if";
@@ -186,7 +189,8 @@ export function compile(source: string, catalog: Catalog) {
       expr = { kind: "literal", text: word };
     } else if (/^[a-zA-Z_]/.test(word)) {
       pos++;
-      if (take("(")) {
+      const rarity = rarityFields.has(word);
+      if (!rarity && take("(")) {
         const args: Expr[] = [];
         if (!take(")")) {
           do {
@@ -197,6 +201,11 @@ export function compile(source: string, catalog: Catalog) {
         calls.add(word);
         expr = { kind: "call", name: word, args };
       } else {
+        if (rarity) {
+          // Version 2.2.4 saved these fields as zero-argument calls.
+          if (take("(")) expect(")");
+          fields.add("Card.Rarity");
+        }
         fields.add(word);
         expr = { kind: "field", text: word };
       }
@@ -241,19 +250,24 @@ export function compile(source: string, catalog: Catalog) {
       const lines = headerNotes.concat(notesBefore(at()));
       headerNotes = [];
       if (take("return")) {
-        result.push({ kind: "return", value: typed(catalog.returns, catalog.scriptKind === "rule") });
+        result.push({ kind: "return", value: typed(catalog.returns, catalog.scriptKind === "rule" && !!catalog.fields.FailureMessage) });
         take(";");
-      } else if (messageVariables.some(name => name === peek())) {
-        const name = list[pos++].text as MessageVariable;
+      } else if (writableVariables(catalog).some(name => name === peek())) {
+        const name = list[pos++].text as TextVariable;
         writesVariables = true;
         expect("=");
-        result.push({kind: "assign", name, value: typed("text")});
+        const start = at(), value = typed("text");
+        if (name === "HighlightColor" && value.kind === "literal" && value.text !== "null" && !validHexColor(literalValue(value.text)))
+          throw new ExpressionError("Enter a valid hex color.", start);
+        fields.add(name);
+        result.push({kind: "assign", name, value});
         take(";");
-      } else if (Object.hasOwn(clearOperations, peek())) {
+      } else if (clearableOperations(catalog).includes(peek() as ClearOperation)) {
         const name = list[pos++].text as ClearOperation;
         writesVariables = true;
         expect("(");
         expect(")");
+        if (name !== "ClearAll") fields.add(clearOperations[name][0]);
         result.push({kind: "clear", name});
         take(";");
       } else if (take("if")) {
@@ -335,9 +349,10 @@ export interface ScriptStep {
   variables: ScriptVariables;
   decision?: BranchDecision;
 }
-export function scriptRun(values: Values = {}) {
+export function scriptRun(values: Values = {}, highlight = false) {
   const variables: ScriptVariables = {
     CurrentPrice: typeof values.CurrentPrice === "bigint" ? values.CurrentPrice : null,
+    ...(highlight && { HighlightColor: null }),
     FailureMessage: null,
     SuccessMessage: null,
   };
@@ -347,7 +362,7 @@ export function evaluate(
   body: Statement[],
   catalog: Catalog,
   values: Values,
-  run = scriptRun(values),
+  run = scriptRun(values, !!catalog.fields.HighlightColor),
   trace?: (step: ScriptStep) => void,
 ): Value | undefined {
   const memo = new Map<string, Value>();
@@ -357,7 +372,8 @@ export function evaluate(
   function step(label: string, decision?: BranchDecision) {
     trace?.({ label, depth, variables: { ...variables }, decision });
   }
-  function setMessage(name: MessageVariable, message: string | null) {
+  function setVariable(name: TextVariable, message: string | null) {
+    if (name === "HighlightColor" && message !== null && !validHexColor(message)) throw new Error("HighlightColor must be a valid hex color.");
     variables[name] = message;
     if (name === "FailureMessage" && !message?.trim()) run.failureReason = null;
     memo.clear();
@@ -375,7 +391,7 @@ export function evaluate(
     if (e.kind === "literal") return literalValue(e.text);
     if (e.kind === "field")
       return Object.hasOwn(variables, e.text)
-        ? variables[e.text as keyof ScriptVariables]
+        ? (variables[e.text as keyof ScriptVariables] ?? null)
         : (values[e.text] ?? null);
     if (e.kind === "call") {
       const fn = catalog.functions[e.name];
@@ -470,12 +486,13 @@ export function evaluate(
   function statements(list: Statement[]): Value | undefined {
     for (const s of list) {
       if (s.kind === "assign") {
-        setMessage(s.name, read(s.value) as string | null);
+        setVariable(s.name, read(s.value) as string | null);
         if (trace) step(s.name + " = " + printExpr(s.value));
         continue;
       }
       if (s.kind === "clear") {
         for (const name of clearOperations[s.name]) {
+          if (!Object.hasOwn(catalog.fields, name)) continue;
           variables[name] = null;
           if (name === "FailureMessage") run.failureReason = null;
         }
@@ -485,9 +502,9 @@ export function evaluate(
       }
       if (s.kind === "return") {
         let value = read(s.value);
-        if (!depth && catalog.scriptKind === "rule") {
+        if (!depth && catalog.scriptKind === "rule" && catalog.fields.CurrentPrice) {
           if (typeof value === "string") {
-            setMessage("FailureMessage", value);
+            setVariable("FailureMessage", value);
             value = null;
           }
           if (value === null && variables.FailureMessage?.trim()) {

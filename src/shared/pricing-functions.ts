@@ -1,5 +1,6 @@
+import { namedColors } from "./highlight-colors";
 import { compile, isScriptTrivia, tokens } from "./expressions";
-import { clearOperations, functions, type Catalog } from "./expression-values";
+import { clearOperations, functions, pricingVariables, highlightVariables, type Catalog } from "./expression-values";
 import type { PricingPolicy } from "./pricing-policies";
 
 export interface PricingFunction {
@@ -48,7 +49,7 @@ export function readPortableFunctions(value: unknown) {
   const names = new Map<string, string>();
   if (!Array.isArray(value)) return {definitions: readFunctions(value), names};
   const reserved = new Set(value.map(item => item?.name));
-  for (const name of ["Percentage", "ClearAll"]) {
+  for (const name of ["Percentage", "ClearAll", ...Object.keys(namedColors)]) {
     if (!reserved.has(name)) continue;
     let suffix = 2;
     while (reserved.has(name + "_" + suffix)) suffix++;
@@ -63,6 +64,9 @@ export function readPortableFunctions(value: unknown) {
 // Compile signatures first so that definition order never determines which calls resolve.
 export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
   const catalog: Catalog = { ...base, functions: { ...base.functions } };
+  // Validate the complete shared library, then expose only helpers whose transitive
+  // variable dependencies exist in the calling feature.
+  const allFields = { ...catalog.fields, ...pricingVariables, ...highlightVariables };
   const byName = new Map(readFunctions(definitions).map((fn) => [fn.name, fn]));
   for (const fn of byName.values())
     catalog.functions[fn.name] = {
@@ -83,7 +87,7 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
     const fn = byName.get(name)!;
     let compiled;
     try {
-      compiled = compile(fn.source, { ...catalog, returns: fn.returns, scriptKind: "function" });
+      compiled = compile(fn.source, { ...catalog, fields: allFields, returns: fn.returns, scriptKind: "function" });
       if (
         !compiled.body.length ||
         !tokens(fn.source).some((token) => token.text === "return")
@@ -99,12 +103,19 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
       for (const field of catalog.functions[call].script!.fields)
         compiled.fields.add(field);
     }
+    if (compiled.fields.has("HighlightColor") && Object.keys(pricingVariables).some(key => compiled.fields.has(key)))
+      throw new Error("Function “" + name + "” mixes pricing and highlight variables.");
     catalog.functions[name].script = compiled;
     visiting.delete(name);
     dependencies.set(name, calls);
     ordered.push(fn);
   }
   for (const name of byName.keys()) visit(name);
+
+  for (const fn of ordered) {
+    const used = catalog.functions[fn.name].script!.fields;
+    if ([...used].some(field => !Object.hasOwn(base.fields, field))) delete catalog.functions[fn.name];
+  }
 
   function bundle(roots: Iterable<string>) {
     const needed = new Set<string>();

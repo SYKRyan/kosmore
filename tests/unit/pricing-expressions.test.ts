@@ -210,6 +210,7 @@ describe("policy evaluation", () => {
       {
         subjectId: "42",
         name: "Example",
+        numberOne: false,
         variant: { veil: false, fullArt: false },
       },
       {
@@ -229,6 +230,37 @@ describe("policy evaluation", () => {
     expect(data["Card.IsEligibleForDiscount"]).toBe(false);
     expect(data["Card.OwnedCopyCount"]).toBeNull();
     expect(data["Card.FamilyIds"]).toEqual(card.families.map((f) => f.id));
+  });
+  it("keeps policy sale price and date together across finish, #1 and daily fallback cases", () => {
+    const card = parseServicesCard(serviceDetails("42"), "42");
+    const market = card.markets.plain;
+    const view = {card, stale: false, until: Infinity};
+    const first = { ...market.lastSale!, price: "900000000", soldAt: "2026-10-12T12:13:14Z", numberOne: true };
+    const regular = { ...market.lastSale!, price: "8000000" };
+    market.lastSale = regular;
+    const variant = {veil:false, fullArt:false};
+    const target = {subjectId:"42", name:"Card", variant};
+    const read = (numberOne?: boolean, finishKnown = true) => {
+      const values = pricingValues({...target, numberOne, variant: finishKnown ? variant : undefined},
+        {view, observedSales: [{...first, finish:"veil"}]}, defaults());
+      return [values["Card.LastSale"], values["Card.LastSaleDate"]];
+    };
+    market.sales = [{...first, auctionId:"a"}];
+    expect(read(true)).toEqual([900000000n, first.soldAt]);
+    expect(read(false)).toEqual([8000000n, regular.soldAt]);
+    market.sales = [];
+    expect(read(true)).toEqual([null, null]);
+    market.lastSale = first;
+    const day = market.daily![0];
+    market.daily = [{...day, day:"2026-11-22", count:0}, day, {...day, day:"2026-11-19", median:"10"}];
+    expect(read(false)).toEqual([BigInt(day.median), day.day + "T00:00:00.000Z"]);
+    expect(read(undefined)).toEqual(read(false));
+    market.sales.push({...regular, auctionId:"b"});
+    expect(read(false)).toEqual([8000000n, regular.soldAt]);
+    expect(read(undefined)).toEqual([BigInt(day.median), day.day + "T00:00:00.000Z"]);
+    expect(read(true, false)).toEqual([null, null]);
+    market.daily = [];
+    expect(read(undefined)).toEqual([null, null]);
   });
   it("carries raw values across fallthrough, arithmetic errors, and missing returns until an explicit stop", () => {
     const p = policy([

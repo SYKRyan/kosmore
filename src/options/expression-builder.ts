@@ -7,7 +7,8 @@ import {
   type Expr,
   type Statement,
 } from "../shared/expressions";
-import { clearOperations, messageVariables, type ClearOperation, type Catalog, type Kind } from "../shared/expression-values";
+import { defaultHighlightColor, validHexColor } from "../shared/highlight-colors";
+import { clearableOperations, writableVariables, type Catalog, type Kind } from "../shared/expression-values";
 
 const fieldLabel = (name: string) =>
   name.replace(/^Card\./, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2");
@@ -157,6 +158,7 @@ export function visualBuilder(
     type: Kind,
     set: (expr: Expr) => void,
     allowText = false,
+    hexColor = false,
   ): HTMLElement {
     const row = el("div", "expr-operand");
     const options: [string, string][] = [];
@@ -284,17 +286,21 @@ export function visualBuilder(
         const input = el("input");
         input.setAttribute(
           "aria-label",
-          actual === "text" ? "Text value" : "Number value",
+          hexColor ? "Hex color" : actual === "text" ? "Text value" : "Number value",
         );
         input.value =
           actual === "text" ? String(literalValue(expr.text)) : expr.text;
+        if (hexColor) {
+          input.placeholder = defaultHighlightColor;
+          input.setCustomValidity(validHexColor(input.value) ? "" : "Enter a valid hex color.");
+        }
         input.oninput = () => {
           const next = literal(
             actual === "text" ? JSON.stringify(input.value) : input.value,
           );
           try {
             infer(next, catalog);
-            input.setCustomValidity("");
+            input.setCustomValidity(hexColor && !validHexColor(input.value) ? "Enter a valid hex color." : "");
             set(next);
             refreshPreview?.();
             onChange?.();
@@ -473,9 +479,9 @@ export function visualBuilder(
       changed();
       editButtons.get(statement)?.focus();
     }
-    for (const name of messageVariables)
-      items.append(button("Set " + name, () => add({kind: "assign", name, value: literal('""')})));
-    for (const name of Object.keys(clearOperations) as ClearOperation[])
+    for (const name of writableVariables(catalog))
+      items.append(button("Set " + name, () => add({kind: "assign", name, value: literal(JSON.stringify(name === "HighlightColor" ? defaultHighlightColor : ""))})));
+    for (const name of clearableOperations(catalog))
       items.append(button(name + "()", () => add({kind: "clear", name})));
     menu.append(el("summary", "", "+ Variable"), items);
     controls.push(menu);
@@ -567,9 +573,10 @@ export function visualBuilder(
               el(
                 "strong",
                 "expr-panel-label",
-                label === "Return" ? "Return value" : statement.kind === "assign" ? "Message value" : "Condition",
+                label === "Return" ? "Return value" : statement.kind === "assign" ? (statement.name === "HighlightColor" ? "Highlight color" : "Message value") : "Condition",
               ),
-              operand(binding.get(), binding.type, binding.set, statement.kind === "return" && catalog.scriptKind === "rule"),
+              operand(binding.get(), binding.type, binding.set, statement.kind === "return" && catalog.scriptKind === "rule" && !!catalog.fields.FailureMessage,
+                statement.kind === "assign" && statement.name === "HighlightColor"),
             );
             block.append(panel);
             refreshPreview = describe;

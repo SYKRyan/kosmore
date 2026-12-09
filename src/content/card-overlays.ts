@@ -32,6 +32,18 @@ import { packSummaryStatus } from "./pack-summary-status";
 import { CollectionLookAhead } from "./collection-look-ahead";
 import { FusionReviewStatus } from "./fusion-review-status";
 import { latestSale } from "../shared/last-sale";
+import { setRequestPriority } from "../shared/request-scheduler";
+import { customGlow, setCustomGlow } from "./highlight-glow";
+import { selectedHighlightPolicy } from "../shared/pricing-policies";
+import { highlightCatalog, preparePolicy, runPolicy } from "../shared/pricing-evaluator";
+import { auctionFields, listingHistoryFields, nativeCardFields, pricingValues } from "../shared/pricing-card";
+
+export function highlightLocation(settings?: Settings, path = location.pathname) {
+  if (!settings?.cardOverlaysEnabled || !settings.showCustomHighlights) return;
+  if (path === "/packs/open" && settings.packOpeningsEnabled && settings.packShowHighlights) return "pack";
+  if (/^\/collection\/?$/.test(path) && settings.collectionShowHighlights) return "collection";
+  if (/^\/albums(?:\/[^/]+)?\/?$/.test(path) && settings.albumsShowHighlights) return "albums";
+}
 interface OverlayPosition {
   element: HTMLElement;
   value: string;
@@ -154,6 +166,8 @@ function restorePosition(previous?: OverlayPosition) {
 export class CardOverlays {
   private provider: CardSignalProvider;
   private settings?: Settings;
+  private highlight?: ReturnType<typeof preparePolicy>;
+  private highlightRevision = "";
   private warningThresholds = { [FUSION_WARNING]: 0n, [PACK_WARNING]: 0n, [COLLECTION_WARNING]: 0n, [ALBUMS_WARNING]: 0n };
   private entries = new Map<HTMLElement, Entry>();
   private queue = new Set<Entry>();
@@ -385,21 +399,21 @@ export class CardOverlays {
   start() {
     this.lookAhead.start();
     const style = el("style");
-    const warnedCard = `:is([${FUSION_WARNING}], [${PACK_WARNING}], [${COLLECTION_WARNING}], [${ALBUMS_WARNING}])`;
+    const warnedCard = `:is([${FUSION_WARNING}], [${PACK_WARNING}], [${COLLECTION_WARNING}], [${ALBUMS_WARNING}], [${customGlow}])`;
     const warnedNewFrame = `.ko-new-box.ko-new-on:not(.ko-new-star):has(${warnedCard})`;
-    const warningRed = "#ff454f";
+    const warningRed = "var(--kosmore-glow, #ff454f)";
     style.textContent = `${warnedCard} {
       outline: 3px solid ${warningRed} !important;
       outline-offset: 2px;
-      box-shadow: 0 0 8px 3px #ff334bb3, 0 0 18px 4px #f3233f66 !important;
+      box-shadow: 0 0 8px 3px var(--kosmore-near, #ff334bb3), 0 0 18px 4px var(--kosmore-far, #f3233f66) !important;
     }
     ${warnedNewFrame}::after {
       border-color: ${warningRed};
-      --ring: 0 0 8px 3px #ff334bb3, inset 0 0 14px #ff454f4d;
+      --ring: 0 0 8px 3px var(--kosmore-near, #ff334bb3), inset 0 0 14px var(--kosmore-inner, #ff454f4d);
     }
     ${warnedNewFrame} + .ko-new-caption:not(.ko-new-off, .ko-new-disc) {
       color: ${warningRed};
-      text-shadow: 0 0 10px #ff454fb3, 0 1px 2px #000c;
+      text-shadow: 0 0 10px var(--kosmore-near, #ff454fb3), 0 1px 2px #000c;
     }`;
     document.head.append(style);
     observePage((changes) => {
@@ -436,6 +450,28 @@ export class CardOverlays {
       clearInterval(this.refreshTimer);
       this.refreshTimer = undefined;
     }
+  }
+  highlightUses(...names: string[]) {
+    return names.some(name => this.highlight?.fields.has("Card." + name));
+  }
+  refreshHighlights(ids?: ReadonlySet<string>) {
+    if (!this.highlight) return;
+    if (ids) this.refreshCards(ids);
+    else this.invalidate(false);
+  }
+  private updateHighlight(settings?: Settings) {
+    const location = highlightLocation(settings);
+    const policy = settings && location && selectedHighlightPolicy(settings.highlightPolicies, settings[`${location}HighlightPolicy`]);
+    const revision = policy && settings ? JSON.stringify([location, policy, settings.salesPricingFunctions,
+      settings.salesDiscountThreshold, settings.salesDiscountMode, settings.salesDiscountAmount]) : "";
+    if (revision === this.highlightRevision) return false;
+    this.highlightRevision = revision;
+    this.highlight = undefined;
+    if (policy && settings) {
+      try { this.highlight = preparePolicy(policy, settings.salesPricingFunctions, highlightCatalog); }
+      catch { /* Invalid stored functions leave the regular price warning available. */ }
+    }
+    return true;
   }
   setSettings(settings: Settings) {
     const changed =
@@ -480,7 +516,7 @@ export class CardOverlays {
     );
     this.warningThresholds = thresholds;
     this.settings = settings;
-    if (changed || warningChanged) {
+    if (this.updateHighlight(settings) || changed || warningChanged) {
       this.invalidate();
       return;
     }
@@ -497,6 +533,7 @@ export class CardOverlays {
       }
   }
   invalidate(clear = true) {
+    this.updateHighlight(this.settings);
     if (clear) this.resetReview();
     else this.reviewRouteChanged();
     this.lookAhead.reset();
@@ -512,6 +549,7 @@ export class CardOverlays {
       if (clear) this.remove(entry);
       else {
         entry.done = false;
+        entry.request?.abort();
         entry.request = undefined;
         if (this.shouldLoad(entry)) this.queue.add(entry);
       }
@@ -521,8 +559,9 @@ export class CardOverlays {
   }
   refreshAccountPrices() {
     const ids = new Set<string>();
+    const privateHighlight = this.highlightUses(...nativeCardFields, ...listingHistoryFields, ...auctionFields);
     for (const entry of this.entries.values())
-      if (entry.signals?.activeAuctions) ids.add(entry.context.subjectId);
+      if (privateHighlight || entry.signals?.activeAuctions) ids.add(entry.context.subjectId);
     if (ids.size) this.refreshCards(ids);
   }
   refreshCards(ids: ReadonlySet<string>) {
@@ -604,7 +643,8 @@ export class CardOverlays {
   }
   enabled() {
     const warning = priceWarningForPage(this.settings);
-    return this.cardIndicatorsEnabled() || (warning === PACK_WARNING ? !!this.summaryStatus : !!warning);
+    const highlight = this.highlight && highlightLocation(this.settings);
+    return this.cardIndicatorsEnabled() || (highlight === "pack" ? !!this.summaryStatus : !!highlight) || (warning === PACK_WARNING ? !!this.summaryStatus : !!warning);
   }
   private warningForEntry(entry: Entry) {
     const warning = priceWarningForPage(this.settings);
@@ -629,8 +669,9 @@ export class CardOverlays {
       this.updateSummaryStatus();
       return;
     }
-    const summaryOnly = priceWarningForPage(this.settings) === PACK_WARNING && !this.cardIndicatorsEnabled();
-    const albumWarnings = priceWarningForPage(this.settings) === ALBUMS_WARNING;
+    const location = this.highlight && highlightLocation(this.settings);
+    const summaryOnly = (priceWarningForPage(this.settings) === PACK_WARNING || location === "pack") && !this.cardIndicatorsEnabled();
+    const albumWarnings = priceWarningForPage(this.settings) === ALBUMS_WARNING || location === "albums";
     const targets = new Map<HTMLElement, CardContext>();
     const discovered = new Set<string>();
     for (const scope of !changes || changes.full ? [document] : changes.roots)
@@ -660,7 +701,7 @@ export class CardOverlays {
           targets.set(root, context);
         }
       }
-    if (discovered.size)
+    if (discovered.size && (this.cardIndicatorsEnabled() || priceWarningForPage(this.settings)))
       this.client.observeCardIds?.([...discovered], isCardGridPage());
     for (const [root, entry] of this.entries) {
       yield;
@@ -679,7 +720,12 @@ export class CardOverlays {
         this.entries.delete(root);
         continue;
       }
-      if (next.rarity !== entry.context.rarity) {
+      if (next.rarity !== entry.context.rarity || next.name !== entry.context.name) {
+        if (this.highlight) {
+          entry.done = false;
+          entry.request?.abort();
+          if (this.shouldLoad(entry)) this.queue.add(entry);
+        }
         entry.context = next;
         this.renderWarning(entry, entry.signals);
       }
@@ -760,6 +806,7 @@ export class CardOverlays {
     entry.reviewObserver?.unobserve(entry.root);
     this.visibleReview.delete(entry);
     this.reviewPaint.delete(entry);
+    setCustomGlow(entry.root);
     entry.root.removeAttribute(FUSION_WARNING);
     entry.root.removeAttribute(PACK_WARNING);
     entry.root.removeAttribute(COLLECTION_WARNING);
@@ -895,8 +942,20 @@ export class CardOverlays {
     const progressive = !entry.host;
     let frame = 0;
     let latest: CardSignals;
-    void this.provider
-      .get(
+    const highlight = this.highlight;
+    const evaluateHighlight = async () => {
+      if (!highlight || (highlightLocation(settings) === "pack" && !this.isSummaryEntry(entry))) return;
+      const values = this.client.highlightValues
+        ? await this.client.highlightValues(entry.context, highlight.fields, settings, setRequestPriority(request.signal, entry.visible ? "foreground" : "background"))
+        : pricingValues(entry.context, {}, settings);
+      if (!valid()) return;
+      const evaluation = runPolicy(highlight, values, settings);
+      let result = evaluation.next();
+      while (!result.done) result = evaluation.next();
+      setCustomGlow(entry.root, result.value.color);
+    };
+    const coloring = evaluateHighlight().catch(() => { if (valid()) setCustomGlow(entry.root); });
+    const badges = this.provider.get(
         entry.context.subjectId,
         entry.visible
           ? reads
@@ -918,20 +977,22 @@ export class CardOverlays {
         request.signal,
         stagedRecap
           ? () => {
-              if (valid() && releaseSlot()) this.pump(sameOffscreenRecap());
+              if (!highlight && valid() && releaseSlot()) this.pump(sameOffscreenRecap());
             }
           : undefined,
-      )
-      .then(
-        (signals) => {
+      );
+    const rendered = badges.then(
+        async (signals) => {
           if (frame) cancelAnimationFrame(frame);
+          if (valid()) this.render(entry, signals);
+          await coloring;
           if (valid()) {
             entry.done = true;
-            this.render(entry, signals);
             entry.hasRenderedResult = true;
           }
         },
-        (error) => {
+        async (error) => {
+          await coloring;
           if (!valid()) return;
           entry.done = true;
           if (error instanceof ApiError && error.status === 429) {
@@ -948,8 +1009,8 @@ export class CardOverlays {
           if (error instanceof ApiError && error.status === 401)
             this.notBefore = Infinity;
         },
-      )
-      .finally(() => {
+      );
+    void rendered.finally(() => {
         const released = releaseSlot();
         if (entry.request === request) {
           entry.request = undefined;

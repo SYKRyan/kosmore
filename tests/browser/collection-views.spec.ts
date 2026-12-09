@@ -919,6 +919,39 @@ test("changing the selected view redraws card overlays without changing globals"
   await expect(badge).toBeVisible();
 });
 
+test("a Collection View can pin a highlight policy while other views follow the default", async () => {
+  const makePolicy = (id: string, name: string, defaultColor: string, isDefault: boolean) => ({
+    id, name, defaultColor, isDefault, rules: [{id:"match", name:"Match", enabled:true,
+      expression: { version: 1, source: "return true;" }}],
+  });
+  const red = makePolicy("red", "Red cards", "#CC0000", true);
+  const blue = makePolicy("blue", "Blue cards", "#0066FF", false);
+  await settings({showCustomHighlights:true, collectionShowHighlights:true, highlightPolicies:[red, blue],
+    collectionViews:{alice:{last:first.id, views:[first, {...second, filters:{...first.filters}}]}}});
+  await page.goto(base + "/collection");
+  await settled();
+  await tab("Available").click();
+  await expect(tab("Available")).toHaveAttribute("aria-selected", "true");
+  await page.locator("main").evaluate((main, html) => main.insertAdjacentHTML("beforeend", html),
+    '<a href="/card/42">' + face() + "</a>");
+  const card = page.locator("main .kc-article").first();
+  await expect(card).toHaveCSS("outline-color", "rgb(204, 0, 0)");
+  await page.getByRole("button", {name:"Edit Available"}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("tab", {name:"Card Overlays"}).click();
+  await dialog.getByLabel("Override card overlays for this view").check();
+  await dialog.getByLabel("Collection highlight policy").selectOption("blue");
+  await dialog.getByRole("button", {name:"Save", exact:true}).click();
+  await expect(card).toHaveCSS("outline-color", "rgb(0, 102, 255)");
+  await tab("Shiny").click();
+  await expect(card).toHaveCSS("outline-color", "rgb(204, 0, 0)");
+  await settings({highlightPolicies:[{...red,isDefault:false},{...blue,isDefault:true}]});
+  await expect(card).toHaveCSS("outline-color", "rgb(0, 102, 255)");
+  await tab("Available").click();
+  await settings({highlightPolicies:[red]});
+  await expect(card).toHaveCSS("outline-color", "rgb(204, 0, 0)");
+});
+
 test("slow cold identity releases the native request and restores once verified", async () => {
   let release!: () => void;
   const waiting = new Promise<void>((resolve) => {

@@ -1,8 +1,9 @@
 import { compile, evaluate, scriptRun, type ScriptStep } from "./expressions";
 import { functionLibrary, type PricingFunction } from "./pricing-functions";
 import {
-  decimalText,
+  decimalText, highlightVariables, pricingVariables,
   functions,
+  rarityFields,
   type Catalog,
   type Field,
   type Values,
@@ -16,6 +17,8 @@ import {
 } from "./pricing-policies";
 import type { Settings } from "./types";
 
+import { defaultHighlightColor } from "./highlight-colors";
+
 const fields: Record<string, Field> = {};
 function group(type: Field["type"], entries: Record<string, string>) {
   for (const [name, description] of Object.entries(entries))
@@ -28,7 +31,7 @@ group("text", {
   Rarity: "Subject rarity, e.g. Legendary.",
   Finish: "Market finish of this copy: Standard, Shiny, or Full art.",
   State: "Current state of this owned copy.",
-  LastSaleDate: "Date and time of the latest sale for this finish (ISO text).",
+  LastSaleDate: "Matching sale timestamp, or midnight UTC on the daily median date. Unavailable for a #1 without a matching sale.",
   AcquiredAt: "Date and time this copy was acquired (ISO text).",
 });
 group("list", {
@@ -52,13 +55,15 @@ group("boolean", {
   IsEligibleForDiscount:
     "Personal listing history meets the configured discount threshold.",
 });
+for (const [field, rarity] of rarityFields)
+  fields[field] = { type: "boolean", description: "True when Card.Rarity is " + rarity + "." };
 group("decimal", {
   Serial: "Serial number of this copy.",
   OwnedCopyCount: "Total owned copies of this subject.",
   Interest: "Players interested in the subject.",
   Readership: "Readership count for the subject.",
   Median: "Median sale price for this finish over 30 days, in Kosmo.",
-  LastSale: "Latest completed sale for this finish, in Kosmo.",
+  LastSale: "Latest sale for the same finish and #1 status, in Kosmo. A #1 requires a confirmed #1 sale. Ordinary or unknown copies can use the latest populated day's median for this finish.",
   LowestListed: "Lowest active price for this finish, in Kosmo.",
   LowSale: "Low sale price from market history for this finish, in Kosmo.",
   HighSale: "High sale price from market history for this finish, in Kosmo.",
@@ -69,18 +74,11 @@ group("decimal", {
     "Most recently recorded starting price for this subject on your account, in Kosmo.",
   DiscountPrice: "Starting price after your configured discount, in Kosmo.",
 });
-fields.CurrentPrice = {
-  type: "decimal",
-  description:
-    "Running price before minimums. Starts unavailable and can be cleared.",
-};
-fields.FailureMessage = {type: "text", description: "Validation message used when a rule returns an unavailable price."};
-fields.SuccessMessage = {type: "text", description: "Optional listing message when the policy applies a price."};
 export const pricingCatalog: Catalog = {
-  fields,
-  functions,
-  returns: "decimal",
-  scriptKind: "rule",
+  fields: { ...fields, ...pricingVariables }, functions, returns: "decimal", scriptKind: "rule",
+};
+export const highlightCatalog: Catalog = {
+  fields: { ...fields, ...highlightVariables }, functions, returns: "boolean", scriptKind: "rule",
 };
 export function listingSuccessText(source: string, displayed: string, batch: boolean, custom?: string | null) {
   if (custom?.trim()) return custom;
@@ -174,8 +172,8 @@ function applyFloor(
     price: decimalText(applied),
   };
 }
-export function preparePolicy(policy: PricingPolicy, definitions: PricingFunction[] = []) {
-  const { catalog } = functionLibrary(pricingCatalog, definitions);
+export function preparePolicy(policy: PricingPolicy, definitions: PricingFunction[] = [], base = pricingCatalog) {
+  const { catalog } = functionLibrary(base, definitions);
   const fields = new Set<string>();
   const rules = policy.rules.map((rule) => {
     try {
@@ -197,6 +195,7 @@ export interface TraceEvent {
   state: "running" | "disabled" | "unreached" | "skipped" | "returned" | "failed";
   message: string;
   steps?: ScriptStep[];
+  variables?: ScriptVariables;
 }
 export function* runPolicy(
   prepared: ReturnType<typeof preparePolicy>,
@@ -207,6 +206,7 @@ export function* runPolicy(
   TraceEvent,
   {
     price?: string;
+    color?: string;
     raw?: string;
     minimum?: string;
     message: string;
@@ -214,7 +214,9 @@ export function* runPolicy(
     variables: ScriptVariables;
   }
 > {
-  const run = scriptRun();
+  const highlights = !!prepared.catalog.fields.HighlightColor;
+  let color: string | undefined;
+  const run = scriptRun({}, highlights);
   const { variables } = run;
   let stopped = false,
     exit = "End of policy";
@@ -229,6 +231,7 @@ export function* runPolicy(
     }
     yield { index, state: "running", message: "Running" };
     const steps: ScriptStep[] | undefined = detailed ? [] : undefined;
+    const previousColor = variables.HighlightColor;
     try {
       if (!compiled) throw new Error(error);
       const v = evaluate(
@@ -236,8 +239,15 @@ export function* runPolicy(
         prepared.catalog,
         values, run, steps ? step => steps.push(step) : undefined,
       );
-      const outcome = typeof v === "bigint" ? "Returned " + decimalText(v) + " Kosmo"
-        : v === null ? run.failureReason : null;
+      let outcome: string | null = null;
+      if (highlights && typeof v === "boolean") {
+        color = v ? variables.HighlightColor ?? prepared.policy.defaultColor ?? defaultHighlightColor : undefined;
+        outcome = "Returned " + v;
+      } else if (typeof v === "bigint") {
+        outcome = "Returned " + decimalText(v) + " Kosmo";
+      } else if (v === null) {
+        outcome = run.failureReason;
+      }
       if (outcome === null) {
         yield {
           index,
@@ -256,19 +266,22 @@ export function* runPolicy(
       }
       yield {
         index,
-        state: typeof v === "bigint" ? "returned" : "failed",
+        state: typeof v === "bigint" || typeof v === "boolean" ? "returned" : "failed",
         message: outcome,
         steps,
       };
     } catch (cause) {
+      if (highlights) variables.HighlightColor = previousColor;
       yield {
         index,
         state: "skipped",
         message: (cause as Error).message,
+        ...(highlights && detailed && { variables: { ...variables } }),
         steps,
       };
     }
   }
+  if (highlights) return { color, exit, variables, message: color ? "Highlight " + color : "No custom highlight" };
   const current = variables.CurrentPrice;
   return current === null
     ? { exit, variables, message: run.failureReason ?? "No rule returned a price." }

@@ -1,3 +1,6 @@
+import { namedColors } from "./highlight-colors";
+import { SALE_MINIMUMS } from "./sales-prices";
+
 /** Decimal values use signed millionths. No price passes through a binary float. */
 export const SCALE = 1_000_000n;
 export function decimal(text: string): bigint {
@@ -28,9 +31,15 @@ export function divide(a: bigint, b: bigint) {
 export type Kind = "decimal" | "boolean" | "text" | "list" | "null";
 export type Value = bigint | boolean | string | string[] | null;
 export type Values = Record<string, Value | undefined>;
-export const messageVariables = ["FailureMessage", "SuccessMessage"] as const;
-export type MessageVariable = (typeof messageVariables)[number];
+export const rarityFields = new Map(Object.keys(SALE_MINIMUMS).map(rarity => ["Card.Is" + rarity, rarity]));
+
+export function rarityFlags(value: Value | undefined) {
+  return Object.fromEntries(Array.from(rarityFields, ([field, rarity]) => [field, value === rarity]));
+}
+export const textVariables = ["FailureMessage", "SuccessMessage", "HighlightColor"] as const;
+export type TextVariable = (typeof textVariables)[number];
 export interface ScriptVariables {
+  HighlightColor?: string | null;
   CurrentPrice: bigint | null;
   FailureMessage: string | null;
   SuccessMessage: string | null;
@@ -39,7 +48,8 @@ export const clearOperations = {
   "FailureMessage.Clear": ["FailureMessage"],
   "SuccessMessage.Clear": ["SuccessMessage"],
   "CurrentPrice.Clear": ["CurrentPrice"],
-  ClearAll: ["CurrentPrice", ...messageVariables],
+  "HighlightColor.Clear": ["HighlightColor"],
+  ClearAll: ["CurrentPrice", ...textVariables],
 } as const;
 export type ClearOperation = keyof typeof clearOperations;
 export function valueText(value: Value) {
@@ -49,6 +59,16 @@ export interface Field {
   type: Kind;
   description: string;
 }
+export const pricingVariables = {
+  CurrentPrice: { type: "decimal", description: "Running price before minimums. Starts unavailable and can be cleared." },
+  FailureMessage: { type: "text", description: "Validation message used when a rule returns an unavailable price." },
+  SuccessMessage: { type: "text", description: "Optional listing message when the policy applies a price." },
+} satisfies Record<string, Field>;
+
+export const highlightVariables = {
+  HighlightColor: { type: "text", description: "Hex color for a matching highlight. Clear to use the policy default." },
+} satisfies Record<string, Field>;
+
 export interface ExpressionFunction {
   args: (Kind | "any")[];
   variadic?: boolean;
@@ -73,6 +93,9 @@ function numeric(
 }
 const sum = (args: bigint[]) => args.reduce((a, b) => a + b, 0n);
 export const functions: Record<string, ExpressionFunction> = {
+  ...Object.fromEntries(Object.entries(namedColors).map(([name, color]) => [name, {
+    args: [], result: "text" as const, description: "Return " + color + ".", run: () => color,
+  }])),
   Percentage: {
     args: ["decimal", "decimal"],
     result: "decimal",
@@ -136,6 +159,14 @@ export const functions: Record<string, ExpressionFunction> = {
     run: (args) => args.find((x) => x !== null) ?? null,
   },
 };
+export function writableVariables(catalog: Catalog) {
+  return textVariables.filter(name => Object.hasOwn(catalog.fields, name));
+}
+export function clearableOperations(catalog: Catalog) {
+  return (Object.keys(clearOperations) as ClearOperation[]).filter(name =>
+    name === "ClearAll" || Object.hasOwn(catalog.fields, clearOperations[name][0]));
+}
+
 export interface Catalog {
   fields: Record<string, Field>;
   functions: Record<string, ExpressionFunction>;
