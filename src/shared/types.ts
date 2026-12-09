@@ -170,6 +170,15 @@ export interface Settings extends ViewSwitches {
   autoSkipOpening: boolean;
   autoDismissFoundPack: boolean;
   showRemainingPackCount: boolean;
+  showCustomHighlights: boolean;
+  packShowHighlights: boolean;
+  collectionShowHighlights: boolean;
+  albumsShowHighlights: boolean;
+  packHighlightPolicy: string;
+  collectionHighlightPolicy: string;
+  albumsHighlightPolicy: string;
+  highlightPolicies: import("./pricing-policies").PricingPolicy[];
+  hasHadHighlightPolicy: boolean;
   packShowPriceWarning: boolean;
   showPriceWarning: boolean;
   collectionShowPriceWarning: boolean;
@@ -257,6 +266,7 @@ export interface Settings extends ViewSwitches {
   pinnedAlbumHotkeys: import("./hotkeys").PinnedAlbumHotkeys;
 }
 export interface KosmoraClient {
+  highlightValues?(card: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal): Promise<import("./expression-values").Values>;
   ownAuctionFor?(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: import("./services").ServicesListing): Promise<string>;
   saleStatus?(id: string, finish?: Finish): boolean | undefined;
   saleHighlight?(id: string, finish: Finish): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;

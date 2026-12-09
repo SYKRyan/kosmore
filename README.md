@@ -132,6 +132,17 @@ Confirmed listings, relists, and cancellations update **For Sale** across tabs f
 
 **Show Price Warning** outlines a card in red when its Last Sale or Median exceeds your threshold. Its **New For You** label and frame also turn red. Collection, Albums, Pack Openings (summary cards), and Fusion each have their own switch and threshold. All start at 200 Kosmo, with only Fusion warnings enabled initially. Collection, Albums, and Pack Openings each offer **Exclude Mythics**.
 
+**Show Custom Highlights** applies a highlight policy to pack recap cards, Collection, or Albums. Each location can follow the default policy or use its own. In **Highlight Policies**, choose a default hex color and add boolean rules. For example, this rule gives shiny cards a purple glow.
+
+```text
+if (Card.IsShiny) {
+    HighlightColor = Purple();
+    return true;
+}
+```
+
+Returning `true` without setting `HighlightColor` uses the policy color. A matching highlight takes priority over the red price warning. A false result leaves any price warning visible. Use **Test** to preview the glow on a cached card. Pricing and highlight policies share compatible functions, the expression builder, and the script editor.
+
 **Choose where tooltips and badges appear.** Both **Hover Tooltip** and **Card Overlays** have separate switches for full-art cards, user profiles, individual tome pages, Vortex, and the other Pulsar games. The Pulsar switch covers Constellation, Aion, Photon, Horizon, Umbra, Parallax, Nadir, and Kepler. The hub keeps its usual settings. Hiding tooltips also hides their open buttons. Cards in profile bios and compact Market Activity thumbnails support inspection without on-card price badges.
 
 ### Sales Overlay

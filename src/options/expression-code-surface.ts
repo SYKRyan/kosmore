@@ -1,6 +1,6 @@
 import { el } from "../content/ui";
 import { isScriptTrivia, SCRIPT_INDENT, tokens } from "../shared/expressions";
-import type { Catalog } from "../shared/expression-values";
+import { clearOperations, type Catalog } from "../shared/expression-values";
 
 type Syntax = ReturnType<typeof tokens>;
 
@@ -110,7 +110,7 @@ export function expressionCodeSurface(
     for (const t of syntax) {
       const css = Object.hasOwn(catalog.fields, t.text)
         ? "field"
-        : Object.hasOwn(catalog.functions, t.text)
+        : Object.hasOwn(catalog.functions, t.text) || Object.hasOwn(clearOperations, t.text)
           ? "function"
           : /^(if|else|return|true|false|null)$/.test(t.text)
             ? "keyword"

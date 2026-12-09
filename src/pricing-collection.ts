@@ -1,9 +1,10 @@
 import { listingCopyId } from "./kosmora/my-listings";
-import { parseInsights } from "./kosmora/contracts";
+import { parseHistory, parseInsights } from "./kosmora/contracts";
 import { validCardId } from "./shared/services";
 import { finishOf } from "./shared/sale-observations";
 import { targetCopy, type PricingCopy } from "./shared/pricing-card";
-import type { CardInsights } from "./shared/types";
+import type { CardInsights, MarketSale } from "./shared/types";
+import { validFinish } from "./shared/sale-status";
 
 interface CollectionRecord {
   account: string;
@@ -16,12 +17,15 @@ interface CollectionRecord {
 let database: Promise<IDBDatabase> | undefined;
 function open() {
   return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("kosmore.pricing-collection", 1);
+    const req = indexedDB.open("kosmore.pricing-collection", 2);
     req.onupgradeneeded = () => {
-      const store = req.result.createObjectStore("observed", {
-        keyPath: ["account", "subject", "key"],
-      });
-      store.createIndex("account", "account");
+      if (!req.result.objectStoreNames.contains("observed")) {
+        const store = req.result.createObjectStore("observed", {
+          keyPath: ["account", "subject", "key"],
+        });
+        store.createIndex("account", "account");
+      }
+      req.result.createObjectStore("marketSales");
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -110,13 +114,51 @@ async function observe(
     tx.onabort = () => reject(tx.error);
   });
 }
+// Keep just the latest individual sale in each finish and #1 group. Public market
+// observations can then be used by the policy tester and by other game tabs.
+async function rememberSales(subject: string, sales: MarketSale[]) {
+  if (!sales.length) return;
+  const db = await open();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction("marketSales", "readwrite");
+    const store = tx.objectStore("marketSales");
+    const read = store.get(subject);
+    read.onsuccess = () => {
+      const latest: MarketSale[] = read.result ?? [];
+      for (const sale of sales) {
+        const index = latest.findIndex(s => s.finish === sale.finish && !!s.numberOne === !!sale.numberOne);
+        if (index < 0) latest.push(sale);
+        else if (Date.parse(latest[index].soldAt) < Date.parse(sale.soldAt)) latest[index] = sale;
+      }
+      store.put(latest, subject);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+export async function cachedMarketSales(subject: string): Promise<MarketSale[]> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction("marketSales").objectStore("marketSales").get(subject);
+    req.onsuccess = () => resolve(req.result ?? []);
+    req.onerror = () => reject(req.error);
+  });
+}
 export function installPricingCollection() {
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
+    if (sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
+        !sender.url?.startsWith("https://kosmora.io/")) return false;
+    if (m?.op === "cachedMarketSales" && validCardId(m.id)) {
+      void cachedMarketSales(m.id).then(reply, () => reply([]));
+      return true;
+    }
+    if (m?.op === "marketSalesObserved" && validCardId(m.id) && validFinish(m.finish)) {
+      void Promise.resolve().then(() => rememberSales(m.id, parseHistory(m.raw, m.finish).sales))
+        .then(() => reply(true), () => reply(false));
+      return true;
+    }
     if (
       m?.op !== "pricingCollectionObserved" ||
-      sender.id !== chrome.runtime.id ||
-      sender.frameId !== 0 ||
-      !sender.url?.startsWith("https://kosmora.io/") ||
       !/^[a-z0-9_]{1,24}$/.test(m.account) ||
       !Number.isSafeInteger(m.at)
     )

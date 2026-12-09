@@ -66,7 +66,7 @@ export class BackupSettings {
       el(
         "p",
         "sub",
-        "Move saved KosMore preferences, pricing policies and their rules, pinned albums, friend families and notes, and card notes between browsers or computers. Includes all saved accounts.",
+        "Move saved KosMore preferences, pricing and highlight policies and their rules, pinned albums, friend families and notes, and card notes between browsers or computers. Includes all saved accounts.",
       ),
       el("div", "rule"),
       el(
@@ -240,12 +240,13 @@ export class BackupSettings {
       ["Pinned albums", String(p.pinnedAlbums)],
       ["Collection Views", String(p.collectionViews)],
       ["Pricing policies", String(p.pricingPolicies)],
+      ["Highlight policies", String(p.highlightPolicies)],
       ["My Functions", String(p.pricingFunctions)],
       ["Friend reminders", String(p.friends)],
       ["Card notes", String(p.cardNotes)],
     ])
       this.summary.append(el("dt", "", label), el("dd", "", value));
-    this.impact.textContent = `${p.added} entries added · ${p.overwritten} overwritten · ${p.removed} removed · ${p.unchanged} unchanged. Entries include preferences, market filters, account pin lists, Collection Views, pricing policies, friend reminders, and card notes.`;
+    this.impact.textContent = `${p.added} entries added · ${p.overwritten} overwritten · ${p.removed} removed · ${p.unchanged} unchanged. Entries include preferences, market filters, account pin lists, Collection Views, pricing and highlight policies, friend reminders, and card notes.`;
     const replace = prepared.mode === "replace";
     this.description.textContent = replace
       ? "Replace restores this backup's settings and notes. Existing entries absent from the backup will be removed. Export the current browser's backup first if you want to keep a copy."

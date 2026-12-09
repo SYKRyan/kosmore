@@ -2,11 +2,16 @@ import {
   decimal,
   divide,
   SCALE,
+  rarityFields,
+  clearOperations, writableVariables, clearableOperations, valueText,
+  type ClearOperation, type TextVariable, type ScriptVariables,
   type Catalog,
   type Kind,
   type Values,
   type Value,
 } from "./expression-values";
+
+import { validHexColor } from "./highlight-colors";
 
 export type Expr =
   | { kind: "literal"; text: string }
@@ -16,6 +21,8 @@ export type Expr =
   | { kind: "binary"; op: string; left: Expr; right: Expr };
 export type Statement =
   | { kind: "return"; value: Expr }
+  | { kind: "assign"; name: TextVariable; value: Expr }
+  | { kind: "clear"; name: ClearOperation }
   | {
       kind: "if";
       branches: { condition: Expr; body: Statement[] }[];
@@ -149,6 +156,7 @@ export function compile(source: string, catalog: Catalog) {
     throw new ExpressionError("Rule has too many expressions.", list[1024].at);
   const fields = new Set<string>();
   const calls = new Set<string>();
+  let writesVariables = false;
   let pos = 0;
   const at = () => list[pos]?.at ?? source.length;
   const peek = () => list[pos]?.text ?? "";
@@ -181,7 +189,8 @@ export function compile(source: string, catalog: Catalog) {
       expr = { kind: "literal", text: word };
     } else if (/^[a-zA-Z_]/.test(word)) {
       pos++;
-      if (take("(")) {
+      const rarity = rarityFields.has(word);
+      if (!rarity && take("(")) {
         const args: Expr[] = [];
         if (!take(")")) {
           do {
@@ -192,6 +201,11 @@ export function compile(source: string, catalog: Catalog) {
         calls.add(word);
         expr = { kind: "call", name: word, args };
       } else {
+        if (rarity) {
+          // Version 2.2.4 saved these fields as zero-argument calls.
+          if (take("(")) expect(")");
+          fields.add("Card.Rarity");
+        }
         fields.add(word);
         expr = { kind: "field", text: word };
       }
@@ -213,13 +227,13 @@ export function compile(source: string, catalog: Catalog) {
     }
     return expr;
   }
-  function typed(type: Kind) {
+  function typed(type: Kind, allowText = false) {
     const start = at(),
       expr = expression(),
       actual = infer(expr, catalog);
-    if (actual !== type && actual !== "null")
+    if (actual !== type && actual !== "null" && !(allowText && actual === "text"))
       throw new ExpressionError(
-        "Expected " + type + ", found " + actual + ".",
+        "Expected " + type + (allowText ? " or text" : "") + ", found " + actual + ".",
         start,
       );
     return expr;
@@ -236,7 +250,25 @@ export function compile(source: string, catalog: Catalog) {
       const lines = headerNotes.concat(notesBefore(at()));
       headerNotes = [];
       if (take("return")) {
-        result.push({ kind: "return", value: typed(catalog.returns) });
+        result.push({ kind: "return", value: typed(catalog.returns, catalog.scriptKind === "rule" && !!catalog.fields.FailureMessage) });
+        take(";");
+      } else if (writableVariables(catalog).some(name => name === peek())) {
+        const name = list[pos++].text as TextVariable;
+        writesVariables = true;
+        expect("=");
+        const start = at(), value = typed("text");
+        if (name === "HighlightColor" && value.kind === "literal" && value.text !== "null" && !validHexColor(literalValue(value.text)))
+          throw new ExpressionError("Enter a valid hex color.", start);
+        fields.add(name);
+        result.push({kind: "assign", name, value});
+        take(";");
+      } else if (clearableOperations(catalog).includes(peek() as ClearOperation)) {
+        const name = list[pos++].text as ClearOperation;
+        writesVariables = true;
+        expect("(");
+        expect(")");
+        if (name !== "ClearAll") fields.add(clearOperations[name][0]);
+        result.push({kind: "clear", name});
         take(";");
       } else if (take("if")) {
         const branches = [];
@@ -250,7 +282,7 @@ export function compile(source: string, catalog: Catalog) {
         }
         const otherwise = take("else") ? block() : undefined;
         result.push({ kind: "if", branches, otherwise });
-      } else fail("Expected if or return.");
+      } else fail("Expected a statement.");
       const last = list[pos - 1];
       const end = last.at + last.text.length;
       lines.push(...notesBefore(end));
@@ -264,7 +296,7 @@ export function compile(source: string, catalog: Catalog) {
   }
   const body = statements();
   if (peek()) fail("Unexpected " + peek() + ".");
-  return { body, fields, calls };
+  return { body, fields, calls, writesVariables };
 }
 export function printExpr(e: Expr): string {
   switch (e.kind) {
@@ -292,15 +324,16 @@ export function printScript(body: Statement[], indent = ""): string {
   for (const s of body) {
     const notes = scriptNotes.get(s);
     for (const note of notes?.lines ?? []) lines.push(indent + note);
-    lines.push(indent +
-        (s.kind === "return"
-          ? "return " + printExpr(s.value) + ";"
-          : s.branches
-              .map(
-                (b) => "if (" + printExpr(b.condition) + ") " + block(b.body),
-              )
-              .join(" else ") +
-            (s.otherwise ? " else " + block(s.otherwise) : "")) + (notes?.inline ? " " + notes.inline : ""));
+    let line: string;
+    switch (s.kind) {
+      case "return": line = "return " + printExpr(s.value) + ";"; break;
+      case "assign": line = s.name + " = " + printExpr(s.value) + ";"; break;
+      case "clear": line = s.name + "();"; break;
+      case "if":
+        line = s.branches.map(b => "if (" + printExpr(b.condition) + ") " + block(b.body)).join(" else ");
+        if (s.otherwise) line += " else " + block(s.otherwise);
+    }
+    lines.push(indent + line + (notes?.inline ? " " + notes.inline : ""));
   }
   for (const note of scriptNotes.get(body)?.lines ?? []) lines.push(indent + note);
   return lines.join("\n");
@@ -310,13 +343,41 @@ export interface BranchDecision {
   condition?: Expr;
   result?: "True" | "False" | "Unavailable";
 }
+export interface ScriptStep {
+  label: string;
+  depth: number;
+  variables: ScriptVariables;
+  decision?: BranchDecision;
+}
+export function scriptRun(values: Values = {}, highlight = false) {
+  const variables: ScriptVariables = {
+    CurrentPrice: typeof values.CurrentPrice === "bigint" ? values.CurrentPrice : null,
+    ...(highlight && { HighlightColor: null }),
+    FailureMessage: null,
+    SuccessMessage: null,
+  };
+  return { variables, failureReason: null as string | null };
+}
 export function evaluate(
   body: Statement[],
   catalog: Catalog,
   values: Values,
-  path: BranchDecision[] = [],
-  memo = new Map<string, Value>(),
+  run = scriptRun(values, !!catalog.fields.HighlightColor),
+  trace?: (step: ScriptStep) => void,
 ): Value | undefined {
+  const memo = new Map<string, Value>();
+  const { variables } = run;
+  let depth = 0,
+    statefulCalls = 0;
+  function step(label: string, decision?: BranchDecision) {
+    trace?.({ label, depth, variables: { ...variables }, decision });
+  }
+  function setVariable(name: TextVariable, message: string | null) {
+    if (name === "HighlightColor" && message !== null && !validHexColor(message)) throw new Error("HighlightColor must be a valid hex color.");
+    variables[name] = message;
+    if (name === "FailureMessage" && !message?.trim()) run.failureReason = null;
+    memo.clear();
+  }
   function read(e: Expr): Value {
     const value = readNode(e);
     if (
@@ -328,24 +389,55 @@ export function evaluate(
   }
   function readNode(e: Expr): Value {
     if (e.kind === "literal") return literalValue(e.text);
-    if (e.kind === "field") return values[e.text] ?? null;
+    if (e.kind === "field")
+      return Object.hasOwn(variables, e.text)
+        ? (variables[e.text as keyof ScriptVariables] ?? null)
+        : (values[e.text] ?? null);
     if (e.kind === "call") {
       const fn = catalog.functions[e.name];
       if (fn.script) {
-        if (!memo.has(e.name))
-          memo.set(e.name, evaluate(fn.script.body, catalog, values, path, memo) ?? null);
-        return memo.get(e.name)!;
+        if (memo.has(e.name)) {
+          const cached = memo.get(e.name)!;
+          if (trace) step(e.name + "() → " + valueText(cached) + " (cached)");
+          return cached;
+        }
+        // Stateful functions can call each other repeatedly even in an acyclic library.
+        if (fn.script.writesVariables && ++statefulCalls > 4096)
+          throw new Error("Limit of 4096 state-changing function calls per rule exceeded.");
+        if (trace) step(e.name + "()");
+        depth++;
+        let value: Value;
+        try {
+          value = statements(fn.script.body) ?? null;
+        } catch (error) {
+          if (trace) step(e.name + "() — " + (error as Error).message);
+          throw error;
+        } finally {
+          depth--;
+        }
+        if (!fn.script.writesVariables) memo.set(e.name, value);
+        if (trace) step(e.name + "() → " + valueText(value));
+        return value;
       }
+      const args: Value[] = [];
       if (fn.nulls === "first available") {
         for (const arg of e.args) {
           const v = read(arg);
-          if (v !== null) return v;
+          args.push(v);
+          if (v !== null) break;
         }
-        return null;
+      } else for (const arg of e.args) args.push(read(arg));
+      const call = trace
+        ? e.name + "(" + args.map(valueText).join(", ") + ")"
+        : "";
+      try {
+        const value = !fn.nulls && args.includes(null) ? null : fn.run!(args);
+        if (trace) step(call + " → " + valueText(value));
+        return value;
+      } catch (error) {
+        if (trace) step(call + " — " + (error as Error).message);
+        throw error;
       }
-      const args = e.args.map(read);
-      if (fn.nulls !== "accept" && args.includes(null)) return null;
-      return fn.run!(args);
     }
     if (e.kind === "unary") {
       const v = read(e.value);
@@ -391,31 +483,68 @@ export function evaluate(
         throw new Error("Unsupported operator.");
     }
   }
-  for (const s of body) {
-    if (s.kind === "return") return read(s.value);
-    let chosen = s.otherwise;
-    for (const [i, branch] of s.branches.entries()) {
-      const match = read(branch.condition);
-      path.push({
-        branch: i ? "Else if" : "If",
-        condition: branch.condition,
-        result: match === null ? "Unavailable" : match ? "True" : "False",
-      });
-      if (match === null)
-        throw new Error(
-          "Condition unavailable: " + printExpr(branch.condition),
-        );
-      if (match === true) {
-        chosen = branch.body;
-        break;
+  function statements(list: Statement[]): Value | undefined {
+    for (const s of list) {
+      if (s.kind === "assign") {
+        setVariable(s.name, read(s.value) as string | null);
+        if (trace) step(s.name + " = " + printExpr(s.value));
+        continue;
+      }
+      if (s.kind === "clear") {
+        for (const name of clearOperations[s.name]) {
+          if (!Object.hasOwn(catalog.fields, name)) continue;
+          variables[name] = null;
+          if (name === "FailureMessage") run.failureReason = null;
+        }
+        memo.clear();
+        if (trace) step(s.name + "()");
+        continue;
+      }
+      if (s.kind === "return") {
+        let value = read(s.value);
+        if (!depth && catalog.scriptKind === "rule" && catalog.fields.CurrentPrice) {
+          if (typeof value === "string") {
+            setVariable("FailureMessage", value);
+            value = null;
+          }
+          if (value === null && variables.FailureMessage?.trim()) {
+            run.failureReason = variables.FailureMessage;
+            variables.CurrentPrice = null;
+          } else if (value !== null) {
+            if (typeof value === "bigint") variables.CurrentPrice = value;
+            run.failureReason = null;
+          }
+        }
+        if (trace)
+          step("return " + printExpr(s.value) + " → " + valueText(value));
+        return value;
+      }
+      let chosen = s.otherwise;
+      for (const [i, branch] of s.branches.entries()) {
+        const match = read(branch.condition);
+        if (trace)
+          step("", {
+            branch: i ? "Else if" : "If",
+            condition: branch.condition,
+            result: match === null ? "Unavailable" : match ? "True" : "False",
+          });
+        if (match === null)
+          throw new Error(
+            "Condition unavailable: " + printExpr(branch.condition),
+          );
+        if (match === true) {
+          chosen = branch.body;
+          break;
+        }
+      }
+      if (trace && chosen === s.otherwise)
+        step("", { branch: chosen ? "Else" : "No matching branch" });
+      if (chosen) {
+        const v = statements(chosen);
+        if (v !== undefined) return v;
       }
     }
-    if (chosen === s.otherwise)
-      path.push({ branch: chosen ? "Else" : "No matching branch" });
-    if (chosen) {
-      const v = evaluate(chosen, catalog, values, path, memo);
-      if (v !== undefined) return v;
-    }
   }
+  return statements(body);
 }
 const DECIMAL_LIMIT = 10n ** 36n;

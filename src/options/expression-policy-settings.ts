@@ -4,14 +4,16 @@ import { deleteButton } from "../content/delete-confirmation";
 import { materialIcon } from "../content/material-icon";
 import { button, el } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
+import { appendStopProcessingIcon } from "./rule-indicators";
 import { messageOf } from "../shared/types";
 import type { Settings } from "../shared/types";
 import { SALE_MINIMUMS, validSalePrice } from "../shared/sales-prices";
-import { minimumFor, pricingCatalog } from "../shared/pricing-evaluator";
+import { defaultHighlightColor, validHexColor } from "../shared/highlight-colors";
+import { minimumFor, pricingCatalog, highlightCatalog } from "../shared/pricing-evaluator";
 import { expressionEditor } from "./expression-editor";
 import { compile } from "../shared/expressions";
 import { functionLibrary, rewriteCalls, rewritePolicy, validatePolicyFunctions, type PricingFunction } from "../shared/pricing-functions";
-import { pricingTest } from "./pricing-test";
+import { policyTest } from "./policy-test";
 import { exportPricingPolicy, importPricingBundle, exportPricingFunction, importPricingFunction } from "../shared/pricing-policy-file";
 import { downloadJson } from "./download-json";
 import {
@@ -31,6 +33,7 @@ function orderedList<T extends NamedItem>(
   emptyText: string,
   edit: (item?: T) => void,
   reorder: (items: T[]) => void | Promise<void>,
+  duplicate?: (item: T) => void,
 ) {
   const host = el("fieldset", "settings-subgroup pricing-list");
   const toolbar = el("div", "section-top");
@@ -59,6 +62,14 @@ function orderedList<T extends NamedItem>(
     for (const [index, item] of items.entries()) {
       const row = el("li", "stat-choice");
       const actions = el("div", "album-actions");
+      if (duplicate) {
+        const copy = button("", () => duplicate(item), "icon-edit");
+        copy.append(materialIcon("content_copy"));
+        copy.title = "Duplicate " + item.name;
+        copy.setAttribute("aria-label", copy.title);
+        controls.set("duplicate" + item.id, copy);
+        actions.append(copy);
+      }
       const pencil = button("", () => edit(item), "icon-edit");
       pencil.append(materialIcon("edit"));
       pencil.title = "Edit " + item.name;
@@ -171,6 +182,7 @@ function editorForm(
 function functionWorkspace(
   page: HTMLElement,
   initial: PricingFunction[],
+  baseCatalog: typeof pricingCatalog,
   commit: (
     next: PricingFunction[],
     names: ReadonlyMap<string, string>,
@@ -178,10 +190,11 @@ function functionWorkspace(
   ) => Promise<void>,
 ) {
   let definitions = initial;
-  let library = functionLibrary(pricingCatalog, definitions);
+  let library = functionLibrary(baseCatalog, definitions);
   const editors = new Set<{
     editor: ReturnType<typeof expressionEditor>;
     type: PricingFunction["returns"];
+    scriptKind: "rule" | "function";
     caller: string;
     editing?: string;
   }>();
@@ -190,7 +203,7 @@ function functionWorkspace(
     names = new Map<string, string>(),
     oldName?: string,
   ) {
-    const updated = functionLibrary(pricingCatalog, next);
+    const updated = functionLibrary(baseCatalog, next);
     for (const open of editors) {
       if (!oldName || open.editing === oldName) continue;
       const source = open.editor.raw();
@@ -207,6 +220,7 @@ function functionWorkspace(
           compile(rewriteCalls(source, names), {
             ...updated.catalog,
             returns: open.type,
+            scriptKind: open.scriptKind,
           });
         } catch (error) {
           throw new Error(open.caller + " — " + messageOf(error));
@@ -217,7 +231,7 @@ function functionWorkspace(
     definitions = next;
     library = updated;
     for (const open of editors)
-      open.editor.refresh({ ...library.catalog, returns: open.type }, names);
+      open.editor.refresh({ ...library.catalog, returns: open.type, scriptKind: open.scriptKind }, names);
   }
   function create(
     source: string,
@@ -226,25 +240,26 @@ function functionWorkspace(
     editing?: string,
     isFunction = false,
   ) {
+    const scriptKind: "rule" | "function" = isFunction ? "function" : "rule";
     const editor = expressionEditor(
       source,
-      { ...library.catalog, returns: type },
+      { ...library.catalog, returns: type, scriptKind },
       {
         edit,
         importFile: async (file) => {
-          await change(importPricingFunction(await file.text(), definitions));
+          await change(importPricingFunction(await file.text(), definitions, baseCatalog));
         },
       },
       isFunction ? "Function script" : "Rule script",
     );
-    const open = { editor, type, caller, editing };
+    const open = { editor, type, caller, editing, scriptKind };
     editors.add(open);
     return {
       ...editor,
       release: () => editors.delete(open),
       setType(next: PricingFunction["returns"]) {
         open.type = next;
-        editor.refresh({ ...library.catalog, returns: next });
+        editor.refresh({ ...library.catalog, returns: next, scriptKind });
       },
     };
   }
@@ -257,7 +272,7 @@ function functionWorkspace(
     const type = el("select");
     for (const kind of ["boolean", "decimal", "text"])
       type.add(new Option(kind, kind));
-    type.value = fn?.returns ?? "decimal";
+    type.value = fn?.returns ?? baseCatalog.returns;
     const label = el("label", "kmv-detail-field pricing-return-type");
     label.append(el("span", "kmv-field-caption", "Return type"), type);
     const expr = create(
@@ -276,7 +291,7 @@ function functionWorkspace(
         name: nextName,
         description,
         returns: type.value as PricingFunction["returns"],
-        source: expr.raw(),
+        source: expr.source(),
       };
       const next = fn
         ? definitions.map((entry) => (entry.name === name ? nextFn : entry))
@@ -352,6 +367,7 @@ function functionWorkspace(
   }
   return {
     create,
+    ruleType: baseCatalog.returns as PricingFunction["returns"],
     get definitions() {
       return definitions;
     },
@@ -371,7 +387,7 @@ function editRule(
   dialog.setAttribute("aria-label", title);
   const enabled = toggle("Enabled", rule?.enabled ?? true);
   const stop = toggle("Stop Processing", rule ? rule.stopProcessing === true : true);
-  const expression = workspace.create(rule?.expression?.source ?? "", "decimal", rule?.name ?? "New rule");
+  const expression = workspace.create(rule?.expression?.source ?? "", workspace.ruleType, rule?.name ?? "New rule");
   const editor = editorForm(
     "Rule",
     rule,
@@ -419,19 +435,24 @@ function editRule(
   editor.name.select();
 }
 
-export class PricingPolicySettings {
+export class ExpressionPolicySettings {
   private policies: PricingPolicy[] = [];
-  private list = orderedList<PricingPolicy>(
-    "Pricing Policies",
-    "New Policy",
-    "Choose a default pricing policy.",
-    "No pricing policies yet.",
-    (policy) => this.edit(policy),
-    (policies) => this.save(this.policies, policies),
-  );
-  readonly host = this.list.host;
+  private list: ReturnType<typeof orderedList<PricingPolicy>>;
+  readonly host: HTMLElement;
 
-  constructor(private save: (base: PricingPolicy[], policies: PricingPolicy[], functions?: { base: PricingFunction[]; next: PricingFunction[] }) => Promise<void>, private settings: () => Settings) {
+  constructor(private save: (base: PricingPolicy[], policies: PricingPolicy[], functions?: { base: PricingFunction[]; next: PricingFunction[]; names?: ReadonlyMap<string, string> }) => Promise<void>, private settings: () => Settings, private highlights = false) {
+    const kind = highlights ? "Highlight" : "Pricing";
+    this.list = orderedList<PricingPolicy>(kind + " Policies", "New Policy",
+      "Choose a default " + kind.toLowerCase() + " policy.", "No " + kind.toLowerCase() + " policies yet.",
+      policy => this.edit(policy), policies => this.save(this.policies, policies), source => {
+        const copy = structuredClone(source);
+        copy.id = crypto.randomUUID();
+        copy.name = "Copy of " + source.name;
+        copy.isDefault = false;
+        for (const rule of copy.rules) rule.id = crypto.randomUUID();
+        this.edit(copy, { cancelFocus: () => this.list.focus(source.id, "duplicate") });
+      });
+    this.host = this.list.host;
     const file = el("input");
     file.type = "file";
     file.accept = ".json,application/json";
@@ -444,8 +465,8 @@ export class PricingPolicySettings {
       this.list.error.textContent = "";
       try {
         const contents = await selected.text();
-        const bundle = importPricingBundle(contents, this.settings().salesPricingFunctions);
-        this.edit(bundle.policy, open, bundle.definitions);
+        const bundle = importPricingBundle(contents, this.settings().salesPricingFunctions, this.highlights);
+        this.edit(bundle.policy, { cancelFocus: () => open.focus(), importedFunctions: bundle.definitions });
       } catch (error) {
         this.list.error.textContent = messageOf(error);
         open.focus();
@@ -467,11 +488,12 @@ export class PricingPolicySettings {
     });
   }
 
-  private edit(policy?: PricingPolicy, importButton?: HTMLButtonElement, importedFunctions?: PricingFunction[]) {
+  private edit(policy?: PricingPolicy, draft?: { cancelFocus: () => void; importedFunctions?: PricingFunction[] }) {
     let base = this.policies;
     let baseFunctions = this.settings().salesPricingFunctions;
     let workingPolicies = base;
-    const existing = importButton ? undefined : policy;
+    const pendingRenames = new Map<string, string>();
+    const existing = draft ? undefined : policy;
     installViewStyles();
     const page = el("section", "kmv-dialog pricing-policy-page");
     const app = this.host.closest("main")!;
@@ -483,7 +505,7 @@ export class PricingPolicySettings {
       page.remove();
       delete app.dataset.editingGroup;
       window.scrollTo(0, scroll);
-      if (importButton && !this.policies.some(p => p.id === policy?.id)) importButton.focus();
+      if (draft && !this.policies.some(p => p.id === policy?.id)) draft.cancelFocus();
       else this.list.focus(policy?.id);
     };
     const isDefault = toggle(
@@ -494,19 +516,45 @@ export class PricingPolicySettings {
     let rules = structuredClone(policy?.rules ?? []);
     const enabled = toggle("Enabled", policy?.enabled !== false);
     const minimums: PolicyMinimums = {...policy?.minimums};
+    const color = el("input");
+    color.type = "text";
+    color.id = "policy-highlight-color";
+    color.spellcheck = false;
+    color.autocomplete = "off";
+    color.value = policy?.defaultColor ?? defaultHighlightColor;
+    const swatch = el("span", "highlight-color-swatch");
+    const syncColor = () => {
+      color.setCustomValidity(validHexColor(color.value) ? "" : "Enter a valid hex color.");
+      swatch.style.backgroundColor = validHexColor(color.value) ? color.value : "transparent";
+    };
+    color.oninput = () => {
+      const raw = color.value;
+      const digits = (text: string) => text.replace(/[^0-9a-f]/gi, "").slice(0, 8);
+      const masked = "#" + digits(raw);
+      if (masked !== raw) {
+        const caret = 1 + digits(raw.slice(0, color.selectionStart ?? raw.length)).length;
+        color.value = masked;
+        color.setSelectionRange(caret, caret);
+      }
+      syncColor();
+    };
+    syncColor();
     const id = policy?.id ?? crypto.randomUUID();
     const current = (name = policy?.name ?? "", description = policy?.description): PricingPolicy => ({
-      id, name, rules, ...(description && {description}), isDefault: enabled.input.checked && isDefault.input.checked,
+      id, name, rules, ...(this.highlights && {defaultColor: color.value}), ...(description && {description}), isDefault: enabled.input.checked && isDefault.input.checked,
       ...(!enabled.input.checked && {enabled:false}), ...(Object.keys(minimums).length && {minimums}),
     });
-    const workspace = functionWorkspace(page, importedFunctions ?? baseFunctions, async (next, names, catalog) => {
+    const workspace = functionWorkspace(page, draft?.importedFunctions ?? baseFunctions, this.highlights ? highlightCatalog : pricingCatalog, async (next, names, catalog) => {
       const policies = workingPolicies.map(p => rewritePolicy(p, names));
       const updated = rewritePolicy(current(), names);
       for (const p of [...policies, updated]) validatePolicyFunctions(p, catalog);
-      if (!importButton) {
-        await this.save(base, policies, { base: baseFunctions, next });
+      if (!draft) {
+        await this.save(base, policies, { base: baseFunctions, next, names });
         base = this.policies;
         baseFunctions = this.settings().salesPricingFunctions;
+      } else {
+        for (const [oldName, currentName] of pendingRenames) pendingRenames.set(oldName, names.get(currentName) ?? currentName);
+        for (const [oldName, newName] of names) if (!pendingRenames.has(oldName)) pendingRenames.set(oldName, newName);
       }
       workingPolicies = policies;
       setRules(updated.rules);
@@ -530,7 +578,7 @@ export class PricingPolicySettings {
           : [...workingPolicies, next];
         await this.save(base,
           selectDefault(policies, next.isDefault ? next.id : undefined),
-          { base: baseFunctions, next: workspace.definitions },
+          { base: baseFunctions, next: workspace.definitions, names: pendingRenames },
         );
         close();
       },
@@ -568,6 +616,7 @@ export class PricingPolicySettings {
       rules = next;
       ruleList.render(rules, (rule) => {
         const enabled = toggle(rule.name, rule.enabled);
+        appendStopProcessingIcon(enabled.field, rule);
         enabled.input.setAttribute("aria-label", "Enable " + rule.name);
         enabled.input.onchange = () => {
           rule.enabled = enabled.input.checked;
@@ -582,46 +631,57 @@ export class PricingPolicySettings {
       header.append(el("span","","Category"),el("span","","Default"),el("span","","Override"),el("span"));
       group.append(el("h3","",title),header);floors.append(group);return group;
     }
-    const rarityFloors=minimumGroup("Rarity minimums"), specialFloors=minimumGroup("Special copies");
-    for (const category of Object.keys({...SALE_MINIMUMS,...variantMinimums}) as MinimumCategory[]) {
-      const row = el("div","minimum-row"), label = category === "NumberOne" ? "#1" : category === "FullArt" ? "Full art" : category;
-      const input = el("input");
-      input.type = "number"; input.step = "0.000001";
-      const min = Object.hasOwn(SALE_MINIMUMS, category) ? SALE_MINIMUMS[category as keyof typeof SALE_MINIMUMS] : 0.000001;
-      input.min = String(min);
-      const inherited = minimumFor(category, {...current(), minimums:{}}, this.settings());
-      input.placeholder = "Use default";
-      input.value = minimums[category]?.toString() ?? "";
-      input.setAttribute("aria-label", label + " minimum");
-      const reset=button("↺",()=>{input.value="";input.dispatchEvent(new Event("input"));input.focus();},"minimum-reset");
-      reset.title="Reset "+label+" minimum";reset.setAttribute("aria-label",reset.title);reset.disabled=!input.value;
-      input.oninput = () => {
-        reset.disabled=!input.value && !input.validity.badInput;
-        const valid = !input.validity.badInput && (!input.value || validSalePrice(input.valueAsNumber, min));
-        input.setCustomValidity(valid ? "" : "Enter a valid minimum of at least " + min + ".");
-        if (valid && input.value) minimums[category] = input.valueAsNumber;
-        else delete minimums[category];
-      };
-      const defaultValue = el("span", "minimum-default");
-      defaultValue.append(
-        el("span", "minimum-default-caption", "Default "),
-        inherited.toLocaleString(undefined, { maximumFractionDigits: 6 }),
-      );
-      row.append(el("strong", "", label), defaultValue, input, reset);
-      (Object.hasOwn(SALE_MINIMUMS,category)?rarityFloors:specialFloors).append(row);
+    if (!this.highlights) {
+      const rarityFloors=minimumGroup("Rarity minimums"), specialFloors=minimumGroup("Special copies");
+      for (const category of Object.keys({...SALE_MINIMUMS,...variantMinimums}) as MinimumCategory[]) {
+        const row = el("div","minimum-row"), label = category === "NumberOne" ? "#1" : category === "FullArt" ? "Full art" : category;
+        const input = el("input");
+        input.type = "number"; input.step = "0.000001";
+        const min = Object.hasOwn(SALE_MINIMUMS, category) ? SALE_MINIMUMS[category as keyof typeof SALE_MINIMUMS] : 0.000001;
+        input.min = String(min);
+        const inherited = minimumFor(category, {...current(), minimums:{}}, this.settings());
+        input.placeholder = "Use default";
+        input.value = minimums[category]?.toString() ?? "";
+        input.setAttribute("aria-label", label + " minimum");
+        const reset=button("↺",()=>{input.value="";input.dispatchEvent(new Event("input"));input.focus();},"minimum-reset");
+        reset.title="Reset "+label+" minimum";reset.setAttribute("aria-label",reset.title);reset.disabled=!input.value;
+        input.oninput = () => {
+          reset.disabled=!input.value && !input.validity.badInput;
+          const valid = !input.validity.badInput && (!input.value || validSalePrice(input.valueAsNumber, min));
+          input.setCustomValidity(valid ? "" : "Enter a valid minimum of at least " + min + ".");
+          if (valid && input.value) minimums[category] = input.valueAsNumber;
+          else delete minimums[category];
+        };
+        const defaultValue = el("span", "minimum-default");
+        defaultValue.append(
+          el("span", "minimum-default-caption", "Default "),
+          inherited.toLocaleString(undefined, { maximumFractionDigits: 6 }),
+        );
+        row.append(el("strong", "", label), defaultValue, input, reset);
+        (Object.hasOwn(SALE_MINIMUMS,category)?rarityFloors:specialFloors).append(row);
+      }
     }
-    const test = pricingTest(current, () => ({ ...this.settings(), salesPricingFunctions: workspace.definitions }), navigation.signal);
-    editor.details.append(isDefault.field);
-    editor.body.append(editorTabs("pricing-policy","Policy settings",["Rules","Minimums","Test"],[ruleList.host,floors,test.host],
-      index => { if(index===2)void test.enter(); else test.leave(); }).tabSection);
+    const test = policyTest(() => current(editor.name.value.trim() || (this.highlights ? "Custom Highlights" : "Custom Pricing")), () => ({ ...this.settings(), salesPricingFunctions: workspace.definitions }), navigation.signal, this.highlights);
+    if (this.highlights) {
+      const row = el("div", "pricing-name-row");
+      const caption = el("label", "kmv-field-caption", "Default Highlight Color");
+      caption.htmlFor = color.id;
+      const controls = el("div", "highlight-color-controls");
+      controls.append(color, swatch);
+      row.append(caption, controls, isDefault.field);
+      editor.details.append(row);
+    } else editor.details.append(isDefault.field);
+    const tabs = this.highlights ? ["Rules", "Test"] : ["Rules", "Minimums", "Test"];
+    editor.body.append(editorTabs("pricing-policy","Policy settings",tabs,this.highlights ? [ruleList.host,test.host] : [ruleList.host,floors,test.host],
+      index => { if(index===tabs.length - 1)void test.enter(); else test.leave(); }).tabSection);
     const heading = el("div", "pricing-page-heading");
-    if (importButton) editor.heading.textContent = "Import Policy";
+    if (draft?.importedFunctions) editor.heading.textContent = "Import Policy";
     const share = button("Export Policy", () => {
       if (!editor.form.reportValidity()) return;
       void editor.commit(() => {
         const draft = current(editor.name.value.trim(), editor.description.value.trim());
         const filename = draft.name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 80) || "policy";
-        downloadJson(exportPricingPolicy(draft, workspace.definitions), `kosmore-${filename}.json`);
+        downloadJson(exportPricingPolicy(draft, workspace.definitions, this.highlights), `kosmore-${filename}.json`);
       });
     }, "small ghost");
     heading.append(editor.heading, share);

@@ -1,4 +1,30 @@
-import { FINISH_LABEL, type MarketHistory, type MarketSale } from "./types";
+import { FINISH_LABEL, type Finish, type MarketHistory, type MarketSale } from "./types";
+
+export function policyLastSale(
+  finish: Finish | undefined,
+  numberOne: boolean | undefined,
+  history?: MarketHistory,
+  observed: readonly MarketSale[] = [],
+): Pick<MarketSale, "price" | "soldAt"> | undefined {
+  if (!finish) return;
+  const market = history?.finish === finish ? history : undefined;
+  if (numberOne !== undefined) {
+    let latest: MarketSale | undefined;
+    const consider = (sale: MarketSale) => {
+      if (sale.finish === finish && !!sale.numberOne === numberOne &&
+          (!latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt))) latest = sale;
+    };
+    if (market?.lastSale) consider(market.lastSale);
+    market?.sales.forEach(consider);
+    observed.forEach(consider);
+    if (latest || numberOne) return latest;
+  }
+  let newest: NonNullable<MarketHistory["daily"]>[number] | undefined;
+  for (const day of market?.daily ?? []) {
+    if (day.count > 0 && (!newest || day.day > newest.day)) newest = day;
+  }
+  if (newest) return { price: newest.median, soldAt: newest.day + "T00:00:00.000Z" };
+}
 
 export function latestSale(history: MarketHistory) {
   return (

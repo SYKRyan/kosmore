@@ -7,7 +7,8 @@ import {
   type Expr,
   type Statement,
 } from "../shared/expressions";
-import type { Catalog, Kind } from "../shared/expression-values";
+import { defaultHighlightColor, validHexColor } from "../shared/highlight-colors";
+import { clearableOperations, writableVariables, type Catalog, type Kind } from "../shared/expression-values";
 
 const fieldLabel = (name: string) =>
   name.replace(/^Card\./, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2");
@@ -156,13 +157,15 @@ export function visualBuilder(
     expr: Expr,
     type: Kind,
     set: (expr: Expr) => void,
+    allowText = false,
+    hexColor = false,
   ): HTMLElement {
     const row = el("div", "expr-operand");
     const options: [string, string][] = [];
     const actual = infer(expr, catalog);
-    const matches = (t: Kind) => t === type || type === "null";
+    const matches = (t: Kind) => t === type || type === "null" || (allowText && t === "text");
     const kinds: Kind[] =
-      type === "null" ? ["decimal", "text", "boolean"] : [type];
+      type === "null" ? ["decimal", "text", "boolean"] : allowText ? [type, "text"] : [type];
     for (const k of kinds)
       if (k !== "list")
         options.push([
@@ -283,17 +286,21 @@ export function visualBuilder(
         const input = el("input");
         input.setAttribute(
           "aria-label",
-          actual === "text" ? "Text value" : "Number value",
+          hexColor ? "Hex color" : actual === "text" ? "Text value" : "Number value",
         );
         input.value =
           actual === "text" ? String(literalValue(expr.text)) : expr.text;
+        if (hexColor) {
+          input.placeholder = defaultHighlightColor;
+          input.setCustomValidity(validHexColor(input.value) ? "" : "Enter a valid hex color.");
+        }
         input.oninput = () => {
           const next = literal(
             actual === "text" ? JSON.stringify(input.value) : input.value,
           );
           try {
             infer(next, catalog);
-            input.setCustomValidity("");
+            input.setCustomValidity(hexColor && !validHexColor(input.value) ? "Enter a valid hex color." : "");
             set(next);
             refreshPreview?.();
             onChange?.();
@@ -311,19 +318,22 @@ export function visualBuilder(
       expr.args.forEach((arg, i) => {
         const required = f.args[Math.min(i, f.args.length - 1)];
         const argument = el("div", "expr-argument");
+        // Coalesce has one common type. Until a sibling fixes it, a rule return
+        // can start the call with either a price or a failure message.
+        const siblingType = f.result === "same" && allowText
+          ? expr.args.filter((_, index) => index !== i).map(value => infer(value, catalog)).find(kind => kind !== "null")
+          : undefined;
+        const argumentType = required !== "any" ? required
+          : f.result !== "same" ? "null"
+          : siblingType ?? (type === "null" ? actual : type);
         argument.append(
           operand(
             arg,
-            required === "any"
-              ? f.result === "same"
-                ? type === "null"
-                  ? actual
-                  : type
-                : "null"
-              : required,
+            argumentType,
             (e) => {
               expr.args[i] = e;
             },
+            f.result === "same" && allowText && !siblingType,
           ),
         );
         if (f.variadic && expr.args.length > f.args.length)
@@ -339,7 +349,7 @@ export function visualBuilder(
         row.append(
           button("Add argument", () => {
             expr.args.push(
-              defaultValue(f.args[0] === "any" ? type : f.args[0], catalog),
+              defaultValue(f.args[0] === "any" ? (allowText ? actual : type) : f.args[0], catalog),
             );
             changed();
           }),
@@ -456,10 +466,26 @@ export function visualBuilder(
     editButtons.get(editing)?.focus();
   }
   function addButtons(list: Statement[]) {
-    return [
+    const controls: HTMLElement[] = [
       button("+ If", () => addStep(list, "if")),
       button("+ Return", () => addStep(list, "return")),
     ];
+    const menu = el("details", "expr-actions"), items = el("div", "expr-action-list");
+    function add(statement: Statement) {
+      if (!canLeaveEditor()) return;
+      list.push(statement);
+      collapsed.delete(list);
+      editing = statement;
+      changed();
+      editButtons.get(statement)?.focus();
+    }
+    for (const name of writableVariables(catalog))
+      items.append(button("Set " + name, () => add({kind: "assign", name, value: literal(JSON.stringify(name === "HighlightColor" ? defaultHighlightColor : ""))})));
+    for (const name of clearableOperations(catalog))
+      items.append(button(name + "()", () => add({kind: "clear", name})));
+    menu.append(el("summary", "", "+ Variable"), items);
+    controls.push(menu);
+    return controls;
   }
 
   function statements(list: Statement[], host: HTMLElement) {
@@ -514,7 +540,7 @@ export function visualBuilder(
           preview.replaceChildren(
             binding
               ? readOnlyOperand(binding.get(), catalog)
-              : "When no earlier condition matches",
+              : statement.kind === "clear" ? "" : "When no earlier condition matches",
           );
         describe();
         header.append(preview, actions);
@@ -536,7 +562,7 @@ export function visualBuilder(
               ? "Done editing"
               : label === "Return"
                 ? "Edit return value"
-                : "Edit condition",
+                : statement.kind === "assign" ? "Edit " + statement.name : "Edit condition",
           );
           edit.setAttribute("aria-expanded", String(active));
           editButtons.set(key, edit);
@@ -547,9 +573,10 @@ export function visualBuilder(
               el(
                 "strong",
                 "expr-panel-label",
-                label === "Return" ? "Return value" : "Condition",
+                label === "Return" ? "Return value" : statement.kind === "assign" ? (statement.name === "HighlightColor" ? "Highlight color" : "Message value") : "Condition",
               ),
-              operand(binding.get(), binding.type, binding.set),
+              operand(binding.get(), binding.type, binding.set, statement.kind === "return" && catalog.scriptKind === "rule" && !!catalog.fields.FailureMessage,
+                statement.kind === "assign" && statement.name === "HighlightColor"),
             );
             block.append(panel);
             refreshPreview = describe;
@@ -590,7 +617,7 @@ export function visualBuilder(
                 list.splice(0, list.length, ...next);
                 changed();
               }),
-              button("Remove " + statement.kind, () => {
+              button("Remove " + (statement.kind === "assign" ? "assignment" : statement.kind === "clear" ? "clear operation" : statement.kind), () => {
                 list.splice(index, 1);
                 changed();
               }),
@@ -610,13 +637,15 @@ export function visualBuilder(
           statements(children, body);
         }
       }
-      if (statement.kind === "return") {
-        branch("Return", statement, undefined, {
+      if (statement.kind === "clear") {
+        branch(statement.name + "()", statement);
+      } else if (statement.kind === "return" || statement.kind === "assign") {
+        branch(statement.kind === "return" ? "Return" : "Set " + statement.name, statement, undefined, {
           get: () => statement.value,
           set: (value) => {
             statement.value = value;
           },
-          type: catalog.returns,
+          type: statement.kind === "return" ? catalog.returns : "text",
         });
       } else {
         for (const [i, entry] of statement.branches.entries())

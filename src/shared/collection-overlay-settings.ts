@@ -18,12 +18,14 @@ export const overlaySwitches = {
   showPriceWarning: "Show price warning",
   collectionShowPriceWarning: "Show in Collection",
   collectionWarningOmitMythic: "Exclude Mythics",
+  showCustomHighlights: "Show Custom Highlights",
+  collectionShowHighlights: "Show highlights in Collection",
 };
 export type OverlaySwitch = keyof typeof overlaySwitches;
 export const overlayKeys = Object.keys(overlaySwitches) as OverlaySwitch[];
 export type ViewOverlaySettings = Pick<
   Settings,
-  OverlaySwitch | "collectionWarningThreshold"
+  OverlaySwitch | "collectionWarningThreshold" | "collectionHighlightPolicy"
 >;
 export interface ViewOverlayOverride {
   enabled: boolean;
@@ -32,6 +34,7 @@ export interface ViewOverlayOverride {
 export function snapshotOverlays(s: ViewOverlaySettings): ViewOverlaySettings {
   return {
     ...Object.fromEntries(overlayKeys.map((k) => [k, s[k]])),
+    collectionHighlightPolicy: s.collectionHighlightPolicy,
     collectionWarningThreshold: s.collectionWarningThreshold,
   } as ViewOverlaySettings;
 }
@@ -46,9 +49,11 @@ export function readOverlayOverride(
     !("settings" in raw)
   )
     return;
-  const s = raw.settings as ViewOverlaySettings | null;
+  if (!raw.settings || typeof raw.settings !== "object") return;
+  const s = { showCustomHighlights: false, collectionShowHighlights: false, collectionHighlightPolicy: "",
+    ...raw.settings } as ViewOverlaySettings;
   if (
-    !s ||
+    typeof s.collectionHighlightPolicy !== "string" ||
     !overlayKeys.every((k) => typeof s[k] === "boolean") ||
     !validWarningThreshold(s.collectionWarningThreshold)
   )

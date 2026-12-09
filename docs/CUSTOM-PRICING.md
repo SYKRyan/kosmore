@@ -9,7 +9,7 @@ On first use, KosMore adds **Example Policy** with two rules, in this order.
 1. **Undercut Active Listing** checks for active listings for this finish. If the lowest listing price is available, it subtracts 1 Kosmo, rounds down, and stops.
 2. **Undercut Last Sale/Median** takes the higher available price from Last Sale and the 30-day Median, subtracts 1, and rounds down. A Last Sale of 90 and a Median of 100 produce 99 before minimums. If both prices are unavailable, the policy leaves the starting price as entered.
 
-Choose **New Policy** to start from scratch. Give the policy a name, add rules, and use the arrows to set their order. Optional policy and rule descriptions appear beneath their names in the lists. Save each rule into the policy draft, then **Save** the policy to keep your changes.
+Choose **New Policy** to start from scratch, or use the **Duplicate** icon beside Edit to open a copy. Both pricing and highlight policy lists support duplication. Give the policy a name, add rules, and use the arrows to set their order. Optional policy and rule descriptions appear beneath their names in the lists. Save each rule into the policy draft, then **Save** the policy to keep your changes.
 
 ## Write a rule
 
@@ -33,7 +33,9 @@ Both editors edit the same rule. An incomplete script shows the error location a
 | --- | --- |
 | Identify a copy | Name, ID, rarity, finish, serial, #1, families, quests, owned count, album lock, and trade state. The side pane lists every field and its type. |
 | Read a price | `Card.Median`, `Card.LastSale`, `Card.LowestListed`, and `Card.ActiveListingCount` use the copy’s finish. `Card.MyLastListing`, `Card.IsEligibleForDiscount`, and `Card.DiscountPrice` use your listing history. |
+| Check rarity | Use `Card.IsMythic`, `Card.IsLegendary`, `Card.IsEpic`, `Card.IsRare`, `Card.IsUncommon`, or `Card.IsCommon`. Each is false when the rarity is unavailable. `Card.Rarity` provides the text value. |
 | Calculate or compare | Use arithmetic, parentheses, comparisons such as `==` and `>=`, and Boolean operators `&&`, `\|\|`, and `!`. Numeric functions include `Sum`, `Avg`, `Min`, `Max`, `Round`, `Floor`, `Ceil`, and `Abs`. |
+| Calculate a percentage | `Percentage(partialValue, totalValue)` returns a decimal percent. For example, `Percentage(15, 60)` returns `25`. A missing input gives `null`. A zero total raises the same error as division by zero. |
 | Handle lists or missing data | `Contains` and `Count` work on lists. Missing values appear as `null`. Use `IsNull` to check a value or `Coalesce(Card.LastSale, Card.Median)` to select the first available price. |
 
 ### Choose a fallback when data is missing
@@ -48,6 +50,38 @@ Each field below returns a boolean. An empty or unavailable input produces `fals
 | `Card.HasMyLastListing` | The current account has a recorded starting price for this card subject in `Card.MyLastListing`. |
 
 For a completed-sale price, check the specific value your rule needs. For example, `Coalesce(Card.Median, Card.LastSale)` uses the last sale when the median is unavailable.
+
+`Card.LastSale` and `Card.LastSaleDate` use the newest cached sale matching the finish and #1 status. A #1 copy requires a confirmed #1 sale. If none exists, both fields are unavailable. An ordinary copy without a matching sale, or a copy with unknown #1 status, uses the latest populated day’s median for its finish and that day at midnight UTC. Both fields are unavailable if the finish is unknown or no qualifying data exists.
+
+### Explain the listing result
+
+Assign `FailureMessage` before returning an unavailable price. A rule can try another price first. This example uses the median when available, explains a last-sale fallback, and shows a warning if neither price exists.
+
+```text
+if (!IsNull(Card.Median)) {
+    return Card.Median;
+}
+FailureMessage = "This finish has no median or completed sale.";
+if (!IsNull(Card.LastSale)) {
+    FailureMessage.Clear();
+    SuccessMessage = "Used the last sale because the median is unavailable.";
+    return Card.LastSale;
+}
+return null;
+```
+
+For a short failure branch, `return "No median for this finish";` is shorthand for setting `FailureMessage` and returning `null`. Both forms clear `CurrentPrice` and honor **Stop Processing**. With the switch off, a later rule can recover with a price or return a different reason. Setting a message alone lets the script continue.
+
+Each listing starts with all three variables set to `null`. Rules and My Functions can read them and assign text or `null` to either message. Only functions declared **text** can return text. A decimal function can set a failure reason and return `null`. Its caller decides whether to return that result. A nonblank `SuccessMessage` replaces the listing’s default success label after a price is applied.
+
+In the visual builder, choose **+ Variable** to set a message or add a clear operation.
+
+| Statement | Effect |
+| --- | --- |
+| `FailureMessage.Clear();` | Clears the message and any pending failure warning. If the policy ends without a price, the listing uses its default warning. |
+| `SuccessMessage.Clear();` | Clears the custom success label. |
+| `CurrentPrice.Clear();` | Makes the running price unavailable. The listing keeps its entered price until the policy applies a new one. |
+| `ClearAll();` | Clears all three variables and the pending failure warning. |
 
 ## My Functions
 
@@ -65,20 +99,24 @@ return 100;
 
 Use `return TargetPrice();` in any pricing rule. Functions take no arguments. Each call sees the current card and the rule’s `CurrentPrice`. Functions can call other functions, provided the calls never loop back to the starting function. The visual builder offers each function wherever its return type fits.
 
+Functions that can write or clear variables execute on each call, including through nested calls. If a rule exceeds 4,096 such calls, the tester reports the limit and the policy advances to the next rule.
+
 Select a function’s name to insert a call, or use the pencil icon in its row to edit its name, description, return type, or script. **New Function** and **Import Function** sit below the list on the right. Renaming updates the calls in your policies, other functions, and open draft. If deleting a function or changing its return type would break a caller, the editor identifies it so you can update it first. In a regular policy editor, saving a function updates the shared library immediately, even if you later cancel the rule or policy.
 
 ## How the final price is chosen
 
-Enabled rules run from top to bottom. A successful decimal return sets `CurrentPrice`, which starts empty and supports six decimal places. **Stop Processing** starts on for new rules and exits on a successful return. Turn it off if a later rule should adjust the price. A rule with no matching return, an unavailable result, or an arithmetic error leaves the previous return in place and processing continues.
+Enabled rules run from top to bottom. A decimal return sets `CurrentPrice`, which supports six decimal places. **Stop Processing** starts on for new rules and exits when a rule returns a price or a failure reason. A missing return, a null return without a message, or an arithmetic error skips the rule and carries the current variables forward.
 
 After the last successful return, KosMore applies the **highest applicable minimum once**. On **Minimums**, each rarity inherits its enabled Sales Overlay minimum or the game minimum. Full art defaults to **100,000**, shiny to **5,000**, and #1 to **5,000** Kosmo. Override categories independently or reset one to resume inheritance. The game rarity minimum always applies. If no rule produces a price, or a missing fact could change the final amount, the sell field keeps its value and shows the reason.
 
 ## Test and apply
 
-- **Test the draft.** On **Test**, search the local cache by card name or ID. Select an owned copy for the active account or a cached market card and its finish. Stale entries work offline. Expand **Card values and overrides** to change inputs temporarily. **Is Number One** starts overridden to `false`. Select `true` to test the #1 minimum, or clear the override to use the cached value. **Run** shows each branch, return or skip, where processing ended, and how the raw price became the final price.
+- **Test the draft.** On **Test**, search the local cache by card name or ID. Select an owned copy for the active account or a cached market card and its finish. Stale entries work offline. Expand **Card values and overrides** to change inputs temporarily. **Is Number One** starts with the selected copy’s cached value. Changing the finish or #1 status updates the sale price and date unless you explicitly override those fields. **Run** shows each branch, return or skip, where processing ended, and how the raw price became the final price.
 - **Apply on a sale.** On Sell Single, a Sell Several row, or **Every Card → Quick Prices**, click **Custom Pricing** for the enabled default. The chevron lists enabled policies in order and applies your choice once. Disabling or deleting the default promotes the first enabled policy. Every Card prices each editable row separately, including filtered or offscreen rows. Review the prices before submitting the sale.
 
 Changing a test input also updates its availability field unless you override that field directly. To exercise both sides of a condition, override **Interest** to `0`, run the policy, then change it to `1` and run again. **Has Interest** follows the change. Test overrides apply only in the tester.
+
+The rule trace shows the values of `CurrentPrice`, `FailureMessage`, and `SuccessMessage` after each executed step. Changed values are highlighted. Function calls are indented so you can follow a message back to the function that set it. The final result previews the listing feedback alongside the applied minimum and exit reason.
 
 ## Share or restore
 

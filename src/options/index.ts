@@ -15,7 +15,10 @@ import { TooltipPictureInPicture } from "../content/tooltip-picture-in-picture";
 import { segmentedControl } from "./segmented-control";
 import { appendCheckboxSetting } from "./checkbox-setting";
 import { SalesSettings, SALES_SETTINGS_KEYS } from "./sales-settings";
-import { PricingPolicySettings } from "./pricing-policy-settings";
+import { ExpressionPolicySettings } from "./expression-policy-settings";
+import { renderHighlightChoices } from "../content/highlight-policy-select";
+import { pricingCatalog, highlightCatalog } from "../shared/pricing-evaluator";
+import { functionLibrary, rewritePolicy, validatePolicyFunctions } from "../shared/pricing-functions";
 import { readPricingPolicies } from "../shared/pricing-policies";
 import { BackupSettings } from "./backup-settings";
 import { TradeSettings, TRADE_SETTINGS_KEYS } from "./trade-settings";
@@ -923,6 +926,42 @@ const omitMythicControls = warningControls.flatMap(({ section, details }) => {
   input.closest(".row")!.classList.add("settings-subsetting", "settings-subsetting-text");
   return [[key, input] as const];
 });
+const highlightLocations = el("fieldset", "settings-group-content highlight-locations");
+highlightLocations.setAttribute("aria-label", "Custom highlight locations");
+const showCustomHighlights = checkboxSetting("show-custom-highlights", "Show Custom Highlights",
+  "Apply a policy to choose a card’s border glow.", checked => {
+    draft.showCustomHighlights = checked;
+    highlightLocations.disabled = !checked;
+  });
+overlays.append(highlightLocations);
+const highlightControls = ([["pack", "Pack Openings"], ["collection", "Collection"], ["albums", "Albums"]] as const)
+  .map(([location, label]) => {
+    const enabledKey = `${location}ShowHighlights` as const;
+    const policyKey = `${location}HighlightPolicy` as const;
+    const select = el("select");
+    select.id = location + "-highlight-policy";
+    const enabled = checkboxSetting(location + "-show-highlights", "Highlight cards in " + label, "", checked => {
+      draft[enabledKey] = checked;
+      select.disabled = !checked;
+    }, highlightLocations, "switch", false);
+    enabled.closest(".row")!.classList.add("settings-subsetting");
+    select.onchange = () => { draft[policyKey] = select.value; };
+    const row = el("div", "row settings-subsetting settings-subsetting-text");
+    const caption = el("label", "label", label + " policy");
+    caption.htmlFor = select.id;
+    row.append(caption, select);
+    highlightLocations.append(row);
+    return {enabled, select, enabledKey, policyKey};
+  });
+function renderHighlightControls() {
+  showCustomHighlights.checked = draft.showCustomHighlights;
+  highlightLocations.disabled = !draft.showCustomHighlights;
+  for (const { enabled, select, enabledKey, policyKey } of highlightControls) {
+    enabled.checked = draft[enabledKey];
+    select.disabled = !enabled.checked;
+    renderHighlightChoices(select, draft.highlightPolicies, draft[policyKey]);
+  }
+}
 const reviewSettings = el("fieldset", "settings-subgroup");
 reviewSettings.append(
   el("legend", "", "Show Them All and Keep Some"),
@@ -1028,25 +1067,37 @@ const familyBlacklistSettings = new FamilyBlacklistSettings(
 );
 familyImpact.append(el("div", "rule"), familyBlacklistSettings.host);
 function syncPricingPolicies(settings: Settings) {
-  const policies = settings.salesPricingPolicies;
-  saved.salesPricingFunctions = settings.salesPricingFunctions;
-  draft.salesPricingFunctions = structuredClone(settings.salesPricingFunctions);
-  saved.salesPricingPolicies = policies;
-  draft.salesPricingPolicies = structuredClone(policies);
-  pricingPolicies.render(draft.salesPricingPolicies);
-}
-const pricingPolicies = new PricingPolicySettings((base, policies, functions) => withSettingsLock(async () => {
-  const current = await readSettings();
-  if (JSON.stringify(current.salesPricingPolicies) !== JSON.stringify(base) ||
-      (functions && JSON.stringify(current.salesPricingFunctions) !== JSON.stringify(functions.base))) {
-    syncPricingPolicies(current);
-    throw new Error("Pricing policies changed in another Settings page. Reopen the policy or retry the move.");
+  for (const key of ["salesPricingFunctions", "salesPricingPolicies", "highlightPolicies", "hasHadHighlightPolicy"] as const) {
+    Object.assign(saved, { [key]: settings[key] });
+    Object.assign(draft, { [key]: structuredClone(settings[key]) });
   }
-  current.salesPricingPolicies = readPricingPolicies(policies);
-  if (functions) current.salesPricingFunctions = functions.next;
-  const stored = await saveSettings(current);
-  syncPricingPolicies(stored);
-}), () => draft);
+  pricingPolicies.render(draft.salesPricingPolicies);
+  highlightPolicies.render(draft.highlightPolicies);
+  renderHighlightControls();
+}
+function policyManager(highlights: boolean) {
+  const key = highlights ? "highlightPolicies" : "salesPricingPolicies";
+  const other = highlights ? "salesPricingPolicies" : "highlightPolicies";
+  return new ExpressionPolicySettings((base, policies, functions) => withSettingsLock(async () => {
+    const current = await readSettings();
+    if (JSON.stringify(current[key]) !== JSON.stringify(base) ||
+        (functions && JSON.stringify(current.salesPricingFunctions) !== JSON.stringify(functions.base))) {
+      syncPricingPolicies(current);
+      throw new Error("Policies changed in another Settings page. Reopen the policy or retry the move.");
+    }
+    if (functions && JSON.stringify(functions.next) !== JSON.stringify(functions.base)) {
+      const catalog = functionLibrary(highlights ? pricingCatalog : highlightCatalog, functions.next).catalog;
+      current[other] = current[other].map(policy => rewritePolicy(policy, functions.names ?? new Map()));
+      for (const policy of current[other]) validatePolicyFunctions(policy, catalog);
+      current.salesPricingFunctions = functions.next;
+    }
+    current[key] = readPricingPolicies(policies, highlights);
+    syncPricingPolicies(await saveSettings(current));
+  }), () => draft, highlights);
+}
+const pricingPolicies = policyManager(false);
+const highlightPolicies = policyManager(true);
+overlays.append(highlightPolicies.host);
 const salesSettings = new SalesSettings((update) => Object.assign(draft, update), pricingPolicies);
 const salesEnabled = sectionToggle(
   salesSettings.host,
@@ -1280,6 +1331,7 @@ groupControls({
     "warnUndercutListings",
     "showFriendInterestOverlay",
     "showQuestOverlay",
+    "showCustomHighlights", ...highlightControls.flatMap(control => [control.enabledKey, control.policyKey]),
     "showPriceWarning",
     ...warningControls.flatMap(control => [control.enabledKey, control.thresholdKey]),
     ...omitMythicControls.map(([key]) => key),
@@ -1547,6 +1599,8 @@ function renderSettings() {
   );
   statSettings.render(draft.stats);
   salesSettings.render(draft);
+  highlightPolicies.render(draft.highlightPolicies);
+  renderHighlightControls();
   for (const host of [
     general,
     socialPanel,
@@ -1914,7 +1968,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const next = parseSettings(changes[SETTINGS_KEY].newValue);
   latestStoredSettings = next;
-  if (JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies) ||
+  for (const key of ["showCustomHighlights", ...highlightControls.flatMap(control => [control.enabledKey, control.policyKey])] as const) {
+    if (draft[key] === saved[key]) Object.assign(draft, { [key]: next[key] });
+    Object.assign(saved, { [key]: next[key] });
+  }
+  renderHighlightControls();
+  if (JSON.stringify(next.highlightPolicies) !== JSON.stringify(saved.highlightPolicies) || JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies) ||
       JSON.stringify(next.salesPricingFunctions) !== JSON.stringify(saved.salesPricingFunctions))
     syncPricingPolicies(next);
   for (const key of viewKeys) {

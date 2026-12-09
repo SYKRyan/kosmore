@@ -24,11 +24,13 @@ chrome.runtime.onInstalled.addListener(() => {
     const stored = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY];
     if (stored !== undefined && (!stored || typeof stored !== "object" || !("schemaVersion" in stored) || stored.schemaVersion !== 1)) return;
     const raw = stored as Record<string, unknown> | undefined;
-    const { salesPricingPolicies, hasHadPricingPolicy } = parseSettings(raw);
-    if (raw?.hasHadPricingPolicy === hasHadPricingPolicy &&
+    const { salesPricingPolicies, hasHadPricingPolicy, highlightPolicies, hasHadHighlightPolicy, salesPricingFunctions } = parseSettings(raw);
+    if (raw?.hasHadHighlightPolicy === hasHadHighlightPolicy &&
+        JSON.stringify(raw.highlightPolicies) === JSON.stringify(highlightPolicies) &&
+        JSON.stringify(raw.salesPricingFunctions ?? []) === JSON.stringify(salesPricingFunctions) && raw?.hasHadPricingPolicy === hasHadPricingPolicy &&
         JSON.stringify(raw?.salesPricingPolicies) === JSON.stringify(salesPricingPolicies)) return;
     await chrome.storage.local.set({ [SETTINGS_KEY]: {
-      schemaVersion: 1, ...raw, salesPricingPolicies, hasHadPricingPolicy,
+      schemaVersion: 1, ...raw, salesPricingPolicies, hasHadPricingPolicy, highlightPolicies, hasHadHighlightPolicy, salesPricingFunctions,
     } });
   });
 });

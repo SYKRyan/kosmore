@@ -1,3 +1,4 @@
+import { defaultHighlightColor, validHexColor } from "./highlight-colors";
 import { SALE_MINIMUMS, validSalePrice, type SaleRarity } from "./sales-prices";
 
 export const variantMinimums = {
@@ -24,6 +25,7 @@ export interface PricingPolicy {
   isDefault: boolean;
   enabled?: boolean;
   minimums?: PolicyMinimums;
+  defaultColor?: string;
   rules: PricingRule[];
 }
 
@@ -98,6 +100,21 @@ export function includeExamplePolicy(
   return selectDefault([...policies, example]);
 }
 
+export function exampleHighlightPolicy(): PricingPolicy {
+  return {
+    id: "kosmore-highlight-example", name: "Example Policy", isDefault: true,
+    description: "Highlight shiny cards using the policy’s default color.",
+    defaultColor: defaultHighlightColor,
+    rules: [{ id: "highlight-shiny", name: "Shiny cards", enabled: true, stopProcessing: true,
+      expression: { version: 1, source: "return Card.IsShiny;" } }],
+  };
+}
+
+export function selectedHighlightPolicy(policies: PricingPolicy[], id: string) {
+  return policies.find(policy => policy.id === id && policy.enabled !== false)
+    ?? policies.find(policy => policy.isDefault && policy.enabled !== false);
+}
+
 type NamedEntry = Record<string, unknown> & { id: string; name: string };
 
 function namedEntries(value: unknown): NamedEntry[] {
@@ -118,7 +135,7 @@ function namedEntries(value: unknown): NamedEntry[] {
   });
 }
 
-export function readPricingPolicies(value: unknown): PricingPolicy[] {
+export function readPricingPolicies(value: unknown, highlights = false): PricingPolicy[] {
   return selectDefault(
     namedEntries(value).map((policy) => ({
       id: policy.id,
@@ -129,7 +146,8 @@ export function readPricingPolicies(value: unknown): PricingPolicy[] {
         }),
       isDefault: policy.isDefault === true,
       ...(policy.enabled === false && { enabled: false }),
-      ...(policy.minimums && typeof policy.minimums === "object"
+      ...(highlights && { defaultColor: validHexColor(policy.defaultColor) ? policy.defaultColor : defaultHighlightColor }),
+      ...(!highlights && policy.minimums && typeof policy.minimums === "object"
         ? {
             minimums: Object.fromEntries(
               Object.entries(policy.minimums).filter(

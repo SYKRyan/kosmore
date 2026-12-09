@@ -42,7 +42,8 @@ import {
 } from "../shared/market-preferences";
 import { Popup } from "./popup";
 import { TooltipWindowSource } from "./tooltip-window-source";
-import { CardOverlays, priceWarningForPage } from "./card-overlays";
+import { auctionFields, listingHistoryFields, nativeCardFields } from "../shared/pricing-card";
+import { CardOverlays, highlightLocation, priceWarningForPage } from "./card-overlays";
 import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
@@ -168,7 +169,7 @@ window.addEventListener("message", (event) => {
         overlays.prepareFusion(event.data.ids.filter(validCardId));
       else if (!isCollectionPage()) void client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
       const detail = CARD_DETAILS_PATH.exec(url.pathname);
-      if (settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled && event.data.data &&
+      if (((settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled) || settings.showCustomHighlights) && event.data.data &&
           (detail || url.pathname === "/api/collection")) {
         void client.cachePricingCollection(event.data.data, !!detail, event.data.startedAt).catch(() => {});
       }
@@ -183,6 +184,7 @@ window.addEventListener("message", (event) => {
           )
           .then(() => {
             overlays.refreshSaleStatus(new Set([detail[1]]));
+            if (overlays.highlightUses(...nativeCardFields)) overlays.refreshHighlights(new Set([detail[1]]));
             tooltipWindow.changed("refreshCard", new Set([detail[1]]));
             if (current?.subjectId === detail[1] && popup) void show(current);
           });
@@ -222,7 +224,7 @@ window.addEventListener("message", (event) => {
           if (ids) remainingPacks.inventory(ids);
         } catch {}
       }
-      if (event.data.kind === "opening" && pageSettings().enabled)
+      if (event.data.kind === "opening" && (pageSettings().enabled || highlightLocation(settings) === "pack"))
         void client.receivePackData(event.data).catch(() => {});
       return;
     }
@@ -255,7 +257,8 @@ function tracksSaleStatus() {
 }
 function tracksListingPrices() {
   return (
-    settings.enabled ||
+    settings.enabled || (settings.cardOverlaysEnabled && settings.showCustomHighlights &&
+      (settings.packShowHighlights || settings.collectionShowHighlights || settings.albumsShowHighlights)) ||
     (settings.salesOverlaysEnabled &&
       (settings.showSalesMyLastListing || settings.salesDiscountEnabled || settings.salesCustomPricingEnabled))
   );
@@ -319,8 +322,8 @@ function syncRelayPreferences() {
       type: RELAY_READY,
       preferences: {
         servicesCards: needsServicesCards(),
-        pricingCollection: settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled,
-        packOpenings: pageSettings().enabled,
+        pricingCollection: (settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled) || settings.showCustomHighlights,
+        packOpenings: pageSettings().enabled || highlightLocation(settings) === "pack",
         inventory: showRemainingPackCount(),
         fusion: family && settings.showFusionFamilyOverlay,
         vortex: family && settings.showVortexFamilyOverlay,
@@ -400,14 +403,15 @@ const preferencesReady = Promise.all([
   syncFusionReview();
   marketOutcomes.start();
   listenToPageRelay(saleObservations, window, false);
-  client.onHistoryLoaded((id, history, loadedAt) =>
-    historyResolver.receive(id, history, loadedAt),
-  );
+  client.onHistoryLoaded((id, history, loadedAt) => {
+    historyResolver.receive(id, history, loadedAt);
+    if (overlays.highlightUses("LastSale", "LastSaleDate")) overlays.refreshHighlights(new Set([id]));
+  });
+  overlays.setSettings(settings);
   syncRelayPreferences();
   friendTooltip.setSettings(pageSettings());
   void friendTooltip.restore();
   navigationHotkeys.start();
-  overlays.setSettings(settings);
   salesOverlays.setSettings(settings);
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
@@ -527,6 +531,7 @@ function checkUrl() {
   tooltipWindow.invalidate();
   albumPage.scan(settings.pinnedAlbumsEnabled);
   overlays.reviewRouteChanged();
+  overlays.setSettings(settings);
   syncRelayPreferences();
   const reviewChanged = syncFusionReview();
   if (packOpeningHotkeys.keepFocusOnRecap(previousUrl, current)) {
@@ -1350,6 +1355,7 @@ function applySaleChanges(next?: SaleStatusCache, before?: SaleStatusCache) {
     if (before?.copies[id]?.at !== next?.copies[id]?.at) ids.add(id);
   if (!ids.size) return;
   overlays.refreshSaleStatus(ids);
+  if (overlays.highlightUses(...listingHistoryFields, ...auctionFields)) overlays.refreshHighlights(ids);
   salesOverlays.refreshCachedPrices(ids);
   if (current && ids.has(current.subjectId)) popup?.showCachedAuction();
 }
@@ -1388,6 +1394,7 @@ client.onAccountChange(() => {
   salesOverlays.invalidate();
 });
 client.onListingsChanged(() => {
+  if (overlays.highlightUses(...listingHistoryFields)) overlays.refreshHighlights();
   tooltipWindow.changed("listings");
   popup?.invalidateListingHistory();
   salesOverlays.invalidateListings();
@@ -1397,7 +1404,7 @@ const recheckAccount = () => {
     client.displayAccount &&
     (popup?.usesPrivateData ||
       (overlays.enabled() &&
-        (settings.showOnSaleOverlay || settings.showFriendInterestOverlay)) ||
+        (settings.showOnSaleOverlay || settings.showFriendInterestOverlay || overlays.highlightUses(...nativeCardFields, ...listingHistoryFields))) ||
       (salesOverlays.enabled() && settings.salesDiscountEnabled) ||
       fusionFamily?.enabled())
   )
@@ -1426,6 +1433,7 @@ function applySettings(next: Settings) {
     popup?.setStatSettings(pageSettings());
     return;
   }
+  overlays.setSettings(settings);
   syncRelayPreferences();
   const reviewChanged = syncFusionReview();
   if (
@@ -1443,7 +1451,6 @@ function applySettings(next: Settings) {
   else if (!settings.hotkeysEnabled) packOpeningHotkeys.cancelHotkeyActions();
   if (!settings.hotkeysEnabled || !settings.hoverTooltipHotkeysEnabled)
     heldTooltipKeys.clear();
-  overlays.setSettings(settings);
   salesOverlays.setSettings(settings);
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);

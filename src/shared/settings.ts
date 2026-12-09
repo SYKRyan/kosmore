@@ -1,6 +1,6 @@
 import { readCollections } from "./collection-views";
-import { readSavedFunctions } from "./pricing-functions";
-import { includeExamplePolicy, readPricingPolicies } from "./pricing-policies";
+import { readPortableFunctions, rewritePolicy } from "./pricing-functions";
+import { exampleHighlightPolicy, includeExamplePolicy, readPricingPolicies } from "./pricing-policies";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
 import {
@@ -68,6 +68,10 @@ const baseSettings = (): Settings => ({
   autoSkipOpening: false,
   autoDismissFoundPack: false,
   showRemainingPackCount: true,
+  showCustomHighlights: false,
+  packShowHighlights: false, collectionShowHighlights: false, albumsShowHighlights: false,
+  packHighlightPolicy: "", collectionHighlightPolicy: "", albumsHighlightPolicy: "",
+  highlightPolicies: [], hasHadHighlightPolicy: false,
   packShowPriceWarning: false,
   showPriceWarning: true,
   collectionShowPriceWarning: false,
@@ -168,7 +172,18 @@ export function parseSavedSettings(value: unknown): Settings {
   if (v.popOutMode === "pictureInPicture") d.popOutMode = v.popOutMode;
   d.collectionViews = readCollections(v.collectionViews);
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
-  d.salesPricingFunctions = readSavedFunctions(v.salesPricingFunctions);
+  d.highlightPolicies = readPricingPolicies(v.highlightPolicies, true);
+  d.hasHadHighlightPolicy = v.hasHadHighlightPolicy === true || d.highlightPolicies.length > 0;
+  for (const key of ["packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy"] as const)
+    if (typeof v[key] === "string" && d.highlightPolicies.some(policy => policy.id === v[key] && policy.enabled !== false)) d[key] = v[key];
+  if (v.salesPricingFunctions !== undefined) {
+    try {
+      const {definitions, names} = readPortableFunctions(v.salesPricingFunctions);
+      d.salesPricingFunctions = definitions;
+      if (names.size) d.highlightPolicies = d.highlightPolicies.map(policy => rewritePolicy(policy, names, true));
+      if (names.size) d.salesPricingPolicies = d.salesPricingPolicies.map(policy => rewritePolicy(policy, names, true));
+    } catch { /* Invalid saved libraries fall back to the default empty library. */ }
+  }
   d.hasHadPricingPolicy = v.hasHadPricingPolicy === true || d.salesPricingPolicies.length > 0;
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);
@@ -252,6 +267,7 @@ export function parseSavedSettings(value: unknown): Settings {
     "showRemainingPackCount",
     "packShowPriceWarning",
     "packWarningOmitMythic",
+    "showCustomHighlights", "packShowHighlights", "collectionShowHighlights", "albumsShowHighlights",
     "showPriceWarning",
     "collectionShowPriceWarning",
     "collectionWarningOmitMythic",
@@ -371,6 +387,8 @@ export function parseSavedSettings(value: unknown): Settings {
 }
 export function parseSettings(value: unknown): Settings {
   const settings = parseSavedSettings(value);
+  if (!settings.hasHadHighlightPolicy) settings.highlightPolicies = [exampleHighlightPolicy()];
+  settings.hasHadHighlightPolicy = true;
   settings.salesPricingPolicies = includeExamplePolicy(settings.salesPricingPolicies, settings.hasHadPricingPolicy);
   settings.hasHadPricingPolicy ||= settings.salesPricingPolicies.length > 0;
   return settings;

@@ -54,7 +54,7 @@ import type { Result } from "../shared/messages";
 import type {
   Account,
   Album,
-  CardContext,
+  CardContext, Settings,
   CardInsights,
   KosmoraClient,
   OpeningCard,
@@ -594,24 +594,42 @@ export class GameClient implements KosmoraClient {
     await chrome.runtime.sendMessage({ op: "pricingCollectionObserved", account: owner.key, at, detail, raw });
   }
 
-  async pricingData(target: PricingCopy, fields: Set<string>, threshold: number, signal: AbortSignal): Promise<PricingData> {
+  async highlightValues(context: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal) {
+    const uses = (name: string) => fields.has("Card." + name);
+    if (!this.lastAccount && (nativeCardFields.some(uses) || listingHistoryFields.some(uses)))
+      await this.account(signal, false).catch(() => undefined);
+    signal.throwIfAborted();
+    let copyId = context.copyId;
+    if (!copyId && context.surface === "summary" && [...copyDetailFields, "CopyId", "DiscountPrice", "IsEligibleForDiscount"].some(uses))
+      copyId = await this.packCopyId(context, true, signal).catch(() => undefined);
+    const target = { ...context, copyId };
+    const data = await this.pricingData(target, fields, settings.salesDiscountThreshold, signal, false);
+    return pricingValues(target, data, settings, context.variant);
+  }
+
+  async pricingData(target: PricingCopy, fields: Set<string>, threshold: number, signal: AbortSignal, applyMinimums = true): Promise<PricingData> {
     const id = subjectId(target.subjectId), account = this.lastAccount?.key;
     const wants = (...names: string[]) => names.some(name => fields.has("Card." + name));
-    const nativeNeeded = wants("Serial","State","IsInTrade","IsAlbumLocked","IsExclusive","AcquiredAt","OwnedCopyCount","Interest","HasInterest","Readership")
-      || target.numberOne === undefined || !target.variant;
+    const nativeNeeded = wants(...nativeCardFields)
+      || (target.numberOne === undefined && (applyMinimums || wants("IsNumberOne"))) || !target.variant;
     let native = account && this.observedOwners.get(id) === account ? this.observedCards.get(id) : undefined;
     const discount = wants("DiscountPrice","IsEligibleForDiscount");
-    const market = !target.rarity || wants("Families","HasFamilies","FamilyIds","QuestIds","IsQuest","LastSale","LastSaleDate","Median","HighSale","LowSale","SaleCount","LowestListed","ActiveListingCount","HasActiveListings","LowestListingBids");
-    const [view, details, myLast, history] = await Promise.all([
-      market ? this.serviceView(id,signal,wants("LowestListed","ActiveListingCount","LowestListingBids")).catch(()=>undefined) : undefined,
-      nativeNeeded && account && !native ? this.read("/collection/"+id,signal).then(parseInsights).catch(()=>undefined) : undefined,
+    const market = (!target.rarity && (applyMinimums || wants("Rarity", "DiscountPrice"))) || wants("Families","HasFamilies","FamilyIds","QuestIds","IsQuest","LastSale","LastSaleDate","Median","HighSale","LowSale","SaleCount", ...auctionFields);
+    const path = "/collection/" + id;
+    const usesLastSale = wants("LastSale", "LastSaleDate");
+    const [view, details, myLast, history, cachedSales] = await Promise.all([
+      market ? this.serviceView(id,signal,!!account && wants(...auctionFields)).catch(()=>undefined) : undefined,
+      nativeNeeded && account && !native ? this.cached(this.reads, "expression-card:" + id, async shared => parseInsights(await this.read(path, shared)), signal, false, [path]).catch(()=>undefined) : undefined,
       wants("MyLastListing","HasMyLastListing") ? this.latestListing(id,signal).catch(()=>undefined) : undefined,
       discount && target.copyId ? this.cachedListings(id,signal).catch(()=>undefined) : undefined,
+      usesLastSale ? chrome.runtime.sendMessage({ op: "cachedMarketSales", id }).catch(() => undefined) : undefined,
     ]);
     signal.throwIfAborted();
     if (account !== this.lastAccount?.key) throw new Error("The Kosmora account changed.");
     if (details?.subjectId === id) native = details;
-    return { native, view, myLast:myLast?.startPrice, discountKnown: history?.openListingsKnown,
+    const observedSales = usesLastSale ? FINISHES.flatMap(finish => this.observedHistory.get(`${id}:${finish}`)?.sales ?? []) : [];
+    if (Array.isArray(cachedSales)) observedSales.push(...cachedSales);
+    return { native, view, observedSales, myLast:myLast?.startPrice, discountKnown: history?.openListingsKnown,
       discountBase: history?.openListingsKnown ? discountBase(history.listings, threshold) : undefined };
   }
 
@@ -625,6 +643,7 @@ export class GameClient implements KosmoraClient {
     try {
       const history = parseHistory(raw, finish);
       this.remember(this.observedHistory, `${id}:${finish}`, history);
+      if (history.sales.length) void chrome.runtime.sendMessage({ op: "marketSalesObserved", id, finish, raw }).catch(() => {});
       for (const listener of this.historyListeners) listener(id, history, Date.now());
     } catch {}
   }
@@ -1655,4 +1674,4 @@ export class GameClient implements KosmoraClient {
     });
   }
 }
-import { discountBase, type PricingCopy, type PricingData } from "../shared/pricing-card";
+import { auctionFields, copyDetailFields, listingHistoryFields, nativeCardFields, pricingValues, discountBase, type PricingCopy, type PricingData } from "../shared/pricing-card";

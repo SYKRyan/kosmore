@@ -378,6 +378,29 @@ const tooltipButton = (name = "Northern Lights") =>
     exact: true,
   });
 
+async function seedPolicyTestCard(options: Page) {
+  const stale = { ...parseServicesCard(serviceDetails("77"), "77"), name: "Archived Nebula" };
+  await options.evaluate(async card => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("kosmore.services");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(["cards", "connection"], "readwrite");
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        const connection = tx.objectStore("connection").get("current");
+        connection.onsuccess = () => tx.objectStore("cards").put({
+          card, key: JSON.stringify([connection.result?.base ?? "https://kosmore-api.syksystem.com", card.id]),
+          fetchedAt: 1, freshUntil: 2,
+        });
+      });
+    } finally { db.close(); }
+  }, stale);
+}
+
 async function pulsarSettings(update: Record<string, unknown>) {
   await worker.evaluate(async (update) => {
     const saved = (await chrome.storage.local.get("kosmore.settings"))[
@@ -9082,7 +9105,7 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   const standard = {id:"normal",name:"Standard policy",isDefault:true,rules:[base]};
   await pulsarSettings({salesCustomPricingEnabled:true, salesPricingFunctions:[
     {name:"IsNorthernLights",description:"Match the test subject",returns:"boolean",source:'return CardLabel() == "Northern Lights";'},
-    {name:"CardLabel",description:"Current subject name",returns:"text",source:"return Card.Name;"},
+    {name:"CardLabel",description:"Current subject name",returns:"text",source:'ClearAll(); SuccessMessage = "Priced by card name"; return Card.Name;'},
   ], salesPricingPolicies:[
     standard,{id:"alt",name:"Override policy",rules:[{...base,expression:{version:1,source:"return 250000;"}}]},
     {id:"off",name:"Disabled policy",enabled:false,rules:[]},
@@ -9090,11 +9113,12 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
   await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
   await expect(page.getByTestId("sell-start")).toHaveValue("6000.125");
+  await expect(page.locator("[data-kosmore-price-source]")).toHaveText("Priced by card name");
   await page.evaluate(async () => {await (await fetch("/api/collection/42")).json();});
   const options=await context.newPage();
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
-    const badges = options.locator(".pricing-list .album-count");
+    const badges = options.locator("#sales-overlay .pricing-list .album-count");
     const disabledBadge = badges.filter({hasText:"Disabled"});
     await expect(disabledBadge).toHaveCSS("color", "rgb(255, 156, 156)");
     await expect(badges.filter({hasText:"Default"})).not.toHaveCSS("color", "rgb(255, 156, 156)");
@@ -9145,21 +9169,7 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
     options.on("request",count);
     await editor.getByRole("tab",{name:"Test",exact:true}).click();
     const picker=editor.getByRole("combobox",{name:"Test card"});
-    const stale={...parseServicesCard(serviceDetails("77"),"77"),name:"Archived Nebula"};
-    await options.evaluate(async card=>{
-      const db=await new Promise<IDBDatabase>((resolve,reject)=>{
-        const request=indexedDB.open("kosmore.services");
-        request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-      });
-      try{
-        await new Promise<void>((resolve,reject)=>{
-          const tx=db.transaction(["cards","connection"],"readwrite");
-          tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
-          const connection=tx.objectStore("connection").get("current");
-          connection.onsuccess=()=>tx.objectStore("cards").put({card,key:JSON.stringify([connection.result?.base??"https://kosmore-api.syksystem.com",card.id]),fetchedAt:1,freshUntil:2});
-        });
-      }finally{db.close();}
-    },stale);
+    await seedPolicyTestCard(options);
     await picker.fill("archived neb");
     await expect(editor.getByRole("option",{name:/Archived Nebula/})).toBeVisible();
     await picker.press("ArrowDown");
@@ -9175,8 +9185,10 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
     await expect(editor.getByRole("combobox", {name:"Card.HasInterest",exact:true})).toHaveValue("true");
     await interest.fill("0");
     await expect(editor.getByRole("combobox", {name:"Card.HasInterest",exact:true})).toHaveValue("false");
-    await expect(overrideNumberOne).toBeChecked();
-    await expect(numberOne).toHaveValue("false");
+    await expect(overrideNumberOne).not.toBeChecked();
+    await expect(numberOne).toHaveValue("");
+    await overrideNumberOne.check();
+    await numberOne.selectOption("false");
     await run.click();
     await expect(editor.locator(".result-price")).toHaveText("Final price123 Kosmo");
     await numberOne.selectOption("true");
@@ -9200,10 +9212,13 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
     await editor.getByRole("option").filter({hasText:COPY_A}).click();
     await editor.getByRole("button",{name:"Run",exact:true}).click();
     await expect(editor.locator(".result-price")).toHaveText("Final price6,000.125 Kosmo");
-    await expect(editor.locator(".decision-list li")).toHaveCount(2);
+    await expect(editor.locator(".policy-result")).toContainText("Listing successPriced by card name");
+    const assigned = editor.locator(".decision-list li").filter({has: editor.page().locator("code", {hasText: /^SuccessMessage =/})});
+    await expect(assigned.locator(".changed")).toHaveText('SuccessMessage"Priced by card name"');
+    await expect(editor.locator(".rule-outcome .trace-variables dd")).toHaveText(["6000.125", "null", '"Priced by card name"']);
     await editor.getByText("Card values and overrides",{exact:true}).click();
-    await expect(overrideNumberOne).toBeChecked();
-    await expect(numberOne).toHaveValue("false");
+    await expect(overrideNumberOne).not.toBeChecked();
+    await expect(numberOne).toHaveValue("");
     await editor.getByRole("checkbox",{name:"Override Card.IsFullArt",exact:true}).check();
     await editor.getByRole("combobox",{name:"Card.IsFullArt",exact:true}).selectOption("true");
     await editor.getByRole("button",{name:"Run",exact:true}).click();
@@ -9224,6 +9239,48 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   await panel.getByRole("button",{name:"Custom Pricing",exact:true}).click();
   await expect(first.locator("input")).toHaveValue("6000.125");
   await expect(rows.last().locator("input")).toHaveValue("100000");
+  await expect(rows.locator("[data-kosmore-price-source]")).toHaveText(["Priced by card name", "Priced by card name"]);
+});
+
+test("rule failure reasons preserve listing prices and stay local to their batch row", async () => {
+  const reason = "No price for this copy";
+  const source = 'if (Card.Name == "Northern Lights") { SuccessMessage = "Price found"; return Percentage(120, 2); } FailureMessage = "No price for this copy"; return null;';
+  await pulsarSettings({salesCustomPricingEnabled:true, salesPricingPolicies:[{
+    id:"p", name:"Per copy", isDefault:true, rules:[{id:"r", name:"Check", enabled:true, expression:{version:1,source}}],
+  }, {id:"f", name:"Always unavailable", rules:[{id:"f1", name:"Explain", enabled:true, stopProcessing:true,
+    expression:{version:1,source:'return "No price for this copy";'}}]}]});
+  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+  const rows = page.locator(".bsell-row"), failed = rows.last();
+  const amount = await failed.locator("input").inputValue();
+  await page.locator("[data-kosmore-batch-prices]").getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(rows.first().locator("[data-kosmore-price-source]")).toHaveText("Price found");
+  await expect(failed.getByText(reason,{exact:true})).toBeVisible();
+  await expect(failed.locator("input")).toHaveValue(amount);
+  await expect(failed.locator("[data-kosmore-price-source]")).toHaveCount(0);
+
+  await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
+  await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(page.locator("[data-kosmore-price-source]")).toHaveText("Price found");
+  const before = await page.getByTestId("sell-start").inputValue();
+  await page.getByRole("button",{name:"Choose pricing policy"}).click();
+  await page.getByRole("menuitem",{name:"Always unavailable"}).click();
+  await expect(page.getByText(reason,{exact:true})).toBeVisible();
+  await expect(page.getByTestId("sell-start")).toHaveValue(before);
+  await expect(page.locator("[data-kosmore-price-source]")).toHaveCount(0);
+  await page.evaluate(async () => { await (await fetch("/api/collection/42")).json(); });
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    await options.getByRole("button",{name:"Edit Always unavailable"}).click();
+    const editor = options.locator(".pricing-policy-page");
+    await editor.getByRole("tab",{name:"Test",exact:true}).click();
+    await editor.getByRole("combobox",{name:"Test card"}).fill("northern");
+    await editor.getByRole("option").filter({hasText:COPY_A}).click();
+    await editor.getByRole("button",{name:"Run",exact:true}).click();
+    await expect(editor.locator(".rule-state")).toHaveText("Failure");
+    await expect(editor.locator(".policy-result")).toContainText("Listing warning" + reason);
+    await expect(editor.locator(".policy-result .trace-variables dd")).toHaveText(["null", JSON.stringify(reason), "null"]);
+  } finally { await options.close(); }
 });
 
 test("pending pricing respects a manual edit and an account switch", async () => {
@@ -9262,7 +9319,7 @@ test("pricing code editor numbers lines and highlights selections beside the sea
   try {
     await options.setViewportSize({width:1440,height:900});
     await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
-    await options.getByRole("button",{name:"New Policy"}).click();
+    await options.locator("#sales-overlay").getByRole("button",{name:"New Policy"}).click();
     await options.getByRole("button",{name:"New Rule"}).click();
     const rule=options.getByRole("dialog",{name:"New Rule"});
     await rule.getByRole("tab",{name:"Expression Editor"}).click();
@@ -9341,7 +9398,7 @@ test("pricing scripts indent branch bodies, match structural braces and fit the 
   try {
     await options.setViewportSize({width:1440,height:900});
     await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
-    await options.getByRole("button",{name:"New Policy"}).click();
+    await options.locator("#sales-overlay").getByRole("button",{name:"New Policy"}).click();
     await options.getByRole("button",{name:"New Rule"}).click();
     const rule = options.getByRole("dialog",{name:"New Rule"});
     await rule.getByRole("tab",{name:"Expression Editor"}).click();
@@ -9429,7 +9486,7 @@ test("My Functions preserves rule drafts and stages policy dependencies until Sa
   const options = await context.newPage();
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
-    await options.getByRole("button", {name:"Edit Example Policy"}).click();
+    await options.locator("#sales-overlay").getByRole("button", {name:"Edit Example Policy"}).click();
     const policy = options.locator(".pricing-policy-page");
     const rulePencil = policy.getByRole("button", {name:"Edit Undercut Active Listing"});
     await expect(rulePencil).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -9526,7 +9583,7 @@ test("My Functions preserves rule drafts and stages policy dependencies until Sa
     });
     for (const action of ["Cancel","Save"]) {
       const chooser = options.waitForEvent("filechooser");
-      await options.getByRole("button",{name:"Import Policy",exact:true}).click();
+      await options.locator("#sales-overlay").getByRole("button",{name:"Import Policy",exact:true}).click();
       await (await chooser).setFiles(path);
       await expect(policy.getByRole("heading",{name:"Import Policy"})).toBeVisible();
       expect(await savedFunctions()).toEqual([]);
@@ -9542,7 +9599,7 @@ test("pricing policies can be shared as files and reviewed before saving", async
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
     const editor = options.locator(".pricing-policy-page");
-    await options.getByRole("button", { name: "Edit Example Policy" }).click();
+    await options.locator("#sales-overlay").getByRole("button", { name: "Edit Example Policy" }).click();
     await editor.getByLabel("Policy name", { exact: true }).fill("Market fallback");
     await editor.getByRole("tab", { name: "Minimums" }).click();
     await editor.getByLabel("Shiny minimum", { exact: true }).fill("5700");
@@ -9552,14 +9609,14 @@ test("pricing policies can be shared as files and reviewed before saving", async
     expect(download.suggestedFilename()).toBe("kosmore-Market-fallback.json");
     const path = (await download.path())!;
     await editor.getByRole("button", { name: "Cancel" }).click();
-    const importButton = options.getByRole("button", { name: "Import Policy", exact: true });
+    const importButton = options.locator("#sales-overlay").getByRole("button", { name: "Import Policy", exact: true });
     const chooseFile = async () => {
       const chooser = options.waitForEvent("filechooser");
       await importButton.click();
       return chooser;
     };
     await (await chooseFile()).setFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}") });
-    await expect(options.locator(".pricing-list [role=alert]")).toHaveText("Choose a KosMore expression policy file.");
+    await expect(options.locator("#sales-overlay .pricing-list [role=alert]")).toHaveText("Choose a KosMore expression policy file.");
     await (await chooseFile()).setFiles(path);
     await expect(editor.getByLabel("Policy name", { exact: true })).toHaveValue("Market fallback");
     await expect(editor.getByRole("switch", { name: "Default", exact: true })).not.toBeChecked();
@@ -9572,7 +9629,7 @@ test("pricing policies can be shared as files and reviewed before saving", async
     await editor.getByRole("button", { name: "Save", exact: true }).click();
     await options.reload();
     await expect(options.getByRole("button", { name: "Edit Market fallback" })).toBeVisible();
-    await expect(options.getByRole("listitem").filter({ hasText: "Example Policy" }).getByText("Default", { exact: true })).toBeVisible();
+    await expect(options.locator("#sales-overlay").getByRole("listitem").filter({ hasText: "Example Policy" }).getByText("Default", { exact: true })).toBeVisible();
   } finally {
     await options.close();
   }
@@ -9759,6 +9816,8 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
     await expect(policy.getByRole("button", { name: "Move up Floor" })).toBeDisabled();
     await expect(policy.getByRole("button", { name: "Move down Recent sale" })).toBeDisabled();
     const floorRow = policy.getByRole("listitem").first();
+    await expect(floorRow.getByRole("img", { name: "Stop Processing" })).toHaveCount(0);
+    await expect(policy.getByRole("listitem").last().getByRole("img", { name: "Stop Processing" })).toBeVisible();
     const description = floorRow.locator(".pricing-description");
     await expect(description).toHaveText("Apply my minimum.\nUse the cached sale price.");
     const originalSize = options.viewportSize()!;
@@ -12816,6 +12875,327 @@ for (const [section, name, path] of [
     }
   });
 }
+
+test("custom highlights use the selected policy on collection, albums and pack recaps", async () => {
+  const options = await context.newPage();
+  const album = "https://kosmora.io/albums/highlight-fixture";
+  const albumIndex = "https://kosmora.io/albums";
+  const pack = "https://kosmora.io/packs/open?highlight-fixture=1";
+  await page.route(album, route => route.fulfill({ contentType: "text/html", body: face() }));
+  await page.route(albumIndex, route => route.fulfill({ contentType: "text/html", body: '<div class="album-fan" aria-hidden="true">' + face() + "</div>" }));
+  const summary = fixture("summary").replace(face(), '<div class="ko-new-box ko-new-on">' + face() +
+    '</div><span class="ko-new-caption">New For You</span>').replace("</main>", face() + "</main>");
+  await page.route(pack, route => route.fulfill({ contentType: "text/html", body: summary }));
+  const service = await mockServiceCard(worker, parseServicesCard(serviceDetails("42"), "42"));
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+    const group = options.locator("#card-overlays");
+    await group.getByLabel("Show Custom Highlights", {exact:true}).check();
+    const originalViewport = options.viewportSize()!;
+    const locations = group.getByRole("group", {name:"Custom highlight locations"});
+    const policies = group.getByRole("group", {name:"Highlight Policies", exact:true});
+    await expect(policies).toHaveCSS("margin-block-start", await options.locator("#sales-overlay .pricing-list").evaluate(el => getComputedStyle(el).marginBlockStart));
+    for (const width of [1280, 390]) {
+      await options.setViewportSize({width, height:originalViewport.height});
+      const boxes = await locations.getByRole("combobox").evaluateAll(selects => selects.map(select => {
+        const label = (select as HTMLSelectElement).labels![0];
+        const text = document.createRange();
+        text.selectNodeContents(label);
+        const box = select.getBoundingClientRect();
+        return {x: box.x, width: box.width, right: box.right, lines: text.getClientRects().length,
+          labelRight: text.getBoundingClientRect().right};
+      }));
+      expect(boxes).toHaveLength(3);
+      for (const box of boxes) {
+        expect(box.lines).toBe(1);
+        expect(box.labelRight).toBeLessThan(box.x);
+        expect(box.x).toBeCloseTo(boxes[0].x, 0);
+        expect(box.width).toBeCloseTo(boxes[0].width, 0);
+        expect(box.width).toBeGreaterThan(60);
+        expect(box.right).toBeLessThanOrEqual(width);
+      }
+    }
+    await options.setViewportSize(originalViewport);
+    for (const location of ["Collection", "Albums", "Pack Openings"])
+      await group.getByRole("switch", {name: "Highlight cards in " + location}).check();
+    const save = group.getByRole("button", {name:"Save", exact:true});
+    await save.click();
+    await group.getByRole("button", {name:"Edit Example Policy"}).click();
+    const editor = options.locator(".pricing-policy-page");
+    const color = editor.getByLabel("Default Highlight Color", {exact:true});
+    const swatch = editor.locator(".highlight-color-controls .highlight-color-swatch");
+    const viewport = options.viewportSize()!;
+    for (const width of [1280, 390]) {
+      await options.setViewportSize({width, height:viewport.height});
+      const input = (await color.boundingBox())!;
+      const preview = (await swatch.boundingBox())!;
+      const toggle = (await editor.getByRole("switch", {name:"Default", exact:true}).boundingBox())!;
+      const enabled = (await editor.getByRole("switch", {name:"Enabled", exact:true}).boundingBox())!;
+      const name = (await editor.getByLabel("Policy name", {exact:true}).boundingBox())!;
+      expect(input.x).toBeCloseTo(name.x, 0);
+      expect(input.width).toBeLessThan(125);
+      expect(preview.x - input.x - input.width).toBeCloseTo(4, 0);
+      expect(input.y + input.height / 2).toBeCloseTo(toggle.y + toggle.height / 2, 0);
+      expect(input.y + input.height / 2).toBeCloseTo(preview.y + preview.height / 2, 0);
+      expect(toggle.x).toBeCloseTo(enabled.x, 0);
+    }
+    await options.setViewportSize(viewport);
+    await color.fill("");
+    await expect(color).toHaveValue("#");
+    await color.press("Backspace");
+    await expect(color).toHaveValue("#");
+    await color.pressSequentially("a1zB");
+    await expect(color).toHaveValue("#a1B");
+    await expect(swatch).toHaveCSS("background-color", "rgb(170, 17, 187)");
+    await color.fill("#123456789");
+    await expect(color).toHaveValue("#12345678");
+    await color.fill("12345");
+    await expect(color).toHaveJSProperty("validationMessage", "Enter a valid hex color.");
+    await color.fill("123ABC");
+    await expect(color).toHaveValue("#123ABC");
+    await expect(editor.getByRole("list", {name:"Rules"}).getByRole("img", {name:"Stop Processing"})).toBeVisible();
+    await editor.getByRole("button", {name:"Edit Shiny cards"}).click();
+    const rule = options.getByRole("dialog", {name:"Edit Rule"});
+    await rule.getByText("+ Variable", {exact:true}).click();
+    await rule.getByRole("button", {name:"Set HighlightColor", exact:true}).click();
+    const hex = rule.getByRole("textbox", {name:"Hex color", exact:true});
+    await hex.fill("purple");
+    await expect(hex).toHaveJSProperty("validationMessage", "Enter a valid hex color.");
+    await hex.fill("#C0F");
+    await expect(hex).toHaveJSProperty("validationMessage", "");
+    await rule.getByRole("tab", {name:"Expression Editor"}).click();
+    await rule.getByLabel("Rule script", {exact:true}).fill("if (Card.IsShiny) { HighlightColor = Red(); }\nreturn true;");
+    await rule.getByRole("button", {name:"Save", exact:true}).click();
+    await editor.getByRole("tab", {name:"Test", exact:true}).click();
+    await seedPolicyTestCard(options);
+    const picker = editor.getByRole("combobox", {name:"Test card"});
+    await picker.fill("archived neb");
+    await editor.getByRole("option", {name:/Archived Nebula/}).click();
+    await editor.getByRole("button", {name:"Run", exact:true}).click();
+    const result = editor.getByRole("status").locator(".test-highlight-result");
+    await expect(result.getByText("Apply Highlight", {exact:true})).toBeVisible();
+    await expect(result.locator(".test-color-preview")).toHaveText("#123ABC");
+    await expect(result.locator(".highlight-color-swatch")).toHaveCSS("background-color", "rgb(18, 58, 188)");
+    await expect(editor.locator(".test-rule").getByRole("img", {name:"Stop Processing"})).toBeVisible();
+    await editor.getByLabel("Test finish").selectOption("veil");
+    await editor.getByRole("button", {name:"Run", exact:true}).click();
+    await expect(result.locator(".test-color-preview")).toHaveText("#FF0000");
+    await expect(result.locator(".highlight-color-swatch")).toHaveCSS("background-color", "rgb(255, 0, 0)");
+    const previewBeforeHex = await result.locator(".test-color-preview").evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node.lastChild!);
+      return node.firstElementChild!.getBoundingClientRect().right <= range.getBoundingClientRect().left;
+    });
+    expect(previewBeforeHex).toBe(true);
+    await editor.getByRole("button", {name:"Save", exact:true}).click();
+    await expect(group.getByLabel("Collection policy", {exact:true})).toHaveValue("");
+    await pulsarSettings({collectionShowPriceWarning:true, collectionWarningThreshold:0});
+    await page.goto("https://kosmora.io/collection");
+    const card = page.locator(".kc-article").first();
+    await expect(card).toHaveAttribute("data-kosmore-collection-price-warning", "");
+    await expect(card).toHaveCSS("outline-color", "rgb(18, 58, 188)");
+    await card.locator(".kc").evaluate(node => node.classList.add("kc-veil"));
+    await expect(card).toHaveCSS("outline-color", "rgb(255, 0, 0)");
+    await pulsarSettings({collectionShowHighlights:false});
+    await card.locator(".kc").evaluate(node => node.classList.remove("kc-veil"));
+    await expect(card).toHaveCSS("outline-color", "rgb(255, 69, 79)");
+    await pulsarSettings({showPriceWarning:false});
+    await page.goto(album);
+    await expect(page.locator(".kc-article")).toHaveCSS("outline-color", "rgb(18, 58, 188)");
+    await page.goto(albumIndex);
+    await expect(page.locator(".album-fan .kc-article")).toHaveCSS("outline-color", "rgb(18, 58, 188)");
+    await page.goto(pack);
+    await expect(page.locator(".ko-grid [data-kosmore-custom-highlight]")).toHaveCount(6);
+    await expect(page.locator(".ko-new-caption")).toHaveCSS("color", "rgb(18, 58, 188)");
+    expect(await page.locator(".ko-new-box").evaluate(frame => getComputedStyle(frame, "::after").borderTopColor))
+      .toBe("rgb(18, 58, 188)");
+    await expect(page.locator("main > .kc-article")).not.toHaveAttribute("data-kosmore-custom-highlight");
+    await pulsarSettings({ showPriceWarning:true, packShowPriceWarning:true, packWarningThreshold:0,
+      highlightPolicies:[{id:"decline", name:"Decline", isDefault:true, defaultColor:"#123ABC",
+        rules:[{id:"false", name:"False", enabled:true, expression:{version:1, source:"return false;"}}]}] });
+    const warned = page.locator(".ko-grid [data-kosmore-pack-price-warning]").first();
+    await expect(warned).toHaveCSS("outline-color", "rgb(255, 69, 79)");
+    await expect(warned).not.toHaveAttribute("data-kosmore-custom-highlight");
+    await pulsarSettings({showCustomHighlights:false});
+    await expect(page.locator("[data-kosmore-custom-highlight]")).toHaveCount(0);
+  } finally {
+    await service.evaluate(remove => remove());
+    await page.unroute(album);
+    await page.unroute(albumIndex);
+    await page.unroute(pack);
+    await options.close();
+  }
+});
+
+for (const kind of ["Pricing", "Highlight"] as const) {
+  test(kind + " policy duplication preserves the source and supports rarity and sale overrides", async () => {
+    const highlights = kind === "Highlight";
+    const key = highlights ? "highlightPolicies" : "salesPricingPolicies";
+    const script = "if (Matches()) { return " + (highlights ? "true" : "10") + "; }" + (highlights ? " return false;" : "");
+    const source = { id:"original", name:"Original", description:"Original description", isDefault:true,
+      ...(highlights ? {defaultColor:"#AABBCC"} : {minimums:{Epic:42}}),
+      rules:[{id:"first", name:"Match", enabled:true, stopProcessing:true, expression:{version:1, source:script}},
+        {id:"second", name:"Disabled", enabled:false}] };
+    await pulsarSettings({ [key]:[source], showCustomHighlights:true,
+      salesPricingFunctions:[{name:"Matches", description:"", returns:"boolean", source:"return Card.IsLegendary;"}] });
+    const options = await context.newPage();
+    try {
+      await options.goto(`chrome-extension://${extensionId}/options.html#${highlights ? "card-overlays" : "sales-overlay"}`);
+      const group = options.getByRole("group", {name:kind + " Policies", exact:true});
+      const duplicate = group.getByRole("button", {name:"Duplicate Original"});
+      expect(await duplicate.evaluate(b => b.nextElementSibling?.getAttribute("aria-label"))).toBe("Edit Original");
+      const editor = options.locator(".pricing-policy-page");
+      const name = editor.getByLabel("Policy name", {exact:true});
+      await duplicate.click();
+      await expect(editor.getByRole("heading", {name:"New Policy"})).toBeVisible();
+      await expect(name).toHaveValue("Copy of Original");
+      expect(await name.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart!, input.selectionEnd!))).toBe("Copy of Original");
+      await name.fill("Discard");
+      await editor.getByRole("button", {name:"Cancel", exact:true}).click();
+      await expect(duplicate).toBeFocused();
+      await expect(group.getByRole("button", {name:"Edit Discard"})).toHaveCount(0);
+      await duplicate.click();
+      await expect(editor.getByRole("switch", {name:"Default", exact:true})).not.toBeChecked();
+      await name.fill("Second");
+      await editor.getByRole("button", {name:"Edit Match", exact:true}).click();
+      const rule = options.getByRole("dialog", {name:"Edit Rule"});
+      await rule.getByRole("button", {name:"Edit condition"}).first().click();
+      await rule.getByRole("combobox", {name:"Value or operation"}).first().selectOption("field:Card.IsEpic");
+      await rule.getByRole("tab", {name:"Expression Editor"}).click();
+      await expect(rule.getByLabel("Rule script")).toHaveValue(/if \(Card\.IsEpic\)/);
+      await rule.getByLabel("Rule script").fill(script);
+      await rule.getByRole("button", {name:"Save", exact:true}).click();
+      await editor.getByRole("tab", {name:"Test", exact:true}).click();
+      await seedPolicyTestCard(options);
+      await editor.getByRole("combobox", {name:"Test card"}).fill("archived neb");
+      await editor.getByRole("option", {name:/Archived Nebula/}).click();
+      await editor.getByText("Card values and overrides", {exact:true}).click();
+      const field = (key: string) => editor.getByLabel(key, {exact:true});
+      await expect(field("Card.LastSale")).toHaveValue("6.5");
+      await field("Override Card.IsNumberOne").check();
+      await field("Card.IsNumberOne").selectOption("true");
+      await expect(field("Card.LastSale")).toHaveValue("");
+      await expect(field("Card.LastSaleDate")).toHaveValue("");
+      await field("Override Card.LastSale").check();
+      await field("Card.LastSale").fill("22");
+      await editor.getByLabel("Test finish").selectOption("veil");
+      await expect(field("Card.LastSale")).toHaveValue("22");
+      await expect(field("Card.IsNumberOne")).toHaveValue("true");
+      await editor.getByLabel("Test finish").selectOption("plain");
+      await field("Card.IsNumberOne").selectOption("false");
+      await expect(field("Card.LastSaleDate")).toHaveValue("2026-11-20T00:00:00Z");
+      await field("Override Card.LastSale").uncheck();
+      await expect(field("Card.LastSale")).toHaveValue("6.5");
+      await editor.getByRole("button", {name:"Run", exact:true}).click();
+      await expect(editor.locator(".decision-result").first()).toHaveText("True");
+      await field("Override Card.Rarity").check();
+      await field("Card.Rarity").fill("Rare");
+      await editor.getByRole("button", {name:"Run", exact:true}).click();
+      await expect(editor.locator(".decision-result").first()).toHaveText("False");
+      if (highlights) {
+        const result = editor.getByRole("status").locator(".test-highlight-result");
+        await expect(result.getByText("Don't Apply Highlight", {exact:true})).toBeVisible();
+        await expect(result.locator(".test-color-preview")).toHaveText("#AABBCC");
+      }
+      await editor.getByRole("button", {name:"Save", exact:true}).click();
+      await expect(group.getByRole("button", {name:"Edit Second"})).toBeVisible();
+      const policies = await worker.evaluate(async (highlights) => {
+        const saved = (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as import("../../src/shared/types").Settings;
+        return highlights ? saved.highlightPolicies : saved.salesPricingPolicies;
+      }, highlights);
+      const original = policies.find((p: {id:string}) => p.id === source.id);
+      const copy = policies.at(-1)!;
+      expect(original).toMatchObject(source);
+      expect(copy).toMatchObject({...source, id:expect.any(String), name:"Second", isDefault:false,
+        rules:source.rules.map(rule => ({...rule, id:expect.any(String)}))});
+      expect(copy.id).not.toBe(source.id);
+      expect(copy.rules.map((r: {id:string}) => r.id)).not.toContain("first");
+      expect(copy.rules.map((r: {id:string}) => r.id)).not.toContain("second");
+    } finally { await options.close(); }
+  });
+}
+
+test("an observed #1 sale supplies the same confirmed price for a live copy and its policy test", async () => {
+  const id = "1478";
+  const native = card(id);
+  native.name = "Number One Fixture";
+  const policy = {id:"last", name:"Last matching sale", isDefault:true, rules:[{id:"r",name:"Price",
+    enabled:true, expression:{version:1, source:"return Card.LastSale;"}}]};
+  const service = await mockServiceCard(worker, parseServicesCard(serviceDetails(id), id));
+  const detailPath = "**/api/collection/" + id;
+  const historyPath = "**/api/cards/" + id + "/prices?finish=plain";
+  const sellUrl = "https://kosmora.io/market/sell?subject=" + id + "&instance=" + COPY_A;
+  const data = prices(2);
+  const soldAt = "2026-10-08T20:15:00Z";
+  Object.assign(data.prices.sales[0], {numberOne:true, price:"7300000000", soldAt});
+  Object.assign(data.prices.sales[1], {numberOne:false, price:"8000000", soldAt:"2026-11-11T12:00:00Z"});
+  let requests = 0;
+  await page.route(detailPath, route => route.fulfill({json:{...native, copies:native.copies.map(copy => ({...copy, serial:1, numberOne:true}))}}));
+  await page.route(historyPath, route => { requests++; return route.fulfill({json:data}); });
+  const options = await context.newPage();
+  try {
+    await pulsarSettings({salesOverlaysEnabled:true, salesCustomPricingEnabled:true, salesPricingPolicies:[policy]});
+    await page.goto("https://kosmora.io/collection");
+    await page.evaluate(async id => {
+      await (await fetch("/api/collection/" + id)).json();
+      await (await fetch("/api/cards/" + id + "/prices?finish=plain")).json();
+    }, id);
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    await options.getByRole("button", {name:"Edit Last matching sale"}).click();
+    await options.getByRole("tab", {name:"Test", exact:true}).click();
+    const picker = options.getByRole("combobox", {name:"Test card"});
+    await picker.fill("number one fixture");
+    await options.getByRole("option").filter({hasText:COPY_A}).click();
+    await options.getByText("Card values and overrides", {exact:true}).click();
+    await expect(options.getByLabel("Card.IsNumberOne", {exact:true})).toHaveValue("true");
+    await expect(options.getByLabel("Override Card.IsNumberOne", {exact:true})).not.toBeChecked();
+    await expect(options.getByLabel("Card.LastSale", {exact:true})).toHaveValue("7300");
+    await expect(options.getByLabel("Card.LastSaleDate", {exact:true})).toHaveValue(soldAt);
+    await page.route(sellUrl, route => route.fulfill({contentType:"text/html",
+      body:singleSellFixture(id).replace("<h3", '<span class="kc-no1">#1</span><h3')}));
+    await page.goto(sellUrl);
+    await page.getByRole("button", {name:"Custom Pricing", exact:true}).click();
+    await expect(page.getByTestId("sell-start")).toHaveValue("7300");
+    expect(requests).toBe(1);
+  } finally {
+    await options.close();
+    await page.unroute(detailPath);
+    await page.unroute(historyPath);
+    await page.unroute(sellUrl);
+    await service.evaluate(remove => remove());
+  }
+});
+
+test("renaming a compatible function from Highlights updates both policy libraries", async () => {
+  const expression = (source: string) => ({ version: 1, source });
+  const helper = (name: string, source: string) => ({ name, source, returns:"boolean", description:"" });
+  const policy = (name: string, source: string) => ({ name, id:name, isDefault:true,
+    rules:[{id:"rule", name:"Check", enabled:true, expression:expression(source)}] });
+  await pulsarSettings({
+    salesPricingFunctions:[helper("Matches", "return Card.IsShiny;"), helper("PriceOnly", "return !IsNull(CurrentPrice);")],
+    salesPricingPolicies:[policy("Sale", "if (Matches()) { return 10; }")],
+    highlightPolicies:[{...policy("Glow", "return Matches();"), defaultColor:"#ABC"}],
+  });
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+    await options.locator("#card-overlays").getByRole("button", {name:"Edit Glow"}).click();
+    await options.getByRole("button", {name:"Edit Check"}).click();
+    const rule = options.getByRole("dialog", {name:"Edit Rule", exact:true});
+    await rule.getByRole("tab", {name:"Expression Editor"}).click();
+    await expect(rule.getByRole("button", {name:"Edit function PriceOnly"})).toHaveCount(0);
+    await rule.getByRole("button", {name:"Edit function Matches"}).click();
+    const edit = options.getByRole("dialog", {name:"Edit Function", exact:true});
+    await edit.getByLabel("Function name", {exact:true}).fill("ShinyCopy");
+    await edit.getByRole("button", {name:"Save", exact:true}).click();
+    await expect(rule.getByLabel("Rule script")).toHaveValue("return ShinyCopy();");
+    const saved = await worker.evaluate(async () => {
+      const s = (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as import("../../src/shared/types").Settings;
+      return [s.salesPricingPolicies, s.highlightPolicies].map(policies => policies[0].rules[0].expression?.source);
+    });
+    expect(saved).toEqual(["if (ShinyCopy()) { return 10; }", "return ShinyCopy();"]);
+  } finally { await options.close(); }
+});
 
 test("Collection and Albums price warnings have separate switches and finish thresholds", async () => {
   const details = serviceDetails("42");

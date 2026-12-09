@@ -1,13 +1,14 @@
 import {
   FINISH_LABEL,
   type CardInsights,
+  type MarketSale,
   type OwnedCopy,
   type Settings,
   type Variant,
 } from "./types";
-import { decimal, type Values } from "./expression-values";
+import { decimal, rarityFlags, type Values } from "./expression-values";
 import { finishOf } from "./sale-observations";
-import { latestSale } from "./last-sale";
+import { policyLastSale } from "./last-sale";
 import { summarizeAuctions } from "./auction-summary";
 import {
   discountedSalePrice,
@@ -16,6 +17,12 @@ import {
 } from "./sales-prices";
 import type { CardView } from "./services";
 import type { TrackedListing } from "../kosmora/my-listings";
+
+// These card fields draw on the same data sources in both policy runners.
+export const copyDetailFields = ["Serial", "State", "IsInTrade", "IsAlbumLocked", "IsExclusive", "AcquiredAt"] as const;
+export const nativeCardFields = [...copyDetailFields, "OwnedCopyCount", "Interest", "HasInterest", "Readership"] as const;
+export const listingHistoryFields = ["MyLastListing", "HasMyLastListing", "DiscountPrice", "IsEligibleForDiscount"] as const;
+export const auctionFields = ["LowestListed", "ActiveListingCount", "HasActiveListings", "LowestListingBids"] as const;
 
 export interface PricingCopy {
   subjectId: string;
@@ -27,6 +34,7 @@ export interface PricingCopy {
   serial?: number;
 }
 export interface PricingData {
+  observedSales?: MarketSale[];
   native?: CardInsights;
   view?: CardView;
   myLast?: string;
@@ -61,6 +69,7 @@ export function pricingValues(
   target: PricingCopy,
   data: PricingData,
   settings: Settings,
+  displayedVariant?: Variant,
 ): Values {
   const native = data.native,
     card = data.view?.card;
@@ -68,13 +77,11 @@ export function pricingValues(
     (c) => c.id.toLowerCase() === target.copyId?.toLowerCase(),
   );
   const serial = copy?.serial ?? target.serial;
-  const variant =
-    copy?.finishKnown !== false
-      ? (copy?.variant ?? target.variant)
-      : target.variant;
+  const variant = displayedVariant ?? (copy?.finishKnown !== false ? copy?.variant ?? target.variant : target.variant);
   const finish = variant && finishOf(variant);
-  const history = finish && card?.markets[finish],
-    sale = history && latestSale(history);
+  const numberOne = copy?.numberOne ?? (serial !== undefined ? serial === 1 : target.numberOne);
+  const history = finish && card?.markets[finish];
+  const sale = policyLastSale(finish, numberOne, history, data.observedSales);
   const auctions =
     finish &&
     data.view &&
@@ -97,9 +104,7 @@ export function pricingValues(
     IsStandard: variant && !variant.fullArt && !variant.veil,
     IsShiny: variant?.veil,
     IsFullArt: variant?.fullArt,
-    IsNumberOne:
-      copy?.numberOne ??
-      (serial !== undefined ? serial === 1 : target.numberOne),
+    IsNumberOne: numberOne,
     Serial: scaled(serial),
     State: copy?.state,
     IsInTrade: flag("inTrade"),
@@ -140,7 +145,7 @@ export function pricingValues(
   const values = Object.fromEntries(
     Object.entries(result).map(([k, v]) => ["Card." + k, v ?? null]),
   );
-  return { ...values, ...availabilityFields(values) };
+  return { ...values, ...availabilityFields(values), ...rarityFlags(rarity) };
 }
 export function targetCopy(native: CardInsights, copy: OwnedCopy): PricingCopy {
   return {
