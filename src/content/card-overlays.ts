@@ -43,6 +43,15 @@ export function highlightLocation(settings?: Settings, path = location.pathname)
   if (path === "/packs/open" && settings.packOpeningsEnabled && settings.packShowHighlights) return "pack";
   if (/^\/collection\/?$/.test(path) && settings.collectionShowHighlights) return "collection";
   if (/^\/albums(?:\/[^/]+)?\/?$/.test(path) && settings.albumsShowHighlights) return "albums";
+  if (isFusionPage(path) && settings.fusionSettingsEnabled &&
+      (settings.fusionPreviewShowHighlights || settings.fusionResultsShowHighlights)) return "fusion";
+}
+type HighlightLocation = Exclude<ReturnType<typeof highlightLocation>, "fusion" | undefined> | "fusionPreview" | "fusionResults";
+type Highlight = ReturnType<typeof preparePolicy>;
+
+function fusionHighlightLocation(root: HTMLElement) {
+  if (root.closest('.fu-result,.fh-grid,[data-testid="fusion-haul"],[aria-label="Fusion results" i]')) return "fusionResults";
+  if (root.closest(`${FUSION_REVIEW_GRID},.mf-peek,.fu-slots`)) return "fusionPreview";
 }
 interface OverlayPosition {
   element: HTMLElement;
@@ -56,6 +65,7 @@ interface Entry {
   visible: boolean;
   cachePriority?: "checking" | "fresh";
   previewOnly: boolean;
+  highlight?: Highlight;
   done: boolean;
   hasRenderedResult?: boolean;
   reviewPrepainted?: boolean;
@@ -166,7 +176,7 @@ function restorePosition(previous?: OverlayPosition) {
 export class CardOverlays {
   private provider: CardSignalProvider;
   private settings?: Settings;
-  private highlight?: ReturnType<typeof preparePolicy>;
+  private highlights = new Map<HighlightLocation, Highlight>();
   private highlightRevision = "";
   private warningThresholds = { [FUSION_WARNING]: 0n, [PACK_WARNING]: 0n, [COLLECTION_WARNING]: 0n, [ALBUMS_WARNING]: 0n };
   private entries = new Map<HTMLElement, Entry>();
@@ -452,23 +462,28 @@ export class CardOverlays {
     }
   }
   highlightUses(...names: string[]) {
-    return names.some(name => this.highlight?.fields.has("Card." + name));
+    return [...this.highlights.values()].some(policy => names.some(name => policy.fields.has("Card." + name)));
   }
   refreshHighlights(ids?: ReadonlySet<string>) {
-    if (!this.highlight) return;
+    if (!this.highlights.size) return;
     if (ids) this.refreshCards(ids);
     else this.invalidate(false);
   }
   private updateHighlight(settings?: Settings) {
     const location = highlightLocation(settings);
-    const policy = settings && location && selectedHighlightPolicy(settings.highlightPolicies, settings[`${location}HighlightPolicy`]);
-    const revision = policy && settings ? JSON.stringify([location, policy, settings.salesPricingFunctions,
+    const locations: HighlightLocation[] = location === "fusion" ? ["fusionPreview", "fusionResults"] : location ? [location] : [];
+    const policies = locations.flatMap(key => {
+      if (!settings?.[`${key}ShowHighlights`]) return [];
+      const policy = selectedHighlightPolicy(settings.highlightPolicies, settings[`${key}HighlightPolicy`]);
+      return policy ? [[key, policy] as const] : [];
+    });
+    const revision = policies.length && settings ? JSON.stringify([policies, settings.salesPricingFunctions,
       settings.salesDiscountThreshold, settings.salesDiscountMode, settings.salesDiscountAmount]) : "";
     if (revision === this.highlightRevision) return false;
     this.highlightRevision = revision;
-    this.highlight = undefined;
-    if (policy && settings) {
-      try { this.highlight = preparePolicy(policy, settings.salesPricingFunctions, highlightCatalog); }
+    this.highlights.clear();
+    for (const [key, policy] of policies) {
+      try { this.highlights.set(key, preparePolicy(policy, settings!.salesPricingFunctions, highlightCatalog)); }
       catch { /* Invalid stored functions leave the regular price warning available. */ }
     }
     return true;
@@ -643,8 +658,8 @@ export class CardOverlays {
   }
   enabled() {
     const warning = priceWarningForPage(this.settings);
-    const highlight = this.highlight && highlightLocation(this.settings);
-    return this.cardIndicatorsEnabled() || (highlight === "pack" ? !!this.summaryStatus : !!highlight) || (warning === PACK_WARNING ? !!this.summaryStatus : !!warning);
+    const highlightsEnabled = this.highlights.has("pack") ? !!this.summaryStatus : this.highlights.size > 0;
+    return this.cardIndicatorsEnabled() || highlightsEnabled || (warning === PACK_WARNING ? !!this.summaryStatus : !!warning);
   }
   private warningForEntry(entry: Entry) {
     const warning = priceWarningForPage(this.settings);
@@ -669,14 +684,22 @@ export class CardOverlays {
       this.updateSummaryStatus();
       return;
     }
-    const location = this.highlight && highlightLocation(this.settings);
-    const summaryOnly = (priceWarningForPage(this.settings) === PACK_WARNING || location === "pack") && !this.cardIndicatorsEnabled();
-    const albumWarnings = priceWarningForPage(this.settings) === ALBUMS_WARNING || location === "albums";
+    const location = this.highlights.size ? highlightLocation(this.settings) : undefined;
+    const warning = priceWarningForPage(this.settings);
+    const summaryOnly = (warning === PACK_WARNING || location === "pack") && !this.cardIndicatorsEnabled();
+    const albumWarnings = warning === ALBUMS_WARNING || location === "albums";
+    const fusionHighlightsOnly = location === "fusion" && !warning && !this.cardIndicatorsEnabled();
+    const highlightFor = (root: HTMLElement) => {
+      const key = location === "fusion" ? fusionHighlightLocation(root) : location;
+      return key && this.highlights.get(key);
+    };
     const targets = new Map<HTMLElement, CardContext>();
     const discovered = new Set<string>();
     for (const scope of !changes || changes.full ? [document] : changes.roots)
       for (const root of cardOverlayCandidates(document, scope)) {
         yield;
+        const highlight = highlightFor(root);
+        if (fusionHighlightsOnly && !highlight) continue;
         const context = overlayContext(root, document, albumWarnings);
         if (context?.variant.fullArt && this.settings?.disableCardOverlaysOnFullArts) continue;
         if (context && (!summaryOnly || (context.surface === "summary" && this.summaryStatus?.grid.contains(root)))) {
@@ -685,12 +708,12 @@ export class CardOverlays {
           const reviewGrid = isFusionPage() && root.closest(FUSION_REVIEW_GRID);
           if (reviewGrid) {
             const previous = this.entries.get(root);
-            if (previous && previous.key !== contextKey(context)) {
+            if (previous && (previous.key !== contextKey(context) || previous.highlight !== highlight)) {
               this.remove(previous);
               this.entries.delete(root);
             }
             if (!this.entries.has(root)) {
-              const entry = this.register(root, context, false);
+              const entry = this.register(root, context, false, highlight);
               this.observeReview(entry, reviewGrid);
               // Paint the first screen during discovery. The observer follows the
               // actual scrollport and prepares the next screen as the user moves.
@@ -713,6 +736,7 @@ export class CardOverlays {
       if (
         !next ||
         (summaryOnly && !this.isSummaryEntry(entry)) ||
+        entry.highlight !== highlightFor(root) ||
         contextKey(next) !== entry.key ||
         entry.previewOnly !== (albumWarnings && !!root.closest('.album-fan[aria-hidden="true"]'))
       ) {
@@ -721,7 +745,7 @@ export class CardOverlays {
         continue;
       }
       if (next.rarity !== entry.context.rarity || next.name !== entry.context.name) {
-        if (this.highlight) {
+        if (entry.highlight) {
           entry.done = false;
           entry.request?.abort();
           if (this.shouldLoad(entry)) this.queue.add(entry);
@@ -743,15 +767,15 @@ export class CardOverlays {
     for (const [root, context] of targets) {
       yield;
       if (!root.isConnected || this.entries.has(root)) continue;
-      const entry = this.register(root, context, albumWarnings && !!root.closest('.album-fan[aria-hidden="true"]'));
+      const entry = this.register(root, context, albumWarnings && !!root.closest('.album-fan[aria-hidden="true"]'), highlightFor(root));
       if (isCollectionPage()) this.lookAhead.observe(root);
       if (this.isSummaryEntry(entry)) this.queue.add(entry);
     }
     this.pump();
     this.updateSummaryStatus();
   }
-  private register(root: HTMLElement, context: CardContext, previewOnly: boolean) {
-    const entry: Entry = { root, context, key: contextKey(context), visible: false, previewOnly, done: false };
+  private register(root: HTMLElement, context: CardContext, previewOnly: boolean, highlight?: Highlight) {
+    const entry: Entry = { root, context, key: contextKey(context), visible: false, previewOnly, highlight, done: false };
     this.entries.set(root, entry);
     if (!isCollectionPage() && !previewOnly && this.settings?.cardOverlaysEnabled && this.settings.showOnSaleOverlay)
       this.renderSaleStatus(entry);
@@ -942,7 +966,7 @@ export class CardOverlays {
     const progressive = !entry.host;
     let frame = 0;
     let latest: CardSignals;
-    const highlight = this.highlight;
+    const highlight = entry.highlight;
     const evaluateHighlight = async () => {
       if (!highlight || (highlightLocation(settings) === "pack" && !this.isSummaryEntry(entry))) return;
       const values = this.client.highlightValues

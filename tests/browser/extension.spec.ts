@@ -12905,7 +12905,7 @@ test("custom highlights use the selected policy on collection, albums and pack r
         return {x: box.x, width: box.width, right: box.right, lines: text.getClientRects().length,
           labelRight: text.getBoundingClientRect().right};
       }));
-      expect(boxes).toHaveLength(3);
+      expect(boxes).toHaveLength(5);
       for (const box of boxes) {
         expect(box.lines).toBe(1);
         expect(box.labelRight).toBeLessThan(box.x);
@@ -13024,6 +13024,56 @@ test("custom highlights use the selected policy on collection, albums and pack r
     await page.unroute(albumIndex);
     await page.unroute(pack);
     await options.close();
+  }
+});
+
+test("Fusion Preview and Fusion Results save and apply independent highlight policies", async () => {
+  const url = "https://kosmora.io/fusion?highlight-fixture=1";
+  const card = face();
+  const body = `<style>main{display:grid;grid-template-columns:repeat(4,1fr)}.kc-img{width:40px;height:60px}</style>
+    <main><div class="fu-slots">${card}</div><div class="mf-peek">${card}</div>
+    <ul data-testid="mf-list"><li>${card}</li></ul><div class="fu-result">${card}</div>
+    <div class="fh-grid">${card}</div><div class="mf-scene">${card}</div>${card}</main>`;
+  await page.route(url, route => route.fulfill({contentType:"text/html", body}));
+  const options = await context.newPage();
+  try {
+    const policy = (id: string, defaultColor: string) => ({id, name:id, defaultColor,
+      isDefault:id === "Red", rules:[{id:"match", name:"Match", enabled:true, expression:{version:1, source:"return true;"}}]});
+    await pulsarSettings({showCustomHighlights:true, showPriceWarning:false,
+      showQuestOverlay:false, showSaleHistoryOverlay:false, showOnSaleOverlay:false,
+      showActiveAuctionsOverlay:false, showFriendInterestOverlay:false,
+      highlightPolicies:[policy("Red", "#FF0000"), policy("Blue", "#0000FF")]});
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+    const group = options.locator("#card-overlays");
+    const preview = group.getByLabel("Fusion Preview policy", {exact:true});
+    const results = group.getByLabel("Fusion Results policy", {exact:true});
+    await expect(preview).toBeDisabled();
+    await expect(results).toBeDisabled();
+    await group.getByRole("switch", {name:"Highlight cards in Fusion Preview"}).check();
+    await group.getByRole("switch", {name:"Highlight cards in Fusion Results"}).check();
+    await preview.selectOption("Red");
+    await results.selectOption("Blue");
+    await group.getByRole("button", {name:"Save", exact:true}).click();
+    await page.goto(url);
+    const glow = "[data-kosmore-custom-highlight]";
+    for (const selector of [".fu-slots", ".mf-peek", '[data-testid="mf-list"]'])
+      await expect(page.locator(selector).locator(glow)).toHaveCSS("outline-color", "rgb(255, 0, 0)");
+    for (const selector of [".fu-result", ".fh-grid"])
+      await expect(page.locator(selector).locator(glow)).toHaveCSS("outline-color", "rgb(0, 0, 255)");
+    await expect(page.locator(glow)).toHaveCount(5);
+    await page.locator(".mf-peek .kc-article").evaluate(root => document.querySelector(".fh-grid")!.append(root));
+    await expect(page.locator(".fh-grid .kc-article").nth(1)).toHaveCSS("outline-color", "rgb(0, 0, 255)");
+    await pulsarSettings({fusionPreviewShowHighlights:false});
+    await expect(page.locator(glow)).toHaveCount(3);
+    await options.reload();
+    await expect(preview).toBeDisabled();
+    await expect(preview).toHaveValue("Red");
+    await expect(results).toHaveValue("Blue");
+    await pulsarSettings({fusionSettingsEnabled:false});
+    await expect(page.locator(glow)).toHaveCount(0);
+  } finally {
+    await options.close();
+    await page.unroute(url);
   }
 });
 

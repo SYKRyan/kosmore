@@ -70,7 +70,9 @@ const baseSettings = (): Settings => ({
   showRemainingPackCount: true,
   showCustomHighlights: false,
   packShowHighlights: false, collectionShowHighlights: false, albumsShowHighlights: false,
+  fusionPreviewShowHighlights: false, fusionResultsShowHighlights: false,
   packHighlightPolicy: "", collectionHighlightPolicy: "", albumsHighlightPolicy: "",
+  fusionPreviewHighlightPolicy: "", fusionResultsHighlightPolicy: "",
   highlightPolicies: [], hasHadHighlightPolicy: false,
   packShowPriceWarning: false,
   showPriceWarning: true,
@@ -174,7 +176,8 @@ export function parseSavedSettings(value: unknown): Settings {
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
   d.highlightPolicies = readPricingPolicies(v.highlightPolicies, true);
   d.hasHadHighlightPolicy = v.hasHadHighlightPolicy === true || d.highlightPolicies.length > 0;
-  for (const key of ["packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy"] as const)
+  for (const key of ["packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy",
+    "fusionPreviewHighlightPolicy", "fusionResultsHighlightPolicy"] as const)
     if (typeof v[key] === "string" && d.highlightPolicies.some(policy => policy.id === v[key] && policy.enabled !== false)) d[key] = v[key];
   if (v.salesPricingFunctions !== undefined) {
     try {
@@ -268,6 +271,7 @@ export function parseSavedSettings(value: unknown): Settings {
     "packShowPriceWarning",
     "packWarningOmitMythic",
     "showCustomHighlights", "packShowHighlights", "collectionShowHighlights", "albumsShowHighlights",
+    "fusionPreviewShowHighlights", "fusionResultsShowHighlights",
     "showPriceWarning",
     "collectionShowPriceWarning",
     "collectionWarningOmitMythic",

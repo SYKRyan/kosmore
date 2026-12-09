@@ -98,8 +98,11 @@ describe("highlight rules", () => {
     const second = { ...policy(), id: "second" };
     for (const [id, expected] of [["", "second"], ["first", "first"], ["missing", "second"]])
       expect(selectedHighlightPolicy([first, second], id)?.id).toBe(expected);
-    const saved = parseSettings({...settings, highlightPolicies: [{...first, enabled:false}, second], albumsHighlightPolicy:"first"});
+    const saved = parseSettings({...settings, highlightPolicies: [{...first, enabled:false}, second],
+      albumsHighlightPolicy:"first", fusionPreviewHighlightPolicy:"first", fusionResultsHighlightPolicy:"second"});
     expect(saved.albumsHighlightPolicy).toBe("");
+    expect(saved.fusionPreviewHighlightPolicy).toBe("");
+    expect(saved.fusionResultsHighlightPolicy).toBe("second");
     expect(parseSettings({...settings, highlightPolicies: []}).highlightPolicies).toEqual([]);
     const legacy = snapshotOverlays(settings);
     const {collectionShowHighlights, showCustomHighlights, collectionHighlightPolicy, ...old} = legacy;
@@ -109,8 +112,13 @@ describe("highlight rules", () => {
   it("merges policies and their conflicting functions together and replaces both on restore", async () => {
     const p = policy("return Shared();");
     const imported = createBackup({ [SETTINGS_KEY]: {...settings, highlightPolicies: [p],
-      collectionHighlightPolicy: p.id, salesPricingFunctions: [helper("Shared", "return true;")]} }, "2.2.2");
-    const local = {...settings, highlightPolicies: [{...p, id:"local"}], salesPricingFunctions: [helper("Shared", "return false;")]};
+      collectionHighlightPolicy: p.id, fusionResultsShowHighlights: true, fusionResultsHighlightPolicy: p.id,
+      salesPricingFunctions: [helper("Shared", "return true;")]} }, "2.2.2");
+    // Older backups can omit either Fusion location.
+    Reflect.deleteProperty(imported.settings, "fusionPreviewHighlightPolicy");
+    Reflect.deleteProperty(imported.settings, "fusionPreviewShowHighlights");
+    const local = {...settings, highlightPolicies: [{...p, id:"local"}], fusionPreviewShowHighlights:true,
+      fusionPreviewHighlightPolicy:"local", salesPricingFunctions: [helper("Shared", "return false;")]};
     for (const mode of ["merge", "replace"] as const) {
       const stored: StoredValues = {[SETTINGS_KEY]: local};
       await applyImport(prepareImport(imported, mode, stored), {
@@ -121,6 +129,10 @@ describe("highlight rules", () => {
       const result = parseSettings(stored[SETTINGS_KEY]);
       expect(result.highlightPolicies.map(policy => policy.id)).toEqual(mode === "merge" ? ["test", "local"] : ["test"]);
       expect(result.collectionHighlightPolicy).toBe("test");
+      expect(result.fusionResultsHighlightPolicy).toBe("test");
+      expect(result.fusionResultsShowHighlights).toBe(true);
+      expect(result.fusionPreviewHighlightPolicy).toBe(mode === "merge" ? "local" : "");
+      expect(result.fusionPreviewShowHighlights).toBe(mode === "merge");
       expect(execute(result.highlightPolicies[0], result.salesPricingFunctions).color).toBe("#06AF");
     }
   });

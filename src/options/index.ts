@@ -934,7 +934,10 @@ const showCustomHighlights = checkboxSetting("show-custom-highlights", "Show Cus
     highlightLocations.disabled = !checked;
   });
 overlays.append(highlightLocations);
-const highlightControls = ([["pack", "Pack Openings"], ["collection", "Collection"], ["albums", "Albums"]] as const)
+const highlightControls = ([
+  ["pack", "Pack Openings"], ["collection", "Collection"], ["albums", "Albums"],
+  ["fusionPreview", "Fusion Preview"], ["fusionResults", "Fusion Results"],
+] as const)
   .map(([location, label]) => {
     const enabledKey = `${location}ShowHighlights` as const;
     const policyKey = `${location}HighlightPolicy` as const;

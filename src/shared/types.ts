@@ -174,9 +174,13 @@ export interface Settings extends ViewSwitches {
   packShowHighlights: boolean;
   collectionShowHighlights: boolean;
   albumsShowHighlights: boolean;
+  fusionPreviewShowHighlights: boolean;
+  fusionResultsShowHighlights: boolean;
   packHighlightPolicy: string;
   collectionHighlightPolicy: string;
   albumsHighlightPolicy: string;
+  fusionPreviewHighlightPolicy: string;
+  fusionResultsHighlightPolicy: string;
   highlightPolicies: import("./pricing-policies").PricingPolicy[];
   hasHadHighlightPolicy: boolean;
   packShowPriceWarning: boolean;

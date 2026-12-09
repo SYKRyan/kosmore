@@ -40,7 +40,9 @@ const ACCOUNT = /^[a-z0-9_]{1,24}$/;
 const highlightSettingsKeys = [
   "highlightPolicies", "hasHadHighlightPolicy", "showCustomHighlights",
   "packShowHighlights", "collectionShowHighlights", "albumsShowHighlights",
+  "fusionPreviewShowHighlights", "fusionResultsShowHighlights",
   "packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy",
+  "fusionPreviewHighlightPolicy", "fusionResultsHighlightPolicy",
 ] as const;
 
 const FRIEND_KEY = /^kosmore\.friend\.([a-z0-9_]{1,24})\.([a-z0-9_]{1,24})$/;
@@ -122,7 +124,8 @@ function backupSettings(value: unknown): Settings {
   if (Object.hasOwn(raw, "highlightPolicies") &&
       stable(raw.highlightPolicies) !== stable(readPricingPolicies(raw.highlightPolicies, true)))
     throw new Error("Invalid highlight policies. Check the names, default color, and rules.");
-  for (const key of ["packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy"])
+  for (const key of ["packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy",
+    "fusionPreviewHighlightPolicy", "fusionResultsHighlightPolicy"])
     if (Object.hasOwn(raw, key) && typeof raw[key] !== "string") throw new Error("Invalid highlight policy selection.");
   for (const [policies, base] of [[readPricingPolicies(raw.salesPricingPolicies), pricingCatalog],
     [readPricingPolicies(raw.highlightPolicies, true), highlightCatalog]] as const) {

@@ -258,7 +258,8 @@ function tracksSaleStatus() {
 function tracksListingPrices() {
   return (
     settings.enabled || (settings.cardOverlaysEnabled && settings.showCustomHighlights &&
-      (settings.packShowHighlights || settings.collectionShowHighlights || settings.albumsShowHighlights)) ||
+      (settings.packShowHighlights || settings.collectionShowHighlights || settings.albumsShowHighlights ||
+        settings.fusionPreviewShowHighlights || settings.fusionResultsShowHighlights)) ||
     (settings.salesOverlaysEnabled &&
       (settings.showSalesMyLastListing || settings.salesDiscountEnabled || settings.salesCustomPricingEnabled))
   );
