@@ -42,8 +42,8 @@ import {
 } from "../shared/market-preferences";
 import { Popup } from "./popup";
 import { TooltipWindowSource } from "./tooltip-window-source";
-import { auctionFields, listingHistoryFields, nativeCardFields } from "../shared/pricing-card";
-import { CardOverlays, highlightLocation, priceWarningForPage } from "./card-overlays";
+import { auctionFields, listingHistoryFields } from "../shared/pricing-card";
+import { CardOverlays, priceWarningForPage } from "./card-overlays";
 import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
@@ -120,6 +120,7 @@ const fusionFamily = FAMILY_IMPACT_AVAILABLE
 fusionFamily?.start();
 const tooltipButtons = new TooltipButtons(openFromButton);
 tooltipButtons.start();
+let identityRevision = 0;
 const marketOutcomes = new MarketOutcomes(saleObservations);
 const historyResolver = new HistoryResolver(saleObservations);
 window.addEventListener("message", (event) => {
@@ -149,7 +150,6 @@ window.addEventListener("message", (event) => {
     }
     if (event.data.type === RELAY_CARDS) {
       if (
-        !needsServicesCards() ||
         typeof event.data.path !== "string" ||
         !Array.isArray(event.data.ids) ||
         event.data.ids.length > 500
@@ -167,9 +167,9 @@ window.addEventListener("message", (event) => {
       if (url.pathname === "/api/fusion/cards" && isFusionPage() && gridNeedsCards() &&
           new URL(location.href).searchParams.get("mode") !== "one")
         overlays.prepareFusion(event.data.ids.filter(validCardId));
-      else if (!isCollectionPage()) void client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
+      else if (needsServicesCards() && !isCollectionPage()) void client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
       const detail = CARD_DETAILS_PATH.exec(url.pathname);
-      if (((settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled) || settings.showCustomHighlights) && event.data.data &&
+      if (event.data.data &&
           (detail || url.pathname === "/api/collection")) {
         void client.cachePricingCollection(event.data.data, !!detail, event.data.startedAt).catch(() => {});
       }
@@ -184,7 +184,6 @@ window.addEventListener("message", (event) => {
           )
           .then(() => {
             overlays.refreshSaleStatus(new Set([detail[1]]));
-            if (overlays.highlightUses(...nativeCardFields)) overlays.refreshHighlights(new Set([detail[1]]));
             tooltipWindow.changed("refreshCard", new Set([detail[1]]));
             if (current?.subjectId === detail[1] && popup) void show(current);
           });
@@ -196,16 +195,17 @@ window.addEventListener("message", (event) => {
           price[1],
           finish as Finish,
           event.data.data,
+          event.data.startedAt,
         );
       const ownAuction = AUCTION_DETAILS_PATH.exec(url.pathname);
       const saveHistory = tracksListingPrices();
       const trackListings = saveHistory || tracksSaleStatus();
       if (ownAuction && event.data.data && trackListings)
         void client
-          .observeOwnAuction(ownAuction[1], event.data.data, saveHistory)
+          .observeOwnAuction(ownAuction[1], event.data.data, saveHistory, event.data.startedAt)
           .catch(() => {});
       if (url.pathname === "/api/me/auctions" && trackListings)
-        void client.observeOwnListings(event.data.data, saveHistory).catch(() => {});
+        void client.observeOwnListings(event.data.data, saveHistory, event.data.startedAt).catch(() => {});
       if (url.pathname === "/api/collection" && event.data.data)
         client.observeCollection(url.href, event.data.data);
       return;
@@ -214,9 +214,19 @@ window.addEventListener("message", (event) => {
       if (event.data.kind === "identity") {
         const observed = client.observeIdentity(event.data.data) ?? "";
         if (observed && !client.displayAccount && settings.showAuctionBidCounts &&
-            (salesOverlays.enabled() || overlays.enabled() || popup))
+            ((salesOverlays.enabled() && settings.showSalesLowestListing) ||
+              (pageSettings().cardOverlaysEnabled && overlays.enabled() && settings.showActiveAuctionsOverlay) || popup))
           void client.account(undefined, false).catch(() => {});
-        void chrome.storage.local.set({ "kosmore.gameAccountHint": observed });
+        const revision = ++identityRevision;
+        void chrome.storage.local.get("kosmore.pricingAccount").then(saved => {
+          if (revision !== identityRevision) return;
+          const verified = saved["kosmore.pricingAccount"];
+          const forget = !observed || (!!verified && verified !== observed && client.displayAccount?.key !== observed);
+          return chrome.storage.local.set({
+            "kosmore.gameAccountHint": observed,
+            ...(forget && {"kosmore.pricingAccount": ""}),
+          });
+        });
       }
       if (event.data.kind === "inventory" && showRemainingPackCount()) {
         try {
@@ -224,8 +234,8 @@ window.addEventListener("message", (event) => {
           if (ids) remainingPacks.inventory(ids);
         } catch {}
       }
-      if (event.data.kind === "opening" && (pageSettings().enabled || highlightLocation(settings) === "pack"))
-        void client.receivePackData(event.data).catch(() => {});
+      if (event.data.kind === "opening")
+        void client.receivePackData(event.data, true).catch(() => {});
       return;
     }
     if (event.data.type !== RELAY_LISTED || typeof event.data.path !== "string")
@@ -245,19 +255,22 @@ window.addEventListener("message", (event) => {
         event.data.canceled.auctionId
     )
       void client
-        .captureListings([event.data.canceled], { canceled: true })
+        .captureListings([event.data.canceled], { canceled: true, confirmedAt: event.data.confirmedAt })
         .catch(() => {});
   });
 });
 let globalSettings = defaults();
 let settings = globalSettings;
 let browserZoom: number | undefined;
+function observesPolicyData() {
+  return (settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled) || settings.showCustomHighlights;
+}
 function tracksSaleStatus() {
   return settings.cardOverlaysEnabled && settings.showOnSaleOverlay;
 }
 function tracksListingPrices() {
   return (
-    settings.enabled || (settings.cardOverlaysEnabled && settings.showCustomHighlights &&
+    !!client.displayAccount || settings.enabled || (settings.cardOverlaysEnabled && settings.showCustomHighlights &&
       (settings.packShowHighlights || settings.collectionShowHighlights || settings.albumsShowHighlights ||
         settings.fusionPreviewShowHighlights || settings.fusionResultsShowHighlights)) ||
     (settings.salesOverlaysEnabled &&
@@ -270,7 +283,7 @@ function gridNeedsCards() {
 function needsServicesCards() {
   const page = pageSettings();
   return (
-    page.enabled ||
+    page.enabled || observesPolicyData() ||
     page.cardOverlaysEnabled ||
     !!priceWarningForPage(settings) ||
     settings.salesOverlaysEnabled ||
@@ -305,7 +318,9 @@ function refreshServiceControls(
     const affected = new Set<string>();
     for (const [id, first] of changedCards)
       if (client.serviceCardChanged(id, first)) affected.add(id);
+    const settled = new Set([...changedCards.keys()].filter(id => !affected.has(id)));
     changedCards.clear();
+    if (settled.size) overlays.refreshHighlights(settled);
     if (!affected.size) return;
     overlays.refreshCards(affected);
     salesOverlays.refreshCards(affected);
@@ -323,8 +338,8 @@ function syncRelayPreferences() {
       type: RELAY_READY,
       preferences: {
         servicesCards: needsServicesCards(),
-        pricingCollection: (settings.salesOverlaysEnabled && settings.salesCustomPricingEnabled) || settings.showCustomHighlights,
-        packOpenings: pageSettings().enabled || highlightLocation(settings) === "pack",
+        pricingCollection: true,
+        packOpenings: true,
         inventory: showRemainingPackCount(),
         fusion: family && settings.showFusionFamilyOverlay,
         vortex: family && settings.showVortexFamilyOverlay,
@@ -406,7 +421,6 @@ const preferencesReady = Promise.all([
   listenToPageRelay(saleObservations, window, false);
   client.onHistoryLoaded((id, history, loadedAt) => {
     historyResolver.receive(id, history, loadedAt);
-    if (overlays.highlightUses("LastSale", "LastSaleDate")) overlays.refreshHighlights(new Set([id]));
   });
   overlays.setSettings(settings);
   syncRelayPreferences();
@@ -1360,8 +1374,14 @@ function applySaleChanges(next?: SaleStatusCache, before?: SaleStatusCache) {
   salesOverlays.refreshCachedPrices(ids);
   if (current && ids.has(current.subjectId)) popup?.showCachedAuction();
 }
+client.onUnauthenticated = () => {
+  identityRevision++;
+  void chrome.storage.local.set({"kosmore.pricingAccount": "", "kosmore.gameAccountHint": ""});
+};
 client.onVerifiedAccount = (account) => {
-  void chrome.storage.local.set({ "kosmore.pricingAccount": account.key });
+  identityRevision++;
+  syncRelayPreferences();
+  void chrome.storage.local.set({ "kosmore.pricingAccount": account.key, "kosmore.gameAccountHint": account.key });
   salesOverlays.refreshAccountPrices();
   overlays.refreshAccountPrices();
   popup?.refreshAccountPrice();
@@ -1378,7 +1398,7 @@ client.onVerifiedAccount = (account) => {
         applySaleChanges(data[key] as SaleStatusCache | undefined);
     })
     .catch(() => {});
-  if (tracksListingPrices())
+  if (settings.enabled || (settings.salesOverlaysEnabled && (settings.showSalesMyLastListing || settings.salesDiscountEnabled)))
     void request({
       op: "listingAccountVerified",
       accountKey: account.key,
@@ -1386,6 +1406,7 @@ client.onVerifiedAccount = (account) => {
     }).catch(() => {});
 };
 client.onAccountChange(() => {
+  syncRelayPreferences();
   tooltipWindow.invalidate();
   albumPage.accountChanged();
   tradeInterest.refresh();
@@ -1394,8 +1415,8 @@ client.onAccountChange(() => {
   overlays.invalidate();
   salesOverlays.invalidate();
 });
-client.onListingsChanged(() => {
-  if (overlays.highlightUses(...listingHistoryFields)) overlays.refreshHighlights();
+client.onListingsChanged(ids => {
+  if (overlays.highlightUses(...listingHistoryFields)) overlays.refreshHighlights(ids);
   tooltipWindow.changed("listings");
   popup?.invalidateListingHistory();
   salesOverlays.invalidateListings();
@@ -1404,8 +1425,8 @@ const recheckAccount = () => {
   if (
     client.displayAccount &&
     (popup?.usesPrivateData ||
-      (overlays.enabled() &&
-        (settings.showOnSaleOverlay || settings.showFriendInterestOverlay || overlays.highlightUses(...nativeCardFields, ...listingHistoryFields))) ||
+      (pageSettings().cardOverlaysEnabled && overlays.enabled() &&
+        (settings.showOnSaleOverlay || settings.showFriendInterestOverlay)) ||
       (salesOverlays.enabled() && settings.salesDiscountEnabled) ||
       fusionFamily?.enabled())
   )
@@ -1524,6 +1545,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     (sender.url && sender.url !== chrome.runtime.getURL("background.js"))
   )
     return false;
+  if (message?.op === "policyObservationsChanged" && Array.isArray(message.ids) &&
+      message.ids.every(validCardId) && (!message.account || message.account === client.displayAccount?.key)) {
+    overlays.refreshHighlights(new Set(message.ids));
+    return false;
+  }
   if (message?.op === "tooltipWindowMode" && typeof message.active === "boolean") {
     tooltipWindow.setActive(message.active);
     return false;
@@ -1548,11 +1574,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     message.account === client.displayAccount?.key
   ) {
     salesOverlays.invalidateListings();
+    if (overlays.highlightUses(...listingHistoryFields)) overlays.refreshHighlights();
     return false;
   }
   if (!isTabRequest(message)) return false;
   if (message.op === "listingCacheChanged") {
-    client.listingsChanged(message.accountKey);
+    client.listingsChanged(message.accountKey, message.ids && new Set(message.ids));
     respond({ requestId: message.requestId, ok: true, data: null });
     return false;
   }

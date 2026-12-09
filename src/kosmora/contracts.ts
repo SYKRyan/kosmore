@@ -192,6 +192,8 @@ export function parseOpening(v: unknown): OpeningCard[] {
       face = c.card ? object(c.card) : {};
     return {
       openingId: id,
+      ...(typeof c.veil !== "boolean" && !face.fullArt && {finishKnown: false as const}),
+      ...(typeof c.serial === "number" && Number.isSafeInteger(c.serial) && { serial: c.serial }),
       slot: count(c.slot),
       subjectId: subjectId(c.subjectId),
       instanceId: uuid(c.instanceId),

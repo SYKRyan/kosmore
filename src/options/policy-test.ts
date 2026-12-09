@@ -1,11 +1,9 @@
 import { button, el } from "../content/ui";
 import { appendStopProcessingIcon } from "./rule-indicators";
-import { ListingHistoryStore } from "../listing-history-store";
-import { cachedMarketSales, type TestCopy } from "../pricing-collection";
+import { readPolicySnapshots } from "../policy-snapshots";
+import { type TestCopy } from "../pricing-collection";
 import { ServicesCardStore } from "../services-card-store";
-import { ListingCacheService } from "../shared/listing-cache";
 import {
-  discountBase,
   pricingValues,
   availabilityFields,
   type PricingData,
@@ -61,8 +59,7 @@ function variableSnapshot(current: ScriptVariables, previous?: ScriptVariables) 
   return list;
 }
 
-const marketStore = new ServicesCardStore(),
-  personalStore = new ListingHistoryStore();
+const marketStore = new ServicesCardStore();
 async function active() {
   const [connection, state] = await Promise.all([
     marketStore.connection(),
@@ -73,13 +70,7 @@ async function active() {
   ]);
   const verified = state["kosmore.pricingAccount"],
     hint = state["kosmore.gameAccountHint"];
-  const linked = connection?.session?.handle?.toLowerCase();
-  const account =
-    hint === undefined
-      ? (verified ?? linked)
-      : hint === verified || hint === linked
-        ? hint
-        : undefined;
+  const account = hint === undefined || hint === verified ? verified : undefined;
   return {
     account: typeof account === "string" && account ? account : undefined,
     connection,
@@ -93,60 +84,10 @@ async function loadValues(
   const current = await active();
   if (current.account !== account)
     throw new Error("The active account changed. Reopen Test.");
-  const id = copy.target.subjectId,
-    base = current.connection?.base ?? serviceConfig.defaultBaseUrl,
-    session = current.connection?.session;
-  const linked =
-    !!session && !session.blocked && session.handle?.toLowerCase() === account;
-  const scope = linked ? JSON.stringify([base, session.playerId]) : undefined;
-  const listings = new ListingCacheService(
-    chrome.storage.local,
-    chrome.storage.session,
-  );
-  const [shared, latest, tracked, observedSales, privateRows] = await Promise.all([
-    base ? marketStore.get("cards", JSON.stringify([base, id])) : undefined,
-    account ? personalStore.latest(account, scope, id) : undefined,
-    account ? listings.tracked(account, id) : undefined,
-    cachedMarketSales(id),
-    linked
-      ? Promise.all(
-          ["all", id].map((k) =>
-            marketStore.get(
-              "listings",
-              JSON.stringify([base, session.playerId, k]),
-            ),
-          ),
-        )
-      : [],
-  ]);
-  const mine = privateRows
-    .flatMap((row) => (row ? [row] : []))
-    .sort(
-      (a, b) => (b.startedAt ?? b.fetchedAt) - (a.startedAt ?? a.fetchedAt),
-    )[0];
-  const asOf = shared?.fetchedAt ?? mine?.fetchedAt ?? Date.now();
-  const open = mine?.listings.filter(
-    (r) => r.subjectId === id && Date.parse(r.endsAt) > asOf,
-  );
-  const data: PricingData = {
-    observedSales,
-    native: copy.native,
-    asOf,
-    myLast: latest?.startPrice,
-    view: {
-      card: shared?.card,
-      listings: open,
-      stale: false,
-      until: Infinity,
-      listingsUntil: Infinity,
-    },
-    discountKnown: open !== undefined && !!copy.target.copyId,
-    discountBase:
-      open && !open.length && tracked
-        ? discountBase(tracked.listings, settings.salesDiscountThreshold)
-        : undefined,
-  };
-  return data;
+  const [snapshot] = await readPolicySnapshots([copy.target], new Set(Object.keys(pricingCatalog.fields)),
+    account, settings.salesDiscountThreshold, true);
+  if ((await active()).account !== account) throw new Error("The active account changed. Reopen Test.");
+  return snapshot;
 }
 function kosmo(price: string) {
   const [integer, fraction] = price.split(".");
@@ -257,7 +198,7 @@ export function policyTest(
       const finish = FINISHES.find(key => FINISH_LABEL[key] === values["Card.Finish"]);
       const numberOne = values["Card.IsNumberOne"];
       const sale = policyLastSale(finish, typeof numberOne === "boolean" ? numberOne : undefined,
-        finish && cardData.view?.card?.markets[finish], cardData.observedSales);
+        finish && (cardData.history?.finish === finish ? cardData.history : cardData.view?.card?.markets[finish]), cardData.observedSales);
       const derived = { ...availabilityFields(values), ...rarityFlags(values["Card.Rarity"]), "Card.LastSale": sale ? BigInt(sale.price) : null,
         "Card.LastSaleDate": sale?.soldAt ?? null };
       for (const [name, value] of Object.entries(derived)) {
@@ -339,6 +280,27 @@ export function policyTest(
     }
     refreshDerivedFields();
   }
+  async function reloadFields(match: CardMatch, current: () => boolean) {
+    const copy =
+      match.source === "Collection"
+        ? match
+        : {
+            ...match,
+            target: {
+              ...match.target,
+              variant: {
+                veil: finish.value === "veil",
+                fullArt: finish.value === "fullart",
+              },
+            },
+          };
+    const snapshot = await loadValues(copy, account, settings());
+    if (!current() || signal.aborted) return false;
+    cardData = snapshot;
+    baseline = pricingValues(copy.target, snapshot, settings());
+    initializeFields();
+    return true;
+  }
   async function choose() {
     const version = ++selection;
     resetTrace();
@@ -349,24 +311,7 @@ export function policyTest(
     finishField.hidden = selected?.source !== "Card cache";
     if (!selected) return;
     try {
-      const copy =
-        selected.source === "Collection"
-          ? selected
-          : {
-              ...selected,
-              target: {
-                ...selected.target,
-                variant: {
-                  veil: finish.value === "veil",
-                  fullArt: finish.value === "fullart",
-                },
-              },
-            };
-      const snapshot = await loadValues(copy, account, settings());
-      if (version !== selection || signal.aborted) return;
-      cardData = snapshot;
-      baseline = pricingValues(copy.target, snapshot, settings());
-      initializeFields();
+      if (!await reloadFields(selected, () => version === selection)) return;
       run.disabled = reset.disabled = false;
       inspector.hidden = false;
     } catch (error) {
@@ -390,6 +335,15 @@ export function policyTest(
       }
     resetTrace();
     const version = revision;
+    try {
+      if (!selected || !await reloadFields(selected, () => version === revision)) return;
+    } catch (error) {
+      if (version === revision) {
+        summary.textContent = (error as Error).message;
+        summary.hidden = false;
+      }
+      return;
+    }
     const prepared = preparePolicy(policy(), settings().salesPricingFunctions, catalog);
     const iterator = runPolicy(
       prepared,

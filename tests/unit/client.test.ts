@@ -65,11 +65,33 @@ it("briefly caches display account checks while actions still verify the server"
   expect((await client.account()).key).toBe("otheraccount");
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+it("discards private responses that started without a verified owner without asking Kosmora to verify", async () => {
+  const fetcher = vi.fn(async () => Response.json(me));
+  const sendMessage = vi.fn(async () => true);
+  vi.stubGlobal("chrome", {runtime: {sendMessage}});
+  const client = new GameClient(fetcher as typeof fetch);
+  const started = Date.now() - 1000;
+  const receipt = {auctionId: COPY_A, subjectId:"42", startPrice:"1000000", submittedAt:started};
+  client.observeIdentity(me);
+  await client.cachePricingCollection(card(), true, started);
+  await client.receivePackData({kind:"opening", data:opening, startedAt:started}, true);
+  await client.captureListings([receipt], {confirmedAt:Date.now()});
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(sendMessage).not.toHaveBeenCalled();
+  await client.account();
+  // A response that crosses the verification boundary still has an uncertain owner.
+  await client.cachePricingCollection(card(), true, started);
+  await client.receivePackData({kind:"opening", data:opening, startedAt:started}, true);
+  await client.captureListings([receipt], {confirmedAt:Date.now()});
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await client.cachePricingCollection(card(), true, Date.now());
+  expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({op:"pricingCollectionObserved",account:"fixtureplayer"}));
+});
 it("loads a saved starting price for HasMyLastListing only from the active account", async () => {
   let handle = "First";
-  const sendMessage = vi.fn(async (msg: { requestId:string; op:string; accountKey:string }) => ({
-    requestId:msg.requestId, ok:true, data:msg.accountKey === "first" ? {startPrice:"12500000"} : undefined,
-  }));
+  const sendMessage = vi.fn(async (msg: {account: string}) =>
+    [msg.account === "first" ? {myLast: "12500000"} : {}]);
   vi.stubGlobal("chrome", {runtime:{sendMessage}});
   const client = new GameClient(vi.fn(async () => Response.json({...me,handle})) as typeof fetch);
   const target = {subjectId:"42", name:"A", rarity:"Rare", numberOne:false, variant:{veil:false,fullArt:false}};
@@ -79,7 +101,7 @@ it("loads a saved starting price for HasMyLastListing only from the active accou
     const values = pricingValues(target, data, defaults());
     expect(values["Card.HasMyLastListing"]).toBe(handle === "First");
     expect(values["Card.MyLastListing"]).toBe(handle === "First" ? 12500000n : null);
-    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({op:"listingSavedPrice",accountKey:handle.toLowerCase(),subjectId:"42"}));
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({op:"policySnapshots",account:handle.toLowerCase(),targets:[target]}));
   }
 });
 it("discards late private reads from an account that changed during loading", async () => {

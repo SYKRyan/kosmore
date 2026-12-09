@@ -32,11 +32,10 @@ import { packSummaryStatus } from "./pack-summary-status";
 import { CollectionLookAhead } from "./collection-look-ahead";
 import { FusionReviewStatus } from "./fusion-review-status";
 import { latestSale } from "../shared/last-sale";
-import { setRequestPriority } from "../shared/request-scheduler";
 import { customGlow, setCustomGlow } from "./highlight-glow";
 import { selectedHighlightPolicy } from "../shared/pricing-policies";
 import { highlightCatalog, preparePolicy, runPolicy } from "../shared/pricing-evaluator";
-import { auctionFields, listingHistoryFields, nativeCardFields, pricingValues } from "../shared/pricing-card";
+import { pricingValues } from "../shared/pricing-card";
 
 export function highlightLocation(settings?: Settings, path = location.pathname) {
   if (!settings?.cardOverlaysEnabled || !settings.showCustomHighlights) return;
@@ -66,6 +65,8 @@ interface Entry {
   cachePriority?: "checking" | "fresh";
   previewOnly: boolean;
   highlight?: Highlight;
+  highlightRevision?: number;
+  highlightExpiry?: ReturnType<typeof setTimeout>;
   done: boolean;
   hasRenderedResult?: boolean;
   reviewPrepainted?: boolean;
@@ -466,8 +467,35 @@ export class CardOverlays {
   }
   refreshHighlights(ids?: ReadonlySet<string>) {
     if (!this.highlights.size) return;
-    if (ids) this.refreshCards(ids);
-    else this.invalidate(false);
+    for (const entry of this.entries.values()) {
+      if (entry.highlight && (entry.done || entry.request) && this.shouldLoad(entry) && (!ids || ids.has(entry.context.subjectId)))
+        void this.paintHighlight(entry);
+    }
+  }
+  private async paintHighlight(entry: Entry, signal = new AbortController().signal) {
+    const settings = this.settings, highlight = entry.highlight, generation = this.generation;
+    if (!settings || !highlight || (highlightLocation(settings) === "pack" && !this.isSummaryEntry(entry))) return;
+    clearTimeout(entry.highlightExpiry);
+    const revision = entry.highlightRevision = (entry.highlightRevision ?? 0) + 1;
+    const current = () => !signal.aborted && revision === entry.highlightRevision && this.current(entry, generation);
+    try {
+      const values = this.client.highlightValues
+        ? await this.client.highlightValues(entry.context, highlight.fields, settings, signal, at => {
+            const delay = at - Date.now();
+            // The regular five-minute pass handles expirations farther out.
+            if (current() && delay <= 300_000) entry.highlightExpiry = setTimeout(() => {
+              if (current()) void this.paintHighlight(entry);
+            }, Math.max(0, delay));
+          })
+        : pricingValues(entry.context, {}, settings);
+      if (!current()) return;
+      const evaluation = runPolicy(highlight, values, settings);
+      let result = evaluation.next();
+      while (!result.done) result = evaluation.next();
+      setCustomGlow(entry.root, result.value.color);
+    } catch {
+      if (current()) setCustomGlow(entry.root);
+    }
   }
   private updateHighlight(settings?: Settings) {
     const location = highlightLocation(settings);
@@ -574,10 +602,10 @@ export class CardOverlays {
   }
   refreshAccountPrices() {
     const ids = new Set<string>();
-    const privateHighlight = this.highlightUses(...nativeCardFields, ...listingHistoryFields, ...auctionFields);
     for (const entry of this.entries.values())
-      if (privateHighlight || entry.signals?.activeAuctions) ids.add(entry.context.subjectId);
+      if (entry.signals?.activeAuctions) ids.add(entry.context.subjectId);
     if (ids.size) this.refreshCards(ids);
+    this.refreshHighlights();
   }
   refreshCards(ids: ReadonlySet<string>) {
     this.provider.invalidateCards(ids);
@@ -653,7 +681,7 @@ export class CardOverlays {
   private collectionNeedsDetails() {
     const s = this.settings;
     return !!s?.cardOverlaysEnabled && isCollectionPage() &&
-      (s.showActiveAuctionsOverlay || s.showSaleHistoryOverlay || s.showQuestOverlay ||
+      (this.highlights.size > 0 || s.showActiveAuctionsOverlay || s.showSaleHistoryOverlay || s.showQuestOverlay ||
         s.showOnSaleOverlay || (s.showFriendInterestOverlay && this.friendCardsNeeded) || !!priceWarningForPage(s));
   }
   enabled() {
@@ -724,8 +752,8 @@ export class CardOverlays {
           targets.set(root, context);
         }
       }
-    if (discovered.size && (this.cardIndicatorsEnabled() || priceWarningForPage(this.settings)))
-      this.client.observeCardIds?.([...discovered], isCardGridPage());
+    if (discovered.size && (this.highlights.size || this.cardIndicatorsEnabled() || priceWarningForPage(this.settings)))
+      this.client.observeCardIds?.([...discovered], this.highlights.size > 0 || isCardGridPage());
     for (const [root, entry] of this.entries) {
       yield;
       if (changes && !affected(root, changes)) continue;
@@ -827,6 +855,7 @@ export class CardOverlays {
     return entry.visible || this.isSummaryEntry(entry);
   }
   private remove(entry: Entry) {
+    clearTimeout(entry.highlightExpiry);
     entry.reviewObserver?.unobserve(entry.root);
     this.visibleReview.delete(entry);
     this.reviewPaint.delete(entry);
@@ -967,18 +996,7 @@ export class CardOverlays {
     let frame = 0;
     let latest: CardSignals;
     const highlight = entry.highlight;
-    const evaluateHighlight = async () => {
-      if (!highlight || (highlightLocation(settings) === "pack" && !this.isSummaryEntry(entry))) return;
-      const values = this.client.highlightValues
-        ? await this.client.highlightValues(entry.context, highlight.fields, settings, setRequestPriority(request.signal, entry.visible ? "foreground" : "background"))
-        : pricingValues(entry.context, {}, settings);
-      if (!valid()) return;
-      const evaluation = runPolicy(highlight, values, settings);
-      let result = evaluation.next();
-      while (!result.done) result = evaluation.next();
-      setCustomGlow(entry.root, result.value.color);
-    };
-    const coloring = evaluateHighlight().catch(() => { if (valid()) setCustomGlow(entry.root); });
+    const coloring = this.paintHighlight(entry, request.signal);
     const badges = this.provider.get(
         entry.context.subjectId,
         entry.visible

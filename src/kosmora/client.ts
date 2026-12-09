@@ -126,7 +126,7 @@ export class GameClient implements KosmoraClient {
   }
   private shareListedCopies(id: string, savedAt = 0) {
     const baseline = this.nativeSaleBaselines.get(id);
-    if (!this.lastAccount || !baseline?.auctionIds || baseline.at <= savedAt)
+    if (!this.lastAccount || !baseline?.auctionIds || baseline.at < this.verifiedSince || baseline.at <= savedAt)
       return;
     void this.listingRequest(
       "listingCopiesObserved",
@@ -189,12 +189,12 @@ export class GameClient implements KosmoraClient {
   private packReads = new ReadCache(1, 0);
   private nativeOpenings = new Map<string, OpeningCard[]>();
   private accountReads = new ReadCache(1, 2_000);
-  private listingListenersChanged = new Set<() => void>();
+  private listingListenersChanged = new Set<(ids?: ReadonlySet<string>) => void>();
   private familyCountReads = new ReadCache(40, 300_000);
   private scheduler = new RequestScheduler(3);
   private accountVersion = 0;
-  private accountChangedAt = 0;
   onVerifiedAccount?: (account: Account) => void;
+  onUnauthenticated?: () => void;
   private accountListeners = new Set<() => void>();
   private historyListeners = new Set<
     (subjectId: string, history: MarketHistory, loadedAt: number) => void
@@ -321,7 +321,6 @@ export class GameClient implements KosmoraClient {
   }
   private clearPrivateReads() {
     this.accountVersion++;
-    this.accountChangedAt = Date.now();
     this.inventory = undefined;
     this.nativeOpenings.clear();
     this.clearServiceViews();
@@ -384,7 +383,7 @@ export class GameClient implements KosmoraClient {
     body?: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const startedAt = Date.now();
+    const startedAt = Date.now(), version = this.accountVersion;
     if (startedAt < this.blockedUntil)
       throw new ApiError(
         "Kosmora is rate limiting requests. Try again shortly.",
@@ -421,11 +420,12 @@ export class GameClient implements KosmoraClient {
           1000;
     }
     if (!r.ok) {
-      if (r.status === 401) {
+      if (r.status === 401 && version === this.accountVersion && startedAt >= this.verifiedSince) {
         const hadAccount = !!this.lastAccount;
         this.lastAccount = undefined;
         this.accountReads.clear();
         this.clearPrivateReads();
+        if (hadAccount || path === "/me") this.onUnauthenticated?.();
         if (hadAccount)
           for (const listener of this.accountListeners) listener();
       }
@@ -565,6 +565,7 @@ export class GameClient implements KosmoraClient {
   }
   async observeCardDetails(raw: unknown, startedAt = Date.now()) {
     try {
+      if (this.lastAccount && startedAt < this.verifiedSince) return;
       const card = parseInsights(raw);
       const owner = this.lastAccount?.key ?? this.identityHint;
       if (owner) {
@@ -588,49 +589,87 @@ export class GameClient implements KosmoraClient {
 
   async cachePricingCollection(raw: unknown, detail: boolean, at: number) {
     if (!Number.isSafeInteger(at) || at > Date.now()) return;
-    const version = this.accountVersion, previous = this.lastAccount;
-    const owner = previous ?? await this.account(undefined, false);
-    if (this.lastAccount?.key !== owner.key || version !== this.accountVersion || at < this.accountChangedAt) return;
+    const owner = this.lastAccount;
+    if (!owner || at < this.verifiedSince) return;
     await chrome.runtime.sendMessage({ op: "pricingCollectionObserved", account: owner.key, at, detail, raw });
   }
 
-  async highlightValues(context: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal) {
-    const uses = (name: string) => fields.has("Card." + name);
-    if (!this.lastAccount && (nativeCardFields.some(uses) || listingHistoryFields.some(uses)))
-      await this.account(signal, false).catch(() => undefined);
+  private pendingHighlightReads = new Map<Set<string>, {
+    target: PolicyTarget; accountVersion: number; signal: AbortSignal;
+    resolve: (data: PricingData) => void; reject: (error: unknown) => void;
+  }[]>();
+
+  private highlightSnapshot(target: PolicyTarget, fields: Set<string>, threshold: number, signal: AbortSignal) {
     signal.throwIfAborted();
-    let copyId = context.copyId;
-    if (!copyId && context.surface === "summary" && [...copyDetailFields, "CopyId", "DiscountPrice", "IsEligibleForDiscount"].some(uses))
-      copyId = await this.packCopyId(context, true, signal).catch(() => undefined);
-    const target = { ...context, copyId };
-    const data = await this.pricingData(target, fields, settings.salesDiscountThreshold, signal, false);
+    const needs = policyInputs(target, fields, false);
+    if (!needs.market && !needs.sales && !(this.lastAccount && (needs.native || needs.latest || needs.discount)))
+      return Promise.resolve<PricingData>({});
+    return new Promise<PricingData>((resolve, reject) => {
+      const entry = {target, signal, resolve, reject, accountVersion: this.accountVersion};
+      const pending = this.pendingHighlightReads.get(fields);
+      if (pending) { pending.push(entry); return; }
+      const batch = [entry];
+      this.pendingHighlightReads.set(fields, batch);
+      queueMicrotask(async () => {
+        this.pendingHighlightReads.delete(fields);
+        const active = batch.filter(item => {
+          if (!item.signal.aborted && item.accountVersion === this.accountVersion) return true;
+          item.reject(new DOMException("Card changed.", "AbortError"));
+          return false;
+        });
+        try {
+          const rows = await this.pricingBatch(active.map(item => item.target), fields, threshold, new AbortController().signal, false);
+          active.forEach((item, index) => item.signal.aborted ? item.reject(item.signal.reason) : item.resolve(rows[index]));
+        } catch (error) {
+          active.forEach(item => item.reject(error));
+        }
+      });
+    });
+  }
+
+  async highlightValues(context: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal, onExpiry?: (at: number) => void) {
+    const target: PolicyTarget = { subjectId: context.subjectId, name: context.name, rarity: context.rarity,
+      variant: context.variant, numberOne: context.numberOne, copyId: context.copyId };
+    if (!target.copyId && context.surface === "summary") {
+      target.openingIds = context.openingIds.length ? context.openingIds :
+        this.lastAccount?.currentOpeningId ? [this.lastAccount.currentOpeningId] : [];
+      target.entryIndex = context.entryIndex;
+    }
+    const data = await this.highlightSnapshot(target, fields, settings.salesDiscountThreshold, signal);
+    if (onExpiry && [...auctionFields, "DiscountPrice", "IsEligibleForDiscount"].some(field => fields.has("Card." + field))) {
+      const finish = finishOf(context.variant), asOf = data.asOf ?? Date.now();
+      let expires = Infinity;
+      for (const row of [...data.view?.card?.auctions ?? [], ...data.view?.listings ?? []]) {
+        const end = Date.parse(row.endsAt);
+        if (end > asOf && (row.finish === finish || fields.has("Card.DiscountPrice") || fields.has("Card.IsEligibleForDiscount")))
+          expires = Math.min(expires, end);
+      }
+      if (Number.isFinite(expires)) onExpiry(expires);
+    }
     return pricingValues(target, data, settings, context.variant);
   }
 
-  async pricingData(target: PricingCopy, fields: Set<string>, threshold: number, signal: AbortSignal, applyMinimums = true): Promise<PricingData> {
-    const id = subjectId(target.subjectId), account = this.lastAccount?.key;
-    const wants = (...names: string[]) => names.some(name => fields.has("Card." + name));
-    const nativeNeeded = wants(...nativeCardFields)
-      || (target.numberOne === undefined && (applyMinimums || wants("IsNumberOne"))) || !target.variant;
-    let native = account && this.observedOwners.get(id) === account ? this.observedCards.get(id) : undefined;
-    const discount = wants("DiscountPrice","IsEligibleForDiscount");
-    const market = (!target.rarity && (applyMinimums || wants("Rarity", "DiscountPrice"))) || wants("Families","HasFamilies","FamilyIds","QuestIds","IsQuest","LastSale","LastSaleDate","Median","HighSale","LowSale","SaleCount", ...auctionFields);
-    const path = "/collection/" + id;
-    const usesLastSale = wants("LastSale", "LastSaleDate");
-    const [view, details, myLast, history, cachedSales] = await Promise.all([
-      market ? this.serviceView(id,signal,!!account && wants(...auctionFields)).catch(()=>undefined) : undefined,
-      nativeNeeded && account && !native ? this.cached(this.reads, "expression-card:" + id, async shared => parseInsights(await this.read(path, shared)), signal, false, [path]).catch(()=>undefined) : undefined,
-      wants("MyLastListing","HasMyLastListing") ? this.latestListing(id,signal).catch(()=>undefined) : undefined,
-      discount && target.copyId ? this.cachedListings(id,signal).catch(()=>undefined) : undefined,
-      usesLastSale ? chrome.runtime.sendMessage({ op: "cachedMarketSales", id }).catch(() => undefined) : undefined,
-    ]);
+  async pricingBatch(targets: PolicyTarget[], fields: Set<string>, threshold: number, signal: AbortSignal, minimums = true): Promise<PricingData[]> {
     signal.throwIfAborted();
-    if (account !== this.lastAccount?.key) throw new Error("The Kosmora account changed.");
-    if (details?.subjectId === id) native = details;
-    const observedSales = usesLastSale ? FINISHES.flatMap(finish => this.observedHistory.get(`${id}:${finish}`)?.sales ?? []) : [];
-    if (Array.isArray(cachedSales)) observedSales.push(...cachedSales);
-    return { native, view, observedSales, myLast:myLast?.startPrice, discountKnown: history?.openListingsKnown,
-      discountBase: history?.openListingsKnown ? discountBase(history.listings, threshold) : undefined };
+    const version = this.accountVersion, account = this.lastAccount?.key;
+    const result: PricingData[] = targets.map(() => ({}));
+    const needed = targets.flatMap((target, index) => {
+      const inputs = policyInputs(target, fields, minimums);
+      return inputs.market || inputs.sales || (account && (inputs.latest || inputs.discount || inputs.native)) ? [index] : [];
+    });
+    for (let i = 0; i < needed.length; i += 100) {
+      const indices = needed.slice(i, i + 100);
+      const snapshots: PricingData[] | null = await chrome.runtime.sendMessage({ op: "policySnapshots",
+        targets: indices.map(index => targets[index]), fields: [...fields], threshold, minimums, account });
+      signal.throwIfAborted();
+      if (version !== this.accountVersion || account !== this.lastAccount?.key) throw new Error("The Kosmora account changed.");
+      if (snapshots?.length !== indices.length) throw new Error("The local policy cache is unavailable.");
+      indices.forEach((index, j) => { result[index] = snapshots[j]; });
+    }
+    return result;
+  }
+  async pricingData(target: PolicyTarget, fields: Set<string>, threshold: number, signal: AbortSignal, minimums = true) {
+    return (await this.pricingBatch([target], fields, threshold, signal, minimums))[0];
   }
 
   hasObservedCopies(id: string) {
@@ -639,11 +678,11 @@ export class GameClient implements KosmoraClient {
       !!this.observedCards.get(id)?.copies.length
     );
   }
-  observeMarketHistory(id: string, finish: Finish, raw: unknown) {
+  observeMarketHistory(id: string, finish: Finish, raw: unknown, at = Date.now()) {
     try {
       const history = parseHistory(raw, finish);
       this.remember(this.observedHistory, `${id}:${finish}`, history);
-      if (history.sales.length) void chrome.runtime.sendMessage({ op: "marketSalesObserved", id, finish, raw }).catch(() => {});
+      if (globalThis.chrome?.runtime) void chrome.runtime.sendMessage({ op: "marketSalesObserved", id, finish, raw, at }).catch(() => {});
       for (const listener of this.historyListeners) listener(id, history, Date.now());
     } catch {}
   }
@@ -865,12 +904,12 @@ export class GameClient implements KosmoraClient {
   ) {
     return (await this.auctionSummary(id, finish, signal, onMatch)).count;
   }
-  onListingsChanged(listener: () => void) {
+  onListingsChanged(listener: (ids?: ReadonlySet<string>) => void) {
     this.listingListenersChanged.add(listener);
   }
-  listingsChanged(account: string) {
+  listingsChanged(account: string, ids?: ReadonlySet<string>) {
     if (account === this.lastAccount?.key)
-      for (const listener of this.listingListenersChanged) listener();
+      for (const listener of this.listingListenersChanged) listener(ids);
   }
   async cachedListings(
     id: string,
@@ -941,7 +980,7 @@ export class GameClient implements KosmoraClient {
     signal.throwIfAborted();
     return discountBase(listings, threshold);
   }
-  async observeOwnAuction(id: string, raw: unknown, saveHistory = true) {
+  async observeOwnAuction(id: string, raw: unknown, saveHistory = true, startedAt?: number) {
     const row = object(object(raw).auction);
     if (row.id !== id || row.yours !== true || !this.displayAccount) return;
     const outcome = auctionListingOutcome(row);
@@ -951,12 +990,12 @@ export class GameClient implements KosmoraClient {
         items: [{ ...row, group: outcome.group }],
         groups: { selling: 0, sold: 0, unsold: 0, [outcome.group]: 1 },
       },
-      saveHistory,
+      saveHistory, startedAt,
     );
   }
-  async observeOwnListings(raw: unknown, saveHistory = true) {
+  async observeOwnListings(raw: unknown, saveHistory = true, startedAt?: number) {
     const account = this.displayAccount;
-    if (!account) return;
+    if (!account || startedAt === undefined || !Number.isSafeInteger(startedAt) || startedAt < this.verifiedSince || startedAt > Date.now()) return;
     const batch = parseListingBatch(raw, account.key, initialListingLimits());
     for (const row of batch.listings)
       this.remember(this.observedAuctions, row.id.toLowerCase(), row);
@@ -981,9 +1020,8 @@ export class GameClient implements KosmoraClient {
       confirmedAt?: number;
     } = {},
   ) {
-    const previous = this.lastAccount;
-    const account = await this.account();
-    if (previous && previous.key !== account.key) return;
+    const account = this.lastAccount;
+    if (!account || !confirmedAt || confirmedAt < this.verifiedSince || confirmedAt > Date.now()) return;
     const seen = new Set<string>();
     const records: RecordedListing[] = [];
     const changes: SaleChange[] = [];
@@ -998,6 +1036,7 @@ export class GameClient implements KosmoraClient {
           seen.has(id) ||
           typeof row.submittedAt !== "number" ||
           !Number.isSafeInteger(row.submittedAt) ||
+          row.submittedAt < this.verifiedSince ||
           row.submittedAt > Date.now() ||
           row.submittedAt < Date.now() - 300_000
         )
@@ -1345,7 +1384,7 @@ export class GameClient implements KosmoraClient {
     const observed = this.observedHistory.get(`${id}:${finish}`);
     return observed ? { ...history, sales: observed.sales } : history;
   }
-  async receivePackData(value: unknown) {
+  async receivePackData(value: unknown, savePolicy = false) {
     const data = object(value);
     if (data.kind !== "opening") return;
     const cards = parseOpening(data.data);
@@ -1354,6 +1393,8 @@ export class GameClient implements KosmoraClient {
     this.nativeOpenings.set(cards[0].openingId.toLowerCase(), cards);
     if (this.nativeOpenings.size > 60)
       this.nativeOpenings.delete(this.nativeOpenings.keys().next().value!);
+    if (savePolicy && this.lastAccount && typeof data.startedAt === "number" && data.startedAt >= this.verifiedSince && data.startedAt <= Date.now())
+      await chrome.runtime.sendMessage({ op: "pricingOpeningObserved", account: this.lastAccount.key, raw: data.data, at: data.startedAt }).catch(() => {});
   }
   private invalidateMissingPackCopies(cards: OpeningCard[]) {
     for (const card of cards) {
@@ -1674,4 +1715,5 @@ export class GameClient implements KosmoraClient {
     });
   }
 }
-import { auctionFields, copyDetailFields, listingHistoryFields, nativeCardFields, pricingValues, discountBase, type PricingCopy, type PricingData } from "../shared/pricing-card";
+import { policyInputs, type PolicyTarget } from "../shared/policy-inputs";
+import { auctionFields, pricingValues, discountBase, type PricingData } from "../shared/pricing-card";

@@ -32,6 +32,7 @@ export const BEFORE_PACK_CARD_FOCUS = "kosmore.beforePackCardFocus";
 export type PackRelayMessage = {
   type: typeof RELAY_PACK;
   kind: "opening" | "identity" | "inventory";
+  startedAt?: number;
   href?: string;
   data: unknown;
 };

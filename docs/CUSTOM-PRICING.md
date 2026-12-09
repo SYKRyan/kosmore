@@ -2,6 +2,12 @@
 
 A pricing policy calculates a starting price in Kosmo for the specific copy you’re selling. Open **Settings → Sales Overlay → Pricing Policies** to create one. **Show Custom Pricing button** controls whether the policy button appears on sell screens.
 
+## Where policy values come from
+
+Highlights, Custom Pricing, and the Settings tester evaluate the displayed card and the extension’s local cache. Seeing cards can warm public market data through the normal KosMore Services batch. Running a rule never fetches a Kosmora account, opening, collection detail, or private listing.
+
+Prices and auction counts use the last retained snapshots, with ended auctions excluded. Ownership, interest, readership, and individual copy details become available when KosMore observes the game load them for a verified account. An opening can identify the exact displayed copy. A missing fact stays unavailable under the field’s normal rules. New observations update highlights across tabs. To apply a new observation to a sale price, run Custom Pricing again.
+
 ## Start with a policy
 
 On first use, KosMore adds **Example Policy** with two rules, in this order.

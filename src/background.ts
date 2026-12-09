@@ -11,6 +11,7 @@ import {
 import { parseSettings, readSettings, saveSettings, SETTINGS_KEY, withSettingsLock } from "./shared/settings";
 import { installListingBackground } from "./listing-background";
 import { installServicesBackground } from "./services-background";
+import { installPolicySnapshots } from "./policy-snapshots";
 import { installPricingCollection } from "./pricing-collection";
 import { ReleaseChecker } from "./release-check";
 import { installTooltipWindow } from "./tooltip-window-background";
@@ -18,6 +19,7 @@ import { WINDOW_PAGE } from "./shared/tooltip-window";
 installTooltipWindow();
 const releaseChecker = new ReleaseChecker();
 installPricingCollection();
+installPolicySnapshots();
 installListingBackground(installServicesBackground());
 chrome.runtime.onInstalled.addListener(() => {
   void withSettingsLock(async () => {

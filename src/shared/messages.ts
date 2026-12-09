@@ -1,3 +1,4 @@
+import { validCardId } from "./services";
 import {
   validRecordedListing,
   validReceipt,
@@ -117,7 +118,7 @@ export type TabRequest =
       limits: ListingLimits;
     }
   | { requestId: string; op: "cancelListingBatch"; target: string }
-  | { requestId: string; op: "listingCacheChanged"; accountKey: string }
+  | { requestId: string; op: "listingCacheChanged"; accountKey: string; ids?: string[] }
   | { requestId: string; op: "session" }
   | {
       requestId: string;
@@ -222,7 +223,7 @@ export function isTabRequest(x: unknown): x is TabRequest {
     (r.op === "session" ||
       (r.op === "cancelListingBatch" && validId(r.target)) ||
       (r.op === "listingCacheChanged" &&
-        /^[a-z0-9_]{1,24}$/.test(r.accountKey)) ||
+        /^[a-z0-9_]{1,24}$/.test(r.accountKey) && (!r.ids || (Array.isArray(r.ids) && r.ids.every(validCardId)))) ||
       (r.op === "readListingBatch" &&
         /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
         validListingLimits(r.limits)) ||

@@ -871,12 +871,12 @@ export function installServicesBackground() {
         if (!jobs.size) break;
         const queued = [...jobs];
         const demand = queued.filter(([, job]) => !job.background);
-        const includeMyListings = demand[0]?.[1].privateDemand ?? false;
+        const includeMyListings = (demand[0] ?? queued[0])[1].privateDemand;
         const selected = demand.filter(([, job]) => job.privateDemand === includeMyListings).slice(0, BATCH_SIZE);
         const restricted = selected.length ? selected.some(([, job]) => job.scoped) : queued[0][1].scoped;
         for (const entry of queued) {
           if (selected.length === BATCH_SIZE) break;
-          if (entry[1].background && entry[1].scoped === restricted) selected.push(entry);
+          if (entry[1].background && entry[1].scoped === restricted && entry[1].privateDemand === includeMyListings) selected.push(entry);
         }
         const current = session,
           signal = generation.signal,
@@ -884,7 +884,7 @@ export function installServicesBackground() {
         try {
           if (deferred) passive.add(deferred);
           for (const id of passive) {
-            if (restricted || selected.length === BATCH_SIZE) break;
+            if (includeMyListings || restricted || selected.length === BATCH_SIZE) break;
             passive.delete(id);
             if (jobs.has(id) || (retryCards.get(id) ?? 0) > Date.now()) continue;
             addJob(id, includeMyListings);

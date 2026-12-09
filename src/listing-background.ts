@@ -44,6 +44,7 @@ export function installListingBackground(history: ListingHistorySync) {
         return history.latest(accountKey, subjectId);
       if (message.op === "listingCache")
         return service.tracked(accountKey, subjectId);
+      const subjects = new Set<string>();
       if (message.op === "listingRecord") {
         const changes = message.changes ?? [];
         const identities = await history
@@ -71,6 +72,7 @@ export function installListingBackground(history: ListingHistorySync) {
           else receipts.push({ auctionId, submittedAt });
         }
         if (!records.length && !receipts.length) return null;
+        for (const record of records) subjects.add(record.subjectId);
         await history.record(accountKey, records, receipts);
         await service.record(accountKey, records);
       } else if (message.op === "listingObserved") {
@@ -79,6 +81,7 @@ export function installListingBackground(history: ListingHistorySync) {
         const resolved = await history.observe(accountKey, message.rows);
         if (resolved.length) await service.record(accountKey, resolved);
         await service.observe(accountKey, message.rows);
+        for (const row of message.rows) subjects.add(row.subjectId);
       }
       const tabs = await chrome.tabs.query({ url: "https://kosmora.io/*" });
       await Promise.allSettled(
@@ -91,6 +94,7 @@ export function installListingBackground(history: ListingHistorySync) {
                   {
                     requestId: crypto.randomUUID(),
                     op: "listingCacheChanged",
+                    ids: subjects.size ? [...subjects] : undefined,
                     accountKey,
                   },
                   { frameId: 0 },

@@ -39,7 +39,7 @@ import { BatchQuickPrices, customPricingButton, ROW_PRICE_WARNINGS, SALE_BADGES,
 import { loadingStarCss } from "./loading-star";
 import { SPLIT_STYLE } from "./batch-quick-prices";
 import { listingSuccessText, preparePolicy, runPolicy } from "../shared/pricing-evaluator";
-import { pricingValues } from "../shared/pricing-card";
+import { pricingValues, type PricingCopy, type PricingData } from "../shared/pricing-card";
 import type { PricingPolicy } from "../shared/pricing-policies";
 
 const STYLE = `:host{display:block;margin:6px 0 10px;font:12px/1.4 system-ui,sans-serif;color:#ece7f3}:host([hidden]){display:none}.badges{display:flex;flex-wrap:wrap;gap:6px}.price-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:28px;box-sizing:border-box;padding:4px 8px;border:1px solid;border-radius:6px;font:inherit;box-shadow:0 1px 5px #0005}button{cursor:pointer}button:hover{filter:brightness(1.2)}button:focus-visible{outline:2px solid #e7cb84;outline-offset:3px}button:disabled{cursor:default;opacity:.65}svg{display:block;flex-shrink:0}.history-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%}.history-check{padding:4px;color:#ead6ab;background:#211831;border-color:#584869}.amount{overflow-wrap:anywhere}[data-kosmore-sales-warning="row"]{display:block;font-weight:600;margin-bottom:6px}.quick-prices{margin-top:6px}.badges:empty+.quick-prices{margin-top:0}.quick-prices-label{display:block;margin-bottom:4px;color:#d4c6e4}.discount,.custom,.quick-price{color:#ffe3af;background:#2c2039;border-color:#796143}.status{font-size:11px;color:#b9dcbc;margin-top:4px}.status:empty{display:none}.status.loading{color:#c3b2d4}.status.error{color:#f3a6b1}${MARKET_BADGE_CSS}`;
@@ -175,7 +175,7 @@ export class SalesOverlays {
     batch?: { revision: number; keys: string[]; copies: Map<string, string> };
     draft?: { revision: number; keys: string[]; copies: Map<string, string> };
   };
-  constructor(private client: KosmoraClient & Pick<GameClient, "readBatchSalePrices" | "pricingData">) {
+  constructor(private client: KosmoraClient & Pick<GameClient, "readBatchSalePrices" | "pricingData" | "pricingBatch">) {
     this.provider = new CardSignalProvider(client);
     this.intersection = new IntersectionObserver((records) => {
       for (const record of records) {
@@ -544,7 +544,9 @@ export class SalesOverlays {
       this.intersection.observe(input);
       if (page && entry.loading) void this.loadMarket(entry);
     }
-    if (!page && discovered.size && this.showsMarketPrices())
+    if (discovered.size && this.settings?.salesCustomPricingEnabled && !this.showsMarketPrices())
+      void this.client.observeCardIds?.([...discovered], true);
+    else if (!page && discovered.size && this.showsMarketPrices())
       this.client.observeCardIds?.([...discovered]);
     this.refreshWarnings();
     this.batchPrices.update(this.settings);
@@ -1108,19 +1110,25 @@ export class SalesOverlays {
   private updateBatchWarning() {
     this.batchPrices.showWarning(!!document.querySelector(ROW_PRICE_WARNINGS));
   }
-  private async applyCustom(entry: Entry, prepared: ReturnType<typeof preparePolicy>, signal: AbortSignal, revision: number) {
+  private policyTarget(entry: Entry): PricingCopy {
+    const {subjectId, name, variant, numberOne, rarity} = entry.target.context;
+    return {subjectId, name, variant, numberOne, rarity, copyId: this.selectedCopy(entry.target)};
+  }
+  private async applyCustom(entry: Entry, prepared: ReturnType<typeof preparePolicy>, signal: AbortSignal, revision: number, snapshot?: Promise<PricingData>) {
     const initial = entry.target.input.value, copy = this.selectedCopy(entry.target), generation = this.generation;
     const settings = this.settings!;
-    const valid = () => !signal.aborted && this.valid(entry,generation) && editableSalesInput(entry.target.input) &&
-      entry.priceRevision === revision && entry.target.input.value === initial && this.selectedCopy(salesTarget(entry.target.input)!) === copy;
+    const valid = () => {
+      const current = salesTarget(entry.target.input);
+      return !!current && !signal.aborted && this.valid(entry,generation) && editableSalesInput(entry.target.input) &&
+        entry.priceRevision === revision && entry.target.input.value === initial && this.selectedCopy(current) === copy;
+    };
     if (!valid()) return;
     let message: string | undefined;
     try {
-      const owner = await this.client.account(signal,false);
-      if (!valid() || owner.key !== this.client.displayAccount?.key) return;
-      const target = {...entry.target.context, copyId:copy};
-      const data = await this.client.pricingData(target, prepared.fields, settings.salesDiscountThreshold, signal);
-      if (!valid() || owner.key !== this.client.displayAccount?.key) return;
+      const owner = this.client.displayAccount?.key;
+      const target = this.policyTarget(entry);
+      const data = await (snapshot ?? this.client.pricingData(target, prepared.fields, settings.salesDiscountThreshold, signal));
+      if (!valid() || owner !== this.client.displayAccount?.key) return;
       const run = runPolicy(prepared, pricingValues(target,data,settings),settings);
       let result = run.next();
       while (!result.done) result = run.next();
@@ -1157,12 +1165,14 @@ export class SalesOverlays {
     const privatePrice = source === "My Last Listing" || source === "Discount";
     if (policy) {
       const prepared = preparePolicy(policy, this.settings?.salesPricingFunctions);
-      for (const {entry, initial, copy, row} of pending) {
-        if (signal.aborted) return;
-        if (entry && entry.target.input.value === initial && entry.copyId === copy)
-          await this.applyCustom(entry,prepared,signal,revision);
-        else if (!entry) updateRowPriceWarning(row,"Custom Pricing",true,"Card details unavailable");
-      }
+      const selected = pending.flatMap(({entry, row}) => {
+        if (!entry) updateRowPriceWarning(row, "Custom Pricing", true, "Card details unavailable");
+        return entry && editableSalesInput(entry.target.input) ? [entry] : [];
+      });
+      const snapshots = this.client.pricingBatch(selected.map(entry => this.policyTarget(entry)),
+        prepared.fields, this.settings!.salesDiscountThreshold, signal);
+      await Promise.all(selected.map((entry, i) => this.applyCustom(entry, prepared, signal, revision,
+        snapshots.then(data => data[i]))));
       this.updateBatchWarning();
       return;
     }

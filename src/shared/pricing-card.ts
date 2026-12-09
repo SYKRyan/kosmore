@@ -2,6 +2,7 @@ import {
   FINISH_LABEL,
   type CardInsights,
   type MarketSale,
+  type MarketHistory,
   type OwnedCopy,
   type Settings,
   type Variant,
@@ -34,6 +35,9 @@ export interface PricingCopy {
   serial?: number;
 }
 export interface PricingData {
+  copyId?: string;
+  observedCopy?: Partial<PricingCopy>;
+  history?: MarketHistory;
   observedSales?: MarketSale[];
   native?: CardInsights;
   view?: CardView;
@@ -73,14 +77,16 @@ export function pricingValues(
 ): Values {
   const native = data.native,
     card = data.view?.card;
+  const copyId = target.copyId ?? data.copyId;
+  const observed = data.observedCopy;
   const copy = native?.copies.find(
-    (c) => c.id.toLowerCase() === target.copyId?.toLowerCase(),
+    (c) => c.id.toLowerCase() === copyId?.toLowerCase(),
   );
-  const serial = copy?.serial ?? target.serial;
-  const variant = displayedVariant ?? (copy?.finishKnown !== false ? copy?.variant ?? target.variant : target.variant);
+  const serial = observed?.serial ?? copy?.serial ?? target.serial;
+  const variant = displayedVariant ?? observed?.variant ?? (copy?.finishKnown !== false ? copy?.variant ?? target.variant : target.variant);
   const finish = variant && finishOf(variant);
-  const numberOne = copy?.numberOne ?? (serial !== undefined ? serial === 1 : target.numberOne);
-  const history = finish && card?.markets[finish];
+  const numberOne = observed?.numberOne ?? (observed?.serial !== undefined ? observed.serial === 1 : undefined) ?? copy?.numberOne ?? (serial !== undefined ? serial === 1 : target.numberOne);
+  const history = finish && (data.history?.finish === finish ? data.history : card?.markets[finish]);
   const sale = policyLastSale(finish, numberOne, history, data.observedSales);
   const auctions =
     finish &&
@@ -88,7 +94,7 @@ export function pricingValues(
     card &&
     summarizeAuctions(data.view, data.view, finish, data.asOf ?? Date.now());
   const families = card?.families ?? native?.families,
-    rarity = card?.rarity ?? native?.rarity ?? target.rarity;
+    rarity = observed?.rarity ?? card?.rarity ?? native?.rarity ?? target.rarity;
   const scaled = (n: number | undefined | null) =>
     n == null ? null : decimal(n.toFixed(6));
   const price = (s: string | undefined | null) =>
@@ -98,7 +104,7 @@ export function pricingValues(
   const result: Values = {
     Id: target.subjectId,
     Name: card?.name ?? native?.name ?? target.name,
-    CopyId: target.copyId,
+    CopyId: copyId,
     Rarity: rarity,
     Finish: finish && FINISH_LABEL[finish],
     IsStandard: variant && !variant.fullArt && !variant.veil,

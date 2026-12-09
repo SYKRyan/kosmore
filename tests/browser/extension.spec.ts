@@ -378,9 +378,15 @@ const tooltipButton = (name = "Northern Lights") =>
     exact: true,
   });
 
-async function seedPolicyTestCard(options: Page) {
-  const stale = { ...parseServicesCard(serviceDetails("77"), "77"), name: "Archived Nebula" };
-  await options.evaluate(async card => {
+async function verifyGameAccount(game: Page) {
+  const reply = await worker.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({url});
+    return chrome.tabs.sendMessage(tab.id!, {op:"session", requestId:crypto.randomUUID()}, {frameId:0});
+  }, game.url());
+  expect(reply.ok).toBe(true);
+}
+async function seedPolicyTestCard(options: Page, stale = { ...parseServicesCard(serviceDetails("77"), "77"), name: "Archived Nebula" }, fetchedAt = 1) {
+  await options.evaluate(async ({card, fetchedAt}) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("kosmore.services");
       request.onsuccess = () => resolve(request.result);
@@ -394,11 +400,11 @@ async function seedPolicyTestCard(options: Page) {
         const connection = tx.objectStore("connection").get("current");
         connection.onsuccess = () => tx.objectStore("cards").put({
           card, key: JSON.stringify([connection.result?.base ?? "https://kosmore-api.syksystem.com", card.id]),
-          fetchedAt: 1, freshUntil: 2,
+          fetchedAt, freshUntil: fetchedAt + 1,
         });
       });
     } finally { db.close(); }
-  }, stale);
+  }, {card: stale, fetchedAt});
 }
 
 async function pulsarSettings(update: Record<string, unknown>) {
@@ -9114,6 +9120,7 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
   await expect(page.getByTestId("sell-start")).toHaveValue("6000.125");
   await expect(page.locator("[data-kosmore-price-source]")).toHaveText("Priced by card name");
+  await verifyGameAccount(page);
   await page.evaluate(async () => {await (await fetch("/api/collection/42")).json();});
   const options=await context.newPage();
   try {
@@ -9240,6 +9247,13 @@ test("pricing expressions agree across Test, single sell, row and Every Card", a
   await expect(first.locator("input")).toHaveValue("6000.125");
   await expect(rows.last().locator("input")).toHaveValue("100000");
   await expect(rows.locator("[data-kosmore-price-source]")).toHaveText(["Priced by card name", "Priced by card name"]);
+  await pulsarSettings({
+    cardOverlaysEnabled:true, showCustomHighlights:true, packShowHighlights:true,
+    highlightPolicies:[{id:"name-check",name:"Name check",isDefault:true,defaultColor:"#123ABC",
+      rules:[{id:"match",name:"Match",enabled:true,expression:{version:1,source:"return Card.Name == \"Northern Lights\";"}}]}],
+  });
+  await page.goto("https://kosmora.io/packs/open?recap=1&id="+OPENING);
+  await expect(page.locator("[data-kosmore-custom-highlight]")).toHaveCount(2);
 });
 
 test("rule failure reasons preserve listing prices and stay local to their batch row", async () => {
@@ -9267,6 +9281,7 @@ test("rule failure reasons preserve listing prices and stay local to their batch
   await expect(page.getByText(reason,{exact:true})).toBeVisible();
   await expect(page.getByTestId("sell-start")).toHaveValue(before);
   await expect(page.locator("[data-kosmore-price-source]")).toHaveCount(0);
+  await verifyGameAccount(page);
   await page.evaluate(async () => { await (await fetch("/api/collection/42")).json(); });
   const options = await context.newPage();
   try {
@@ -9291,24 +9306,40 @@ test("pending pricing respects a manual edit and an account switch", async () =>
   for(const change of ["edit","account"]){
     await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
     const input=page.getByTestId("sell-start");
-    let release!:()=>void;
-    const pause=new Promise<void>(done=>{release=done;});
-    const path="**/api/collection/42";
-    await page.route(path,async route=>{
-      await pause;
-      await route.fulfill({json:card()}).catch(()=>{});
+    await verifyGameAccount(page);
+    // Hold the actual local snapshot read across the edit, without delaying any network call.
+    const gate = await worker.evaluateHandle(() => {
+      const open = indexedDB.open.bind(indexedDB);
+      let db: IDBDatabase, released = false, received = false;
+      const hold = open("kosmore.services");
+      const ready = new Promise<void>(resolve => {
+        hold.onsuccess = () => {
+          db = hold.result;
+          const store = db.transaction("connection","readwrite").objectStore("connection");
+          function keepAlive() {
+            if (released) return;
+            store.get("current").onsuccess = keepAlive;
+          }
+          keepAlive(); resolve();
+        };
+      });
+      const watch = (message: {op:string}) => { if (message.op === "policySnapshots") received = true; };
+      chrome.runtime.onMessage.addListener(watch);
+      return {ready, received: () => received, release: () => {
+        released = true; db.close(); chrome.runtime.onMessage.removeListener(watch);
+      }};
     });
+    await gate.evaluate(g => g.ready);
     try {
-      const read=page.waitForRequest(request=>request.url().endsWith("/api/collection/42"));
       await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
-      await read;
+      await expect.poll(() => gate.evaluate(g => g.received())).toBe(true);
       if(change==="edit")await input.fill("71.25");
       else {
         account="OtherPlayer";
         await page.evaluate(()=>fetch("/api/me").then(r=>r.json()));
         await expect.poll(()=>worker.evaluate(async()=>(await chrome.storage.local.get("kosmore.gameAccountHint"))["kosmore.gameAccountHint"])).toBe("otherplayer");
       }
-    } finally {release();await page.unroute(path);}
+    } finally {await gate.evaluate(g => g.release()); await gate.dispose();}
     await expect(page.getByRole("button",{name:"Custom Pricing",exact:true})).toHaveAttribute("aria-busy","false");
     await expect(input).toHaveValue(change==="edit"?"71.25":"12.00");
   }
@@ -9740,17 +9771,21 @@ test("pricing editors share the Settings content area and align their detail swi
 
 test("example pricing policy follows the packaged seeding mode after deletion", async () => {
   const always = process.env.KOSMORE_EXAMPLE_POLICY_MODE === "always";
-  await pulsarSettings({salesPricingPolicies:[],hasHadPricingPolicy:false});
+  await pulsarSettings({salesPricingPolicies:[],hasHadPricingPolicy:false, salesDiscountEnabled:false,
+    showSalesMyLastListing:false, showSalesLowestListing:false, showSalesLastSale:false, showSalesMedian:false});
   const options=await context.newPage();
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
     const group=options.getByRole("group",{name:"Pricing Policies",exact:true});
     const example=group.getByRole("button",{name:"Edit Example Policy"});
-    const details=serviceDetails("42");
+    const id = "71492";
+    const details=serviceDetails(id);
     details.auctions[0].price="123750000";
-    const market=await mockServiceCard(worker,parseServicesCard(details,"42"));
+    await seedPolicyTestCard(options, parseServicesCard(details,id), Date.now());
+    const market=await mockServiceCard(worker,parseServicesCard(details,id));
     try {
-      await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
+      await page.goto(`https://kosmora.io/market/sell?subject=${id}&instance=${COPY_A}`);
+      await verifyGameAccount(page);
       await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
       await expect(page.getByTestId("sell-start")).toHaveValue("122");
     } finally {await market.evaluate(remove=>remove());await market.dispose();}
@@ -12257,6 +12292,8 @@ test("persisted settings and listing prices survive a browser restart", async ()
     route.fulfill({ json: { auction: myListing(5000) } }),
   );
   await page.goto("https://kosmora.io/market/sell?subject=42");
+  // A sale receipt is private. Establish its owner before the game submits it.
+  await verifyGameAccount(page);
   await page.evaluate(async (instanceId) => {
     await fetch("/api/collection/42").then((response) => response.json());
     await fetch("/api/auctions", {
@@ -13186,6 +13223,7 @@ test("an observed #1 sale supplies the same confirmed price for a live copy and 
   try {
     await pulsarSettings({salesOverlaysEnabled:true, salesCustomPricingEnabled:true, salesPricingPolicies:[policy]});
     await page.goto("https://kosmora.io/collection");
+    await verifyGameAccount(page);
     await page.evaluate(async id => {
       await (await fetch("/api/collection/" + id)).json();
       await (await fetch("/api/cards/" + id + "/prices?finish=plain")).json();

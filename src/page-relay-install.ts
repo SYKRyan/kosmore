@@ -196,6 +196,9 @@ export function installPageRelay(win: Window = window) {
             subject: url.searchParams.get("contains") ?? undefined, startedAt: submittedAt, confirmedAt: Date.now() });
         }).catch(() => {});
       }
+      const policyResponse = !!copySubject || CARD_PRICES_PATH.test(url.pathname) ||
+        AUCTION_DETAILS_PATH.test(url.pathname) || url.pathname === "/api/me/auctions" || url.pathname === "/api/collection";
+      const keepObservation = () => policyResponse && preferences?.pricingCollection === true;
       const trackCopies = copySubject && preferences?.listingPrices !== false;
       const collectionGrid = method === "GET" && url.origin === win.location.origin &&
         url.pathname === "/api/collection" && /^\/collection\/?$/.test(win.location.pathname) && url.searchParams.get("sendable") !== "1";
@@ -252,13 +255,13 @@ export function installPageRelay(win: Window = window) {
         url.origin === win.location.origin &&
         CARD_FEED_PATH.test(url.pathname) &&
         !collectionGrid &&
-        (!ready || preferences?.servicesCards || trackCopies)
+        (!ready || preferences?.servicesCards || trackCopies || keepObservation())
       ) {
         void response
           .then(async (res) => {
             if (
               !res.ok ||
-              (ready && !preferences?.servicesCards && !trackCopies)
+              (ready && !preferences?.servicesCards && !trackCopies && !keepObservation())
             )
               return;
             const ownListings =
@@ -316,7 +319,7 @@ export function installPageRelay(win: Window = window) {
             }
             while (auctionSubjects.size > 1000)
               auctionSubjects.delete(auctionSubjects.keys().next().value!);
-            if (ready && !preferences?.servicesCards) return;
+            if (ready && !preferences?.servicesCards && !keepObservation()) return;
             const ids = observedCardIds(url.pathname, data);
             const needsNativeData =
               CARD_DETAILS_PATH.test(url.pathname) ||
@@ -332,7 +335,7 @@ export function installPageRelay(win: Window = window) {
                 (url.searchParams.get("sendable") === "1" || !ready || preferences?.pricingCollection));
             if (!ids.length && !needsNativeData) return;
             const deliver = () => {
-              if (!preferences?.servicesCards) return;
+              if (!preferences?.servicesCards && !keepObservation()) return;
               for (let start = 0; start < Math.max(1, ids.length); start += 500)
                 relay({
                   type: RELAY_CARDS,
@@ -425,14 +428,16 @@ export function installPageRelay(win: Window = window) {
               relay({
                 type: RELAY_PACK,
                 kind: "opening",
+                startedAt: submittedAt,
                 data: {
                   id: cards[0].openingId,
                   cards: cards.map((card) => ({
                     slot: card.slot,
                     subjectId: card.subjectId,
                     instanceId: card.instanceId,
+                    serial: card.serial,
                     rarity: card.rarity,
-                    veil: card.variant.veil,
+                    veil: card.finishKnown === false ? undefined : card.variant.veil,
                     card: { fullArt: card.variant.fullArt },
                   })),
                 },
@@ -508,9 +513,10 @@ export function installPageRelay(win: Window = window) {
             relay({
               type: RELAY_LISTED,
               path: url.pathname,
+              confirmedAt,
               canceled: {
                 auctionId,
-                submittedAt: confirmedAt,
+                submittedAt,
                 subjectId: auctionSubjects.get(auctionId),
               },
             });

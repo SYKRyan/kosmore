@@ -113,6 +113,8 @@ export interface AlbumMembership {
   contains: boolean;
 }
 export interface OpeningCard {
+  finishKnown?: false;
+  serial?: number;
   openingId: string;
   slot: number;
   subjectId: string;
@@ -270,7 +272,7 @@ export interface Settings extends ViewSwitches {
   pinnedAlbumHotkeys: import("./hotkeys").PinnedAlbumHotkeys;
 }
 export interface KosmoraClient {
-  highlightValues?(card: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal): Promise<import("./expression-values").Values>;
+  highlightValues?(card: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal, onExpiry?: (at: number) => void): Promise<import("./expression-values").Values>;
   ownAuctionFor?(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: import("./services").ServicesListing): Promise<string>;
   saleStatus?(id: string, finish?: Finish): boolean | undefined;
   saleHighlight?(id: string, finish: Finish): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
