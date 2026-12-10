@@ -2,6 +2,10 @@ import { expect, it, vi } from "vitest";
 import {
   interestCounts,
   parseInterestPage,
+  addInterestPage,
+  completeInterestPages,
+  interestQuery,
+  wholeFamilyPages,
 } from "../../src/kosmora/trade-interest";
 import { GameClient } from "../../src/kosmora/client";
 import { COPY_A } from "../fixtures/data";
@@ -11,6 +15,41 @@ const row = (id: string, rarity = "Common", quantity = 1, rest = {}) => ({
   quantity,
   available: quantity,
   ...rest,
+});
+it("requires a contiguous cursor chain from the same query and ignores old generations", () => {
+  const path =
+    "/api/collection?family=films&status=available&sendable=1&split=1";
+  const filtered = interestQuery(path + "&rarity=Mythic")!;
+  const query = interestQuery(path)!.query;
+  const page = (at: number, id: string, nextCursor: string | null) => ({
+    at,
+    page: parseInterestPage({ items: [row(id)], nextCursor }),
+  });
+  const subset = addInterestPage(
+    undefined,
+    filtered.query,
+    "",
+    page(9, "1", null),
+  )!;
+  expect(subset.pages["c:"].page.items).toHaveLength(1);
+  expect(wholeFamilyPages([subset])).toBeUndefined();
+  let seen = addInterestPage(undefined, query, "next", page(12, "2", null));
+  expect(completeInterestPages(seen)).toBeUndefined();
+  seen = addInterestPage(seen, query, "", page(10, "1", "next"));
+  expect(interestCounts(completeInterestPages(seen)!)).toMatchObject({
+    Common: 2,
+  });
+  seen = addInterestPage(seen, query, "", page(20, "1", "next"));
+  seen = addInterestPage(seen, query, "next", page(12, "2", null));
+  seen = addInterestPage(
+    seen,
+    query + "&sort=other",
+    "next",
+    page(22, "2", null),
+  );
+  expect(completeInterestPages(seen)).toBeUndefined();
+  seen = addInterestPage(seen, query, "next", page(24, "2", "next"));
+  expect(completeInterestPages(seen)).toBeUndefined();
 });
 it("counts available copies once across overlapping families and pages, while retaining each finish and individual copy", () => {
   const page = parseInterestPage({

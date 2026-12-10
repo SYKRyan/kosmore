@@ -5,6 +5,7 @@ import { type TestCopy } from "../pricing-collection";
 import { ServicesCardStore } from "../services-card-store";
 import {
   pricingValues,
+  marketValues,
   availabilityFields,
   type PricingData,
 } from "../shared/pricing-card";
@@ -24,7 +25,6 @@ import {
 } from "../shared/pricing-evaluator";
 import type { PricingPolicy } from "../shared/pricing-policies";
 import { FINISHES, FINISH_LABEL, type Settings } from "../shared/types";
-import { policyLastSale } from "../shared/last-sale";
 import {
   pricingCardSearch,
   matchDetails,
@@ -195,19 +195,19 @@ export function policyTest(
     const format = (v: Value) => v === null ? "" : typeof v === "bigint" ? decimalText(v)
       : Array.isArray(v) ? JSON.stringify(v) : String(v);
     function refreshDerivedFields() {
+      values.ownedMinimum = Object.hasOwn(overrides, "Card.OwnedCopyCount") ? undefined : baseline.ownedMinimum;
       const finish = FINISHES.find(key => FINISH_LABEL[key] === values["Card.Finish"]);
       const numberOne = values["Card.IsNumberOne"];
-      const sale = policyLastSale(finish, typeof numberOne === "boolean" ? numberOne : undefined,
-        finish && (cardData.history?.finish === finish ? cardData.history : cardData.view?.card?.markets[finish]), cardData.observedSales);
-      const derived = { ...availabilityFields(values), ...rarityFlags(values["Card.Rarity"]), "Card.LastSale": sale ? BigInt(sale.price) : null,
-        "Card.LastSaleDate": sale?.soldAt ?? null };
-      for (const [name, value] of Object.entries(derived)) {
+      function update(name: string, value: Value) {
         const control = guards.get(name);
         if (control?.disabled) {
           values[name] = value;
           control.value = format(value);
         }
       }
+      const market = marketValues(finish, typeof numberOne === "boolean" ? numberOne : undefined, cardData);
+      for (const [key, value] of Object.entries(market)) update("Card." + key, value);
+      for (const [key, value] of Object.entries({ ...availabilityFields(values), ...rarityFlags(values["Card.Rarity"]) })) update(key, value);
     }
     fields.replaceChildren();
     for (const [name, field] of Object.entries(pricingCatalog.fields)) {
@@ -223,7 +223,8 @@ export function policyTest(
       if (input instanceof HTMLSelectElement)
         for (const s of ["", "true", "false"])
           input.add(new Option(s || "Unavailable", s));
-      else input.placeholder = "Unavailable";
+      else input.placeholder = name === "Card.OwnedCopyCount" && typeof baseline.ownedMinimum === "bigint"
+        ? "At least " + decimalText(baseline.ownedMinimum) : "Unavailable";
       input.value = format(value);
       input.disabled = !enable.checked;
       input.setAttribute("aria-label", name);
@@ -423,6 +424,15 @@ export function policyTest(
           const result = el("strong", "decision-result", decision.result);
           result.dataset.result = decision.result;
           line.append(result);
+        }
+        if (decision?.condition?.kind === "binary") {
+          for (const operand of [decision.condition.left, decision.condition.right]) {
+            if (operand.kind !== "field" || !operand.text.startsWith("Card.")) continue;
+            const value = values[operand.text];
+            const minimum = operand.text === "Card.OwnedCopyCount" && values.ownedMinimum;
+            const shown = value != null ? valueText(value) : typeof minimum === "bigint" ? "at least " + decimalText(minimum) : "Unavailable";
+            line.append(el("small", "decision-value", operand.text.slice(5) + " = " + shown));
+          }
         }
         step.append(line, variableSnapshot(variables, previous));
         previous = variables;

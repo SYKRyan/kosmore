@@ -16,7 +16,7 @@ import {
   USE_ENTRY,
   REPLACE_ENTRY,
 } from "../shared/collection-entry-gate";
-import { publishCollectionSelection } from "./collection-overlay-context";
+import { publishCollectionSelection, shareCollectionIdentity } from "./collection-overlay-context";
 import { saveViewChange, sameView } from "../shared/collection-write";
 import { readSettings, parseSettings, SETTINGS_KEY } from "../shared/settings";
 import { isTyping, shortcutFromEvent, shortcutKey } from "../shared/hotkeys";
@@ -100,6 +100,7 @@ export function installCollectionViews() {
     publishCollectionSelection(account, id);
   }
   function resetIdentity() {
+    shareCollectionIdentity();
     gridFilters = undefined;
     identityEpoch++;
     identity = undefined;
@@ -116,7 +117,8 @@ export function installCollectionViews() {
     const operation = json("me")
       .then((data) => {
         if (version !== identityEpoch) throw new Error("The account changed.");
-        const key = parseAccount(data).key;
+        const verified = parseAccount(data);
+        const key = verified.key;
         if (account && key !== account) {
           selectView(null);
           expert = false;
@@ -125,19 +127,21 @@ export function installCollectionViews() {
         }
         account = key;
         talents = data.features?.talents3 === true;
-        return key;
+        return verified;
       })
       .catch((error) => {
         if (version === identityEpoch) resetIdentity();
         throw error;
       });
-    identity = operation;
-    void operation
+    shareCollectionIdentity(operation);
+    identity = operation.then(verified => verified.key);
+    const current = identity;
+    void current
       .finally(() => {
-        if (identity === operation) identity = undefined;
+        if (identity === current) identity = undefined;
       })
       .catch(() => {});
-    return operation;
+    return current;
   }
   function prepareGlobalShortcuts() {
     if (

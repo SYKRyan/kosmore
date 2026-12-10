@@ -195,6 +195,30 @@ async function open() {
     "Films",
   ]);
 }
+test("reuses a completed multi-page send picker from another tab without reading the collection again", async () => {
+  const source = await context.newPage();
+  try {
+    await source.goto("https://kosmora.io/collection");
+    await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ url:"https://kosmora.io/collection" });
+      const reply = await chrome.tabs.sendMessage(tab.id!, { op:"session", requestId:crypto.randomUUID() });
+      if (!reply.ok) throw Error("Account verification failed");
+    });
+    await open();
+    await source.evaluate(async () => {
+      for (const query of ["family=films", "family=films&cursor=page2", "family=games"]) {
+        await (await fetch("/api/collection?status=available&sendable=1&split=1&" + query)).json();
+      }
+    });
+    await page.bringToFront();
+    await expect(summary().locator('[data-rarity="Common"]')).toHaveText("× 50");
+    await expect(summary().locator('[data-rarity="Mythic"]')).toHaveText("× 2");
+    await page.reload();
+    await open();
+    await expect(summary().locator('[data-rarity="Mythic"]')).toHaveText("× 2");
+    expect(requests).toBe(3);
+  } finally {await source.close();}
+});
 test("direct friend routes show families and counts despite native avatar initials", async () => {
   await page.goto("https://kosmora.io/trades/new?friend=batu");
   await expect(badges().locator(".family-badge")).toHaveText([

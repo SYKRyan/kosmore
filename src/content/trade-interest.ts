@@ -27,6 +27,9 @@ interface Active {
   content: HTMLDivElement;
   storageKey?: string;
   families?: string[];
+  account?: string;
+  familyIds?: string[];
+  observationsChanged?: boolean;
   counting: boolean;
   counted: boolean;
   countedAt?: number;
@@ -114,6 +117,15 @@ export class TradeInterest {
         this.refresh();
       } else if (this.active?.storageKey && changes[this.active.storageKey])
         this.refresh();
+      else {
+        const active = this.active;
+        if (active?.familyIds?.some(id => changes["kosmore.interestPages." + active.account + "." + id])) {
+          active.observationsChanged = true;
+          active.counted = false;
+          active.summary.hidden = false;
+          this.maybeCount(active);
+        }
+      }
     });
     void readSettings()
       .catch(() => defaults())
@@ -191,6 +203,7 @@ export class TradeInterest {
     try {
       const account = await this.client.account(active.abort.signal, false);
       if (this.active !== active) return;
+      active.account = account.key;
       active.storageKey = friendReminderKey(account.key, active.surface.key);
       const reminder = await readFriendReminder(active.storageKey);
       if (this.active !== active) return;
@@ -256,19 +269,22 @@ export class TradeInterest {
     const controller = new AbortController();
     active.countRequest = controller;
     active.counting = true;
+    active.observationsChanged = false;
     this.renderLoading(active);
     try {
-      const choices = await this.client.families(controller.signal);
-      const ids = active.families!.map((name) => {
+      if (!active.familyIds) {
+        const choices = await this.client.families(controller.signal);
+        active.familyIds = active.families!.map((name) => {
         const family = matchFamily(choices, name);
         if (!family)
           throw new Error(
             `Saved family “${name}” is no longer in Kosmora's family list.`,
           );
         return family.id;
-      });
+        });
+      }
       const counts = await this.client.possibleInterest(
-        ids,
+        active.familyIds,
         controller.signal,
         active.fresh,
       );
@@ -293,8 +309,8 @@ export class TradeInterest {
     } finally {
       active.counting = false;
       active.countRequest = undefined;
-      active.counted = !controller.signal.aborted;
-      if (controller.signal.aborted && this.active === active)
+      active.counted = !controller.signal.aborted && !active.observationsChanged;
+      if (!active.counted && this.active === active)
         this.maybeCount(active);
     }
   }

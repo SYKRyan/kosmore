@@ -59,7 +59,7 @@ for (const [field, rarity] of rarityFields)
   fields[field] = { type: "boolean", description: "True when Card.Rarity is " + rarity + "." };
 group("decimal", {
   Serial: "Serial number of this copy.",
-  OwnedCopyCount: "Total owned copies of this subject.",
+  OwnedCopyCount: "Total owned copies of this subject. A grouped collection quantity can also prove a comparison such as > 1.",
   Interest: "Players interested in the subject.",
   Readership: "Readership count for the subject.",
   Median: "Median sale price for this finish over 30 days, in Kosmo.",

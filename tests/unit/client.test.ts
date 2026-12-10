@@ -530,7 +530,7 @@ it("resolves repeated subjects by verified opening slot plus identity", async ()
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
 });
 
-it("reuses the only owned copy across pack slots without another ownership or opening request", async () => {
+it("requires the selected pack slot to match even when only one other owned copy is cached", async () => {
   const h = harness();
   await h.client.account();
   const ctx: CardContext = {
@@ -554,14 +554,43 @@ it("reuses the only owned copy across pack slots without another ownership or op
     "fixtureplayer",
     false,
   );
-  expect(other.chosen?.id).toBe(COPY_A);
-  expect(other.problem).toBeUndefined();
+  expect(other.chosen).toBeUndefined();
+  expect(other.soleOwnedCopy?.id).toBe(COPY_A);
+  expect(other.problem).toContain("Choose an owned copy");
   expect(other.copies?.map((copy) => copy.id)).toEqual([COPY_A]);
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual([
     "/api/me",
     "/api/openings/" + opening.id,
     "/api/collection/42",
   ]);
+});
+
+it("uses the only confirmed copy for a recap album shortcut without fetching the opening", async () => {
+  const h = harness();
+  await h.client.account();
+  await h.client.observeCardDetails(card());
+  const context: CardContext = { subjectId: "42", name: "Northern Lights", anchor: document.body,
+    surface: "summary", openingIds: [opening.id], variant: { veil: false, fullArt: false } };
+  const result = await h.client.tooltipCopies(context, "fixtureplayer", true);
+  expect(result.chosen?.id).toBe(COPY_A);
+  expect(result.soleOwnedCopy?.id).toBe(COPY_A);
+  expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
+});
+
+it("a newly opened tooltip tab resolves the observed slot and owned copies using only extension storage", async () => {
+  const h = harness();
+  await h.client.account();
+  const copies = [COPY_A, COPY_B].map(id => ({ id, subjectId: "42", state: "available",
+    variant: { veil: false, fullArt: false } }));
+  const sendMessage = vi.fn(async () => ({ id: COPY_B, copies, complete: true, openingKnown: true }));
+  vi.stubGlobal("chrome", { runtime: { sendMessage } });
+  try {
+    const context: CardContext = { subjectId: "42", name: "Northern Lights", anchor: document.body,
+      surface: "summary", openingIds: [opening.id], entryIndex: 1, variant: copies[0].variant };
+    expect((await h.client.tooltipCopies(context, "fixtureplayer", true)).chosen?.id).toBe(COPY_B);
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ op: "tooltipObservation", account: "fixtureplayer" }));
+    expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it("pages through family counts past Kosmora's 1000-family limit", async () => {

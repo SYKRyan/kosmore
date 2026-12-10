@@ -16,6 +16,10 @@ export function isCardGridPage(pathname = location.pathname) {
 export function isCollectionPage(pathname = location.pathname) {
   return pathname === "/collection" || pathname === "/collection/";
 }
+export function ownedQuantityGrid(pathname = location.pathname) {
+  if (isCollectionPage(pathname)) return ".col-grid-select";
+  if (/^\/albums(?:\/[a-f0-9-]+)?\/?$/i.test(pathname)) return ".card-grid.pick-grid";
+}
 export function inFusionReview(anchor?: Element | null) {
   return isFusionPage() && !!anchor?.closest(FUSION_REVIEW_GRID);
 }
@@ -199,8 +203,14 @@ export function resolveCard(
     if (entryIndex < 0) entryIndex = undefined;
   }
   const anchor = (summary ?? reveal ?? root) as HTMLElement;
+  const ownGrid = ownedQuantityGrid(url.pathname);
+  const quantity = ownGrid && article?.closest(ownGrid)
+    ? article.querySelector(".chip-count")?.textContent?.trim().match(/^×\s*(\d+)$/u)
+    : undefined;
+  const minimum = quantity ? Number(quantity[1]) : 0;
   return {
     subjectId: id,
+    ...(Number.isSafeInteger(minimum) && minimum > 1 && { displayedOwnedMinimum: minimum }),
     rarity: bioLink ? RARITIES.find(rarity => rarity === bioLink.dataset.rarity) : cardRarity(face, batchRow),
     numberOne: bioFace?.dataset.one === "true" || !!face.querySelector(".kc-no1"),
     name:

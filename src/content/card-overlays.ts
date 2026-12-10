@@ -772,7 +772,8 @@ export class CardOverlays {
         this.entries.delete(root);
         continue;
       }
-      if (next.rarity !== entry.context.rarity || next.name !== entry.context.name) {
+      if (next.rarity !== entry.context.rarity || next.name !== entry.context.name ||
+          next.displayedOwnedMinimum !== entry.context.displayedOwnedMinimum) {
         if (entry.highlight) {
           entry.done = false;
           entry.request?.abort();

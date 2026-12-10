@@ -8,17 +8,15 @@ export function policyLastSale(
 ): Pick<MarketSale, "price" | "soldAt"> | undefined {
   if (!finish) return;
   const market = history?.finish === finish ? history : undefined;
-  if (numberOne !== undefined) {
-    let latest: MarketSale | undefined;
-    const consider = (sale: MarketSale) => {
-      if (sale.finish === finish && !!sale.numberOne === numberOne &&
-          (!latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt))) latest = sale;
-    };
-    if (market?.lastSale) consider(market.lastSale);
-    market?.sales.forEach(consider);
-    observed.forEach(consider);
-    if (latest || numberOne) return latest;
-  }
+  let latest: MarketSale | undefined;
+  const consider = (sale: MarketSale) => {
+    if (sale.finish === finish && (numberOne === undefined || !!sale.numberOne === numberOne) &&
+        (!latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt))) latest = sale;
+  };
+  if (market?.lastSale) consider(market.lastSale);
+  market?.sales.forEach(consider);
+  observed.forEach(consider);
+  if (numberOne === true || (latest && (numberOne === false || !latest.numberOne))) return latest;
   let newest: NonNullable<MarketHistory["daily"]>[number] | undefined;
   for (const day of market?.daily ?? []) {
     if (day.count > 0 && (!newest || day.day > newest.day)) newest = day;
@@ -27,15 +25,12 @@ export function policyLastSale(
 }
 
 export function latestSale(history: MarketHistory) {
-  return (
-    history.lastSale ??
-    history.sales.reduce<MarketSale | undefined>(
-      (latest, sale) =>
-        !latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt)
-          ? sale
-          : latest,
-      undefined,
-    )
+  return history.sales.reduce<MarketSale | undefined>(
+    (latest, sale) =>
+      !latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt)
+        ? sale
+        : latest,
+    history.lastSale,
   );
 }
 

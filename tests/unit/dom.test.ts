@@ -22,6 +22,21 @@ it("detects a front card when hovering its decorative aria-hidden gem", () => {
   document.querySelector(".kc")!.append(svg);
   expect(resolveCard(svg)?.subjectId).toBe("42");
 });
+it("reads a grouped quantity only on its own tile in the collection or album's collection picker", () => {
+  for (const [path, grid, expected] of [
+    ["/collection", "card-grid col-grid-select", 3],
+    ["/albums", "card-grid pick-grid", 3],
+    ["/albums", "card-grid album-grid", undefined],
+    ["/friends/other/collection", "card-grid col-grid-select", undefined],
+  ] as const) {
+    history.replaceState(null, "", path);
+    document.body.innerHTML = '<ul class="' + grid + '"><li>' + face("1") + "</li><li>" + face("2") + "</li></ul>";
+    const [first, second] = document.querySelectorAll(".kc");
+    second.insertAdjacentHTML("beforeend", '<span class="chip-count">×3</span>');
+    expect(resolveCard(first)?.displayedOwnedMinimum).toBeUndefined();
+    expect(resolveCard(second)?.displayedOwnedMinimum).toBe(expected);
+  }
+});
 it("resolves ordinary linked cards and normalizes padded printed IDs", () => {
   document.body.innerHTML = `<a href="/card/42">${face()}</a>`;
   expect(resolveCard(document.querySelector("img")!)?.subjectId).toBe("42");

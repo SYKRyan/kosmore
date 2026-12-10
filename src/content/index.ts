@@ -48,9 +48,10 @@ import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
 import { singleSaleCard } from "../kosmora/sales";
-import { settingsWithViewOverrides, selectionChanged, tooltipLayoutTarget } from "./collection-overlay-context";
+import { settingsWithViewOverrides, selectionChanged, tooltipLayoutTarget, listenForCollectionIdentity } from "./collection-overlay-context";
 import { COLLECTION_PAGE_CHANGED } from "../shared/collection-entry-gate";
 import { observePage } from "./page-changes";
+import { collectionCounts } from "./collection-counts";
 import { AlbumPageMembership } from "./album-page-membership";
 import { FriendTooltip } from "./friend-tooltip";
 import { ProfileReminders } from "./profile-reminders";
@@ -96,6 +97,7 @@ const client = new GameClient(
   new NativeReadCache(chrome.storage.local),
   new AlbumCache(chrome.storage.local),
 );
+const observeCounts = collectionCounts(client);
 startGiftHandoff(client);
 let stopReleaseNavigation = startReleaseNavigation(options);
 window.addEventListener("pagehide", () => stopReleaseNavigation());
@@ -121,6 +123,7 @@ fusionFamily?.start();
 const tooltipButtons = new TooltipButtons(openFromButton);
 tooltipButtons.start();
 let identityRevision = 0;
+let observedHandle: string | undefined;
 const marketOutcomes = new MarketOutcomes(saleObservations);
 const historyResolver = new HistoryResolver(saleObservations);
 window.addEventListener("message", (event) => {
@@ -133,6 +136,9 @@ window.addEventListener("message", (event) => {
   void preferencesReady.then(() => {
     if (event.data.type === RELAY_ALBUMS) {
       if (event.data.album !== undefined) {
+        if (location.pathname === "/albums/" + event.data.album && event.data.page)
+          void client.cacheCardObservation("album", event.data.page, event.data.startedAt, event.data.album).catch(() => {});
+        if (event.data.page?.owner !== undefined && String(event.data.page.owner).toLowerCase() !== client.displayAccount?.key) return;
         if (settings.pinnedAlbumsEnabled && location.pathname === "/albums/" + event.data.album)
           void client.observeAlbumDetail(event.data.album, event.data.data, event.data.startedAt).catch(() => {});
         return;
@@ -143,6 +149,7 @@ window.addEventListener("message", (event) => {
     }
     if (event.data.type === RELAY_FUSION_RESULTS) {
       const { ids } = event.data;
+      if (event.data.result) void client.cacheCardObservation("fusion", event.data.result, event.data.startedAt).catch(() => {});
       if (isFusionPage() && gridNeedsCards() &&
           Array.isArray(ids) && ids.length <= 500 && ids.every(validCardId))
         void client.observeCardIds(ids, true);
@@ -170,7 +177,7 @@ window.addEventListener("message", (event) => {
       else if (needsServicesCards() && !isCollectionPage()) void client.observeCardIds(event.data.ids.filter(validCardId), gridFeed && gridNeedsCards());
       const detail = CARD_DETAILS_PATH.exec(url.pathname);
       if (event.data.data &&
-          (detail || url.pathname === "/api/collection")) {
+          (detail || (url.pathname === "/api/collection" && !url.searchParams.has("sendable")))) {
         void client.cachePricingCollection(event.data.data, !!detail, event.data.startedAt).catch(() => {});
       }
       if (detail) {
@@ -207,12 +214,14 @@ window.addEventListener("message", (event) => {
       if (url.pathname === "/api/me/auctions" && trackListings)
         void client.observeOwnListings(event.data.data, saveHistory, event.data.startedAt).catch(() => {});
       if (url.pathname === "/api/collection" && event.data.data)
-        client.observeCollection(url.href, event.data.data);
+        void client.observeCollection(url.href, event.data.data, event.data.startedAt);
       return;
     }
     if (event.data.type === RELAY_PACK) {
       if (event.data.kind === "identity") {
         const observed = client.observeIdentity(event.data.data) ?? "";
+        if (!observed || (observedHandle !== undefined && observedHandle !== observed)) observeCounts(undefined, true);
+        observedHandle = observed;
         if (observed && !client.displayAccount && settings.showAuctionBidCounts &&
             ((salesOverlays.enabled() && settings.showSalesLowestListing) ||
               (pageSettings().cardOverlaysEnabled && overlays.enabled() && settings.showActiveAuctionsOverlay) || popup))
@@ -1310,6 +1319,7 @@ window.addEventListener("pageshow", async (event) => {
   if (!syncFusionReview()) navigationAway();
 });
 observePage(changes => {
+  observeCounts(changes);
   if (isCollectionPage()) document.dispatchEvent(new Event(COLLECTION_PAGE_CHANGED));
   if (lastUrl !== location.href) {
     checkUrl();
@@ -1380,6 +1390,9 @@ client.onUnauthenticated = () => {
 };
 client.onVerifiedAccount = (account) => {
   identityRevision++;
+  if (observedHandle !== undefined && observedHandle !== account.key) observeCounts(undefined, true);
+  observedHandle = account.key;
+  observeCounts();
   syncRelayPreferences();
   void chrome.storage.local.set({ "kosmore.pricingAccount": account.key, "kosmore.gameAccountHint": account.key });
   salesOverlays.refreshAccountPrices();
@@ -1406,6 +1419,7 @@ client.onVerifiedAccount = (account) => {
     }).catch(() => {});
 };
 client.onAccountChange(() => {
+  observeCounts(undefined, true);
   syncRelayPreferences();
   tooltipWindow.invalidate();
   albumPage.accountChanged();
@@ -1415,6 +1429,7 @@ client.onAccountChange(() => {
   overlays.invalidate();
   salesOverlays.invalidate();
 });
+listenForCollectionIdentity(check => client.observeCollectionVerification(check));
 client.onListingsChanged(ids => {
   if (overlays.highlightUses(...listingHistoryFields)) overlays.refreshHighlights(ids);
   tooltipWindow.changed("listings");

@@ -268,18 +268,19 @@ test.beforeEach(async () => {
   await worker.evaluate(
     async ({ a, b }) => {
       await chrome.storage.session.clear();
-      if (
-        (await indexedDB.databases()).some(
-          (db) => db.name === "kosmore.confirmed-listings",
-        )
-      ) {
+      // Each test supplies its own game inventory. Keep observations shared within
+      // a test, including its other tabs, and start the next fixture cold.
+      const databases = await indexedDB.databases();
+      for (const name of ["kosmore.confirmed-listings", "kosmore.pricing-collection"]) {
+        if (!databases.some(db => db.name === name)) continue;
         await new Promise<void>((resolve, reject) => {
-          const open = indexedDB.open("kosmore.confirmed-listings");
+          const open = indexedDB.open(name);
           open.onerror = () => reject(open.error);
           open.onsuccess = () => {
             const db = open.result;
-            const tx = db.transaction(["records", "state"], "readwrite");
-            for (const store of ["records", "state"])
+            const stores = [...db.objectStoreNames];
+            const tx = db.transaction(stores, "readwrite");
+            for (const store of stores)
               tx.objectStore(store).clear();
             tx.oncomplete = () => {
               db.close();
@@ -2256,6 +2257,27 @@ test("recap overlay resolves repeated subjects to their exact copies and adds to
   await mkdir("test-results/screenshots", { recursive: true });
   await page.screenshot({ path: "test-results/screenshots/recap.png" });
 });
+test("a second recap tab displays the observed opening slot without rereading the opening or ownership", async () => {
+  await page.goto("https://kosmora.io/collection");
+  await verifyGameAccount(page);
+  await page.route("**/api/collection/42", route => route.fulfill({ json: {
+    ...card(), copies: [COPY_A, COPY_B].map(id => ({ ...card().copies[0], id })) } }));
+  await page.evaluate(async id => {
+    await (await fetch("/api/collection/42")).json();
+    await (await fetch("/api/openings/" + id)).json();
+  }, OPENING);
+  const other = await context.newPage();
+  try {
+    const reads: string[] = [];
+    other.on("request", r => { const path = new URL(r.url()).pathname;
+      if (path.startsWith("/api/openings/") || path.startsWith("/api/collection/")) reads.push(path); });
+    await other.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+    await verifyGameAccount(other);
+    await other.locator(".ko-grid-open").nth(1).hover();
+    await expect(other.locator("#kosmore-root").getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
+    expect(reads).toEqual([]);
+  } finally { await other.close(); }
+});
 test("a missing pack opening lets the player choose an owned copy in the tooltip", async () => {
   const path = "**/api/openings/*";
   await page.route(path, (route) => route.fulfill({ status: 404, json: {} }));
@@ -2452,6 +2474,24 @@ test("album removal keeps the default owned copy selected", async () => {
     popup.getByRole("button", { name: "Space & discovery", exact: true }),
   ).toBeEnabled();
   expect(writeRequests).toBe(1);
+});
+test("a recap album hotkey adds the only owned copy without opening the picker", async () => {
+  await pulsarSettings({ pinnedAlbumHotkeys: { fixtureplayer: {
+    [ALBUM_A]: { code: "KeyJ", ctrl: false, alt: false, shift: false, meta: false },
+  } } });
+  await page.route("**/api/collection/42", route => route.fulfill({ json: card() }));
+  try {
+    await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+    await page.locator(".ko-grid-open").nth(1).hover();
+    const popup = page.locator("#kosmore-root");
+    await expect(popup.locator(".album-add").first()).toBeEnabled();
+    const posted = page.waitForRequest(req => req.method() === "POST" &&
+      new URL(req.url()).pathname === `/api/albums/${ALBUM_A}/items`);
+    await page.keyboard.press("j");
+    expect((await posted).postData()).toContain(COPY_A);
+    await expect(popup.getByRole("listbox", {name:"Owned copy"})).toHaveCount(0);
+    expect(writeRequests).toBe(1);
+  } finally { await page.unroute("**/api/collection/42"); }
 });
 test("opening the copy selector selects the only owned copy", async () => {
   await page.route("**/api/collection/42", route => route.fulfill({
@@ -9298,6 +9338,43 @@ test("rule failure reasons preserve listing prices and stay local to their batch
   } finally { await options.close(); }
 });
 
+test("observed duplicate quantities agree in Test, single sale and Every Card", async () => {
+  await pulsarSettings({ salesCustomPricingEnabled:true, salesPricingPolicies:[{
+    id:"duplicates",name:"Duplicate copies",isDefault:true,rules:[{id:"r",name:"Price",enabled:true,
+      expression:{version:1,source:"if (Card.OwnedCopyCount > 1) { return 123456; }"}}]
+  }]});
+  await page.goto("https://kosmora.io/market/sell?subject=42&instance="+COPY_A);
+  await verifyGameAccount(page);
+  const input = page.getByTestId("sell-start");
+  await page.route("**/api/collection?split=1", route => route.fulfill({ json: { items: [
+    {card:{subjectId:"42", name:"Northern Lights", rarity:"Rare"},copy:COPY_A,veil:false,quantity:2}
+  ]}}));
+  await input.fill("71.25");
+  await page.evaluate(async () => { await (await fetch("/api/collection?split=1")).json(); });
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#sales-overlay`);
+    await options.getByRole("button",{name:"Edit Duplicate copies"}).click();
+    const editor=options.locator(".pricing-policy-page");
+    await editor.getByRole("tab",{name:"Test",exact:true}).click();
+    const picker=editor.getByRole("combobox",{name:"Test card"});
+    await picker.fill("Northern Lights");
+    await editor.getByRole("option").filter({hasText:COPY_A}).first().click();
+    await editor.getByRole("button",{name:"Run",exact:true}).click();
+    await expect(editor.locator(".result-price")).toContainText("123,456 Kosmo");
+  } finally { await options.close(); }
+  await expect(input).toHaveValue("71.25");
+  await page.getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(input).toHaveValue("123456");
+  await page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
+  await verifyGameAccount(page);
+  const rows=page.locator(".bsell-row");
+  await rows.last().locator("input").fill("72.25");
+  await page.locator("[data-kosmore-batch-prices]").getByRole("button",{name:"Custom Pricing",exact:true}).click();
+  await expect(rows.first().locator("input")).toHaveValue("123456");
+  await expect(rows.last().locator("input")).toHaveValue("72.25");
+});
+
 test("pending pricing respects a manual edit and an account switch", async () => {
   await pulsarSettings({ salesCustomPricingEnabled:true, salesPricingPolicies:[{
     id:"p",name:"Policy",isDefault:true,rules:[{id:"r",name:"Price",enabled:true,
@@ -13114,6 +13191,35 @@ test("Fusion Preview and Fusion Results save and apply independent highlight pol
   }
 });
 
+test("the highlight tester compares the retained Squirtle sale and listing for the selected finish", async () => {
+  await pulsarSettings({ showCustomHighlights: true, highlightPolicies: [{
+    id: "threshold", name: "Threshold", isDefault: true, defaultColor: "#AABBCC",
+    rules: [{ id: "prices", name: "Prices", enabled: true, stopProcessing: true,
+      expression: { version: 1, source: "if (Card.LowestListed >= Card.LastSale) { return true; } return false;" } }],
+  }] });
+  const options = await context.newPage();
+  try {
+    await options.goto(`chrome-extension://${extensionId}/options.html#card-overlays`);
+    await options.getByRole("button", { name: "Edit Threshold", exact: true }).click();
+    const editor = options.locator(".pricing-policy-page");
+    await editor.getByRole("tab", { name: "Test", exact: true }).click();
+    const card = { ...parseServicesCard(serviceDetails("159575"), "159575"), name: "Squirtle" };
+    card.markets.plain.lastSale!.price = "696690000";
+    card.markets.plain.daily![0].median = "1200000000";
+    card.auctions[0].price = "969690000";
+    await seedPolicyTestCard(options, card);
+    await editor.getByRole("combobox", { name: "Test card" }).fill("Squirtle");
+    await editor.getByRole("option", { name: /Squirtle/ }).click();
+    await editor.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(editor.locator(".decision-result")).toHaveText("True");
+    await expect(editor.locator(".decision-value")).toHaveText(["LowestListed = 969.69", "LastSale = 696.69"]);
+    await editor.getByText("Card values and overrides", { exact: true }).click();
+    await editor.getByLabel("Override Card.Finish", { exact: true }).check();
+    await editor.getByLabel("Card.Finish", { exact: true }).fill("Shiny");
+    await expect(editor.getByLabel("Card.LowestListed", { exact: true })).toHaveValue("");
+    await expect(editor.getByLabel("Card.HasActiveListings", { exact: true })).toHaveValue("false");
+  } finally { await options.close(); }
+});
 for (const kind of ["Pricing", "Highlight"] as const) {
   test(kind + " policy duplication preserves the source and supports rarity and sale overrides", async () => {
     const highlights = kind === "Highlight";

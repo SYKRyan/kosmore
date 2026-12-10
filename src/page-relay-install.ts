@@ -186,7 +186,9 @@ export function installPageRelay(win: Window = window) {
           const view = await res.clone().json();
           if (view?.id !== album || !Array.isArray(view.items)) return;
           const ids = view.items.map((item: { card?: { subjectId?: unknown } } | null) => item?.card?.subjectId);
-          relay({ type: RELAY_ALBUMS, album, data: ids, startedAt: submittedAt, confirmedAt: Date.now() });
+          relay({ type: RELAY_ALBUMS, album, data: ids, startedAt: submittedAt, confirmedAt: Date.now(),
+            page: { items: view.items, cursor: url.searchParams.get("cursor") ?? "", next: view.nextCursor ?? null,
+              owner: view.owner?.handle ?? view.ownerHandle ?? view.owner } });
         }).catch(() => {});
       }
       if (method === "GET" && url.origin === win.location.origin && url.pathname === "/api/albums" &&
@@ -228,25 +230,27 @@ export function installPageRelay(win: Window = window) {
         method === "POST" &&
         url.origin === win.location.origin &&
         (url.pathname === "/api/fusion/mass" || url.pathname === "/api/fusion") &&
-        (!ready || preferences?.servicesCards)
+        (!ready || preferences?.servicesCards || preferences?.pricingCollection)
       ) {
         void response.then(async (res) => {
-          if (!res.ok || (ready && !preferences?.servicesCards)) return;
+          if (!res.ok || (ready && !preferences?.servicesCards && !preferences?.pricingCollection)) return;
           const data = await res.clone().json();
           const cards = data?.cards ?? (data?.card ? [data.card] : undefined);
           if (!Array.isArray(cards)) return;
           const ids = new Set<string>();
           for (const row of cards) {
-            const subject = row?.subjectId;
+            const subject = row?.subjectId ?? row?.card?.subjectId;
             const id = Number.isSafeInteger(subject) ? String(subject) : subject;
             if (validCardId(id)) ids.add(id);
           }
           const results = [...ids];
           // The haul initially renders only its first twelve new cards.
-          for (let i = 0; i < results.length; i += 500)
+          for (let i = 0; i < Math.max(1, results.length); i += 500)
             relay({
               type: RELAY_FUSION_RESULTS,
               ids: results.slice(i, i + 500),
+              ...(i === 0 && {startedAt: submittedAt, result: { cards, consumed: Array.isArray(data.consumed) ? data.consumed : [],
+                inputsComplete: Array.isArray(data.consumed) }}),
             });
         }).catch(() => {});
       }

@@ -447,6 +447,23 @@ export function evaluate(
     if (e.op === "&&" && a === false) return false;
     if (e.op === "||" && a === true) return true;
     const b = read(e.right);
+    const minimum = values.ownedMinimum;
+    if (typeof minimum === "bigint") {
+      const isCount = (operand: Expr) => operand.kind === "field" && operand.text === "Card.OwnedCopyCount";
+      const reversed = isCount(e.right) && b === null;
+      const threshold = reversed ? a : b;
+      if (typeof threshold === "bigint" && (reversed || (isCount(e.left) && a === null))) {
+        const order = reversed ? ({ ">": "<", "<": ">", ">=": "<=", "<=": ">=" }[e.op] ?? e.op) : e.op;
+        switch (order) {
+          case ">": return minimum > threshold ? true : null;
+          case ">=": return minimum >= threshold ? true : null;
+          case "<": return minimum >= threshold ? false : null;
+          case "<=": return minimum > threshold ? false : null;
+          case "==": return minimum > threshold ? false : null;
+          case "!=": return minimum > threshold ? true : null;
+        }
+      }
+    }
     if (e.op === "==" || e.op === "!=") {
       const equal =
         Array.isArray(a) && Array.isArray(b)

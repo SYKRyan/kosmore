@@ -257,10 +257,24 @@ describe("policy evaluation", () => {
     expect(read(undefined)).toEqual(read(false));
     market.sales.push({...regular, auctionId:"b"});
     expect(read(false)).toEqual([8000000n, regular.soldAt]);
-    expect(read(undefined)).toEqual([BigInt(day.median), day.day + "T00:00:00.000Z"]);
+    expect(read(undefined)).toEqual([8000000n, regular.soldAt]);
     expect(read(true, false)).toEqual([null, null]);
     market.daily = [];
+    expect(read(undefined)).toEqual([8000000n, regular.soldAt]);
+    market.sales = [];
     expect(read(undefined)).toEqual([null, null]);
+  });
+  it("compares the cached listing with the ordinary last sale for a market card without a serial", () => {
+    const card = parseServicesCard(serviceDetails("159575"), "159575");
+    card.auctions[0].price = "969690000";
+    card.markets.plain.lastSale!.price = "696690000";
+    card.markets.plain.daily![0].median = "1200000000";
+    const target = { subjectId: card.id, name: "Squirtle", variant: { veil: false, fullArt: false } };
+    const values = pricingValues(target, { view: { card, stale: true, until: 0 } }, defaults());
+    expect(values["Card.IsNumberOne"]).toBeNull();
+    expect(values["Card.LastSale"]).toBe(696690000n);
+    expect(values["Card.LowestListed"]).toBe(969690000n);
+    expect(values["Card.LowestListed"]! >= values["Card.LastSale"]!).toBe(true);
   });
   it("carries raw values across fallthrough, arithmetic errors, and missing returns until an explicit stop", () => {
     const p = policy([

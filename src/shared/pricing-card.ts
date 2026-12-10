@@ -1,6 +1,7 @@
 import {
   FINISH_LABEL,
   type CardInsights,
+  type Finish,
   type MarketSale,
   type MarketHistory,
   type OwnedCopy,
@@ -27,6 +28,7 @@ export const auctionFields = ["LowestListed", "ActiveListingCount", "HasActiveLi
 
 export interface PricingCopy {
   subjectId: string;
+  displayedOwnedMinimum?: number;
   name: string;
   rarity?: string;
   copyId?: string;
@@ -35,6 +37,9 @@ export interface PricingCopy {
   serial?: number;
 }
 export interface PricingData {
+  /** A grouped observation proves a minimum but cannot supply a numeric total. */
+  ownedMinimum?: number;
+  ownedCount?: number;
   copyId?: string;
   observedCopy?: Partial<PricingCopy>;
   history?: MarketHistory;
@@ -69,6 +74,26 @@ export function availabilityFields(values: Values) {
     "Card.HasMyLastListing": values["Card.MyLastListing"] != null,
   };
 }
+const scaled = (n: number | undefined | null) => n == null ? null : decimal(n.toFixed(6));
+const price = (s: string | undefined | null) => s == null ? null : BigInt(s);
+
+export function marketValues(finish: Finish | undefined, numberOne: boolean | undefined, data: PricingData) {
+  const history = finish && (data.history?.finish === finish ? data.history : data.view?.card?.markets[finish]);
+  const sale = policyLastSale(finish, numberOne, history, data.observedSales);
+  const auctions = finish && data.view?.card &&
+    summarizeAuctions(data.view, data.view, finish, data.asOf ?? Date.now());
+  return {
+    LastSale: price(sale?.price),
+    LastSaleDate: sale?.soldAt ?? null,
+    Median: price(history?.median),
+    LowSale: price(history?.low),
+    HighSale: price(history?.high),
+    SaleCount: scaled(history?.count),
+    LowestListed: price(auctions?.lowestListing?.price),
+    ActiveListingCount: scaled(auctions?.count),
+    LowestListingBids: scaled(auctions?.lowestListing?.bids),
+  };
+}
 export function pricingValues(
   target: PricingCopy,
   data: PricingData,
@@ -86,21 +111,12 @@ export function pricingValues(
   const variant = displayedVariant ?? observed?.variant ?? (copy?.finishKnown !== false ? copy?.variant ?? target.variant : target.variant);
   const finish = variant && finishOf(variant);
   const numberOne = observed?.numberOne ?? (observed?.serial !== undefined ? observed.serial === 1 : undefined) ?? copy?.numberOne ?? (serial !== undefined ? serial === 1 : target.numberOne);
-  const history = finish && (data.history?.finish === finish ? data.history : card?.markets[finish]);
-  const sale = policyLastSale(finish, numberOne, history, data.observedSales);
-  const auctions =
-    finish &&
-    data.view &&
-    card &&
-    summarizeAuctions(data.view, data.view, finish, data.asOf ?? Date.now());
   const families = card?.families ?? native?.families,
-    rarity = observed?.rarity ?? card?.rarity ?? native?.rarity ?? target.rarity;
-  const scaled = (n: number | undefined | null) =>
-    n == null ? null : decimal(n.toFixed(6));
-  const price = (s: string | undefined | null) =>
-    s == null ? null : BigInt(s);
+    rarity = target.rarity ?? observed?.rarity ?? card?.rarity ?? native?.rarity;
   const flag = (key: "inTrade" | "lockedInAlbum" | "exclusive") =>
     copy?.[key] ?? null;
+  const minimum = Math.max(data.ownedMinimum ?? 0, target.displayedOwnedMinimum ?? 0);
+  const exact = data.ownedCount ?? (data.ownedMinimum === undefined && native && native.copiesKnown !== false ? native.copies.length : undefined);
   const result: Values = {
     Id: target.subjectId,
     Name: card?.name ?? native?.name ?? target.name,
@@ -121,20 +137,10 @@ export function pricingValues(
     FamilyIds: families?.map((f) => f.id),
     IsQuest: card ? !!card.quests.length : native?.questMember,
     QuestIds: card?.quests,
-    OwnedCopyCount: scaled(
-      native && native.copiesKnown !== false ? native.copies.length : null,
-    ),
+    OwnedCopyCount: scaled(exact !== undefined && exact >= minimum ? exact : undefined),
     Interest: scaled(native?.interested),
     Readership: scaled(native?.readership),
-    LastSale: price(sale?.price),
-    LastSaleDate: sale?.soldAt,
-    Median: price(history?.median),
-    LowSale: price(history?.low),
-    HighSale: price(history?.high),
-    SaleCount: scaled(history?.count),
-    LowestListed: price(auctions?.lowestListing?.price),
-    ActiveListingCount: scaled(auctions?.count),
-    LowestListingBids: scaled(auctions?.lowestListing?.bids),
+    ...marketValues(finish, numberOne, data),
     MyLastListing: price(data.myLast),
     IsEligibleForDiscount: data.discountKnown ? !!data.discountBase : null,
     DiscountPrice: data.discountBase
@@ -151,7 +157,8 @@ export function pricingValues(
   const values = Object.fromEntries(
     Object.entries(result).map(([k, v]) => ["Card." + k, v ?? null]),
   );
-  return { ...values, ...availabilityFields(values), ...rarityFlags(rarity) };
+  return { ...values, ...availabilityFields(values), ...rarityFlags(rarity),
+    ...((data.ownedMinimum !== undefined || minimum > 0) && { ownedMinimum: scaled(minimum) }) };
 }
 export function targetCopy(native: CardInsights, copy: OwnedCopy): PricingCopy {
   return {

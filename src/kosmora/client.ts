@@ -34,9 +34,11 @@ import {
   parseMilestones,
 } from "./fusion";
 import { parseFriends } from "./friends";
+import { openingCopy } from "../shared/observed-copies";
 import {
   parseInterestPage,
   interestCounts,
+  addInterestPage, completeInterestPages, interestQuery, wholeFamilyPages, type InterestPages,
   type InterestEntry,
 } from "./trade-interest";
 import {
@@ -106,6 +108,7 @@ export class GameClient implements KosmoraClient {
   private observedAuctions = new Map<string, PersonalListing>();
   private observedOwners = new Map<string, string>();
   private observedCards = new Map<string, CardInsights>();
+  private observedCardTimes = new Map<string, number>();
   private saleChanges = new Map<string, SaleChanges>();
   private saleBaselines = new Map<string, SaleBaseline>();
   private nativeSaleBaselines = new Map<string, SaleBaseline>();
@@ -183,7 +186,7 @@ export class GameClient implements KosmoraClient {
       this.remember(baselines, id, baseline);
   }
   private observedHistory = new Map<string, MarketHistory>();
-  private observedInterest = new Map<string, InterestEntry[]>();
+  private observedInterest = new Map<string, InterestPages[]>();
   private ownedReads = new ReadCache(80, 30_000);
   private openingReads = new ReadCache(60);
   private packReads = new ReadCache(1, 0);
@@ -325,6 +328,7 @@ export class GameClient implements KosmoraClient {
     this.nativeOpenings.clear();
     this.clearServiceViews();
     this.observedCards.clear();
+    this.observedCardTimes.clear();
     this.saleChanges.clear();
     this.observedOwners.clear();
     this.observedAuctions.clear();
@@ -444,6 +448,27 @@ export class GameClient implements KosmoraClient {
     }
     return data;
   }
+  private acceptVerifiedAccount(next: Account) {
+    const firstVerification = !this.lastAccount;
+    const changed = !!this.lastAccount && next.key !== this.lastAccount.key;
+    if (changed || (this.identityHint && this.identityHint !== next.key)) this.clearPrivateReads();
+    this.identityHint = next.key;
+    this.lastAccount = next;
+    this.accountObservedAt = Date.now();
+    if (firstVerification || changed) this.verifiedSince = this.accountObservedAt;
+    if (changed) for (const listener of this.accountListeners) listener();
+    if (firstVerification || changed) this.onVerifiedAccount?.(next);
+    if (firstVerification) this.listingsChanged(next.key);
+    return next;
+  }
+  observeCollectionVerification(check: Promise<Account>) {
+    const version = this.accountVersion;
+    const hint = this.identityHint;
+    void check.then(next => {
+      if (version === this.accountVersion && (this.identityHint === hint || this.identityHint === next.key))
+        this.acceptVerifiedAccount(next);
+    }).catch(() => {});
+  }
   async account(signal?: AbortSignal, fresh = true): Promise<Account> {
     signal?.throwIfAborted();
     if (
@@ -470,19 +495,7 @@ export class GameClient implements KosmoraClient {
             "The account session changed while it was loading.",
             "AbortError",
           );
-        const firstVerification = !this.lastAccount;
-        const changed = !!this.lastAccount && next.key !== this.lastAccount.key;
-        if (changed || (this.identityHint && this.identityHint !== next.key)) {
-          this.clearPrivateReads();
-        }
-        this.identityHint = next.key;
-        this.lastAccount = next;
-        this.accountObservedAt = Date.now();
-        if (firstVerification || changed) this.verifiedSince = this.accountObservedAt;
-        if (changed) for (const listener of this.accountListeners) listener();
-        if (firstVerification || changed) this.onVerifiedAccount?.(next);
-        if (firstVerification) this.listingsChanged(next.key);
-        return next;
+        return this.acceptVerifiedAccount(next);
       },
       fresh && !this.accountReads.hasPending("account"),
       signal,
@@ -567,6 +580,8 @@ export class GameClient implements KosmoraClient {
     try {
       if (this.lastAccount && startedAt < this.verifiedSince) return;
       const card = parseInsights(raw);
+      if ((this.observedCardTimes.get(card.subjectId) ?? -1) > startedAt) return;
+      this.remember(this.observedCardTimes, card.subjectId, startedAt);
       const owner = this.lastAccount?.key ?? this.identityHint;
       if (owner) {
         const copies = {
@@ -587,11 +602,16 @@ export class GameClient implements KosmoraClient {
     } catch {}
   }
 
-  async cachePricingCollection(raw: unknown, detail: boolean, at: number) {
+  async cachePricingCollection(raw: unknown, detail: boolean, at: number, displayed = false) {
     if (!Number.isSafeInteger(at) || at > Date.now()) return;
     const owner = this.lastAccount;
     if (!owner || at < this.verifiedSince) return;
-    await chrome.runtime.sendMessage({ op: "pricingCollectionObserved", account: owner.key, at, detail, raw });
+    await chrome.runtime.sendMessage({ op: "pricingCollectionObserved", account: owner.key, at, detail, raw, displayed });
+  }
+  async cacheCardObservation(source: "album" | "fusion", raw: unknown, at: number, album?: string) {
+    const owner = this.lastAccount;
+    if (!owner || !Number.isSafeInteger(at) || at < this.verifiedSince || at > Date.now()) return;
+    await chrome.runtime.sendMessage({ op: "cardResponseObserved", source, account: owner.key, at, raw, album });
   }
 
   private pendingHighlightReads = new Map<Set<string>, {
@@ -629,7 +649,9 @@ export class GameClient implements KosmoraClient {
 
   async highlightValues(context: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal, onExpiry?: (at: number) => void) {
     const target: PolicyTarget = { subjectId: context.subjectId, name: context.name, rarity: context.rarity,
-      variant: context.variant, numberOne: context.numberOne, copyId: context.copyId };
+      displayedOwnedMinimum: context.displayedOwnedMinimum,
+      variant: context.variant, numberOne: context.numberOne, copyId: context.copyId,
+      albumId: /^\/albums\/([a-f0-9-]{36})$/i.exec(location.pathname)?.[1]?.toLowerCase() };
     if (!target.copyId && context.surface === "summary") {
       target.openingIds = context.openingIds.length ? context.openingIds :
         this.lastAccount?.currentOpeningId ? [this.lastAccount.currentOpeningId] : [];
@@ -686,21 +708,29 @@ export class GameClient implements KosmoraClient {
       for (const listener of this.historyListeners) listener(id, history, Date.now());
     } catch {}
   }
-  observeCollection(path: string, raw: unknown) {
-    if (!this.lastAccount) return;
+  async observeCollection(path: string, raw: unknown, at = Date.now()) {
+    const account = this.lastAccount?.key;
+    if (!account || !Number.isSafeInteger(at) || at < this.verifiedSince || at > Date.now()) return;
     try {
-      const params = new URL(path, "https://kosmora.io").searchParams;
-      const family = params.get("family");
-      if (
-        !family ||
-        params.get("status") !== "available" ||
-        params.get("sendable") !== "1" ||
-        params.has("cursor")
-      )
-        return;
+      const scope = interestQuery(path);
+      if (!scope) return;
+      const { family, query, cursor } = scope;
       const page = parseInterestPage(raw);
-      if (!page.cursor)
-        this.remember(this.observedInterest, family, page.items);
+      const key = "kosmore.interestPages." + account + "." + family;
+      const version = this.accountVersion;
+      const storage = globalThis.chrome?.storage?.local;
+      const write = async () => {
+        const scopes: InterestPages[] = (storage ? (await storage.get(key))[key] as InterestPages[] | undefined : this.observedInterest.get(family)) ?? [];
+        const previous = scopes.find(scope => scope.query === query);
+        if (version !== this.accountVersion) return;
+        const next = addInterestPage(previous, query, cursor, { at, page });
+        if (!next || next === previous) return;
+        const updated = [next, ...scopes.filter(scope => scope.query !== query)];
+        this.remember(this.observedInterest, family, updated);
+        if (storage) await storage.set({ [key]: updated });
+      };
+      if (storage && navigator.locks) await navigator.locks.request(key, write);
+      else await write();
     } catch {}
   }
   private remember<T>(values: Map<string, T>, key: string, value: T) {
@@ -1313,8 +1343,14 @@ export class GameClient implements KosmoraClient {
   ) {
     signal?.throwIfAborted();
     const entries: InterestEntry[] = [];
+    const account = this.lastAccount?.key, version = this.accountVersion;
+    const storage = globalThis.chrome?.storage?.local;
     for (const family of new Set(familyIds)) {
-      const observed = this.observedInterest.get(family);
+      const key = "kosmore.interestPages." + account + "." + family;
+      const scopes = account && storage ? (await storage.get(key))[key] as InterestPages[] | undefined : this.observedInterest.get(family);
+      signal?.throwIfAborted();
+      if (version !== this.accountVersion) throw new Error("The Kosmora account changed.");
+      const observed = completeInterestPages(wholeFamilyPages(scopes ?? []));
       if (!observed)
         throw new Error("Sendable collection data is unavailable.");
       entries.push(...observed);
@@ -1509,12 +1545,29 @@ export class GameClient implements KosmoraClient {
       const cached = this.ownedReads.peek<OwnedCopy[]>(account + ":" + id);
       if (cached && !cached.stale) copies = cached.value;
     }
-    if (copies?.length === 1) return { copies, chosen: copies[0] };
-    if (!pinnedAlbums && !copies?.length) return { copies };
+    let complete = copies !== undefined;
     let target = context.copyId;
-    if (!target && context.surface !== "page") {
+    const albumId = /^\/albums\/([a-f0-9-]{36})$/i.exec(location.pathname)?.[1]?.toLowerCase();
+    const openIds = context.surface === "page" ? [] : context.openingIds.length ? context.openingIds :
+      this.lastAccount?.currentOpeningId ? [this.lastAccount.currentOpeningId] : [];
+    let shared: { copies: OwnedCopy[]; id?: string; at: number; complete: boolean; openingKnown: boolean } | undefined;
+    if (globalThis.chrome?.runtime) {
+      shared = await Promise.resolve(chrome.runtime.sendMessage({ op: "tooltipObservation", account,
+        target: { subjectId: id, variant: context.variant, copyId: target, openingIds: openIds, entryIndex: context.entryIndex,
+          reveal: context.surface === "reveal", albumId } })).catch(() => undefined);
+      signal?.throwIfAborted();
+      this.checkAlbumAccount(account, version);
+      if (shared && (shared.copies?.length || shared.complete) &&
+          (!copies || shared.at >= (this.observedCardTimes.get(id) ?? 0))) {
+        copies = shared.copies;
+        complete = shared.complete;
+      }
+      target ??= shared?.id;
+    }
+    if (!pinnedAlbums && !copies?.length) return { copies };
+    if (!target && !shared?.openingKnown && context.surface !== "page") {
       try {
-        target = await this.packCopyId(context, pinnedAlbums, signal);
+        target = await this.packCopyId(context, pinnedAlbums && !(complete && copies?.length === 1), signal);
       } catch {
         // An unavailable opening still allows manual selection of an owned copy.
         signal?.throwIfAborted();
@@ -1527,10 +1580,11 @@ export class GameClient implements KosmoraClient {
         (copy.variant.veil === context.variant.veil &&
           copy.variant.fullArt === context.variant.fullArt));
     if (
-      pinnedAlbums &&
+      pinnedAlbums && !shared?.complete &&
       (!copies ||
+        (!complete && !target && copies.length === 1) ||
         (!copies.length && context.surface !== "page") ||
-        (target && !copies.some(matches)))
+        (target && !(complete && copies.length === 1) && !copies.some(matches)))
     ) {
       const path = "/collection/" + subjectId(id);
       copies = await this.cached(
@@ -1546,18 +1600,21 @@ export class GameClient implements KosmoraClient {
         false,
         [path],
       );
+      complete = true;
     }
     signal?.throwIfAborted();
     if (version !== this.accountVersion)
       throw new Error("Your Kosmora account changed.");
-    const chosen = copies?.length === 1 ? copies[0] : copies?.find(matches);
+    const soleOwnedCopy = complete && copies?.length === 1 && copies[0].subjectId === id ? copies[0] : undefined;
+    const chosen = copies?.find(matches) ?? (!target && soleOwnedCopy &&
+      (context.surface === "page" || finishOf(soleOwnedCopy.variant) === finishOf(context.variant)) ? soleOwnedCopy : undefined);
     const problem =
       copies?.length &&
       !chosen &&
-      (context.copyId || context.surface !== "page")
+      (!complete || context.copyId || albumId || context.surface !== "page")
         ? "Choose an owned copy to use for this card."
         : undefined;
-    return { copies, chosen, problem };
+    return { copies, chosen, soleOwnedCopy, problem };
   }
   private async packCopyId(
     context: CardContext,
@@ -1571,7 +1628,7 @@ export class GameClient implements KosmoraClient {
         : [];
     const opening = async (id: string) => {
       id = uuid(id).toLowerCase();
-      const observed = this.nativeOpenings.get(id);
+      const observed = this.nativeOpenings.get(id) ?? this.openingReads.peek<OpeningCard[]>(this.lastAccount?.key + ":" + id)?.value;
       if (observed) return observed;
       if (!readMissing) return [];
       const path = "/openings/" + id;
@@ -1591,57 +1648,23 @@ export class GameClient implements KosmoraClient {
       );
     };
     signal?.throwIfAborted();
-    const matches = (c: OpeningCard) =>
-      c.subjectId === context.subjectId &&
-      c.variant.veil === context.variant.veil &&
-      c.variant.fullArt === context.variant.fullArt;
-    if (context.surface !== "reveal" && context.entryIndex !== undefined) {
-      let index = context.entryIndex;
-      for (const id of ids) {
-        const cards = await opening(id);
-        if (!cards.length) return undefined;
-        if (index < cards.length) {
-          const entry = [...cards].sort((a, b) => a.slot - b.slot)[index];
-          if (entry && matches(entry)) return entry.instanceId;
-          break;
-        }
-        index -= cards.length;
+    // Load only as many openings as needed to confirm a recap slot.
+    const batches = [];
+    let remaining = context.entryIndex;
+    for (const id of ids) {
+      const cards = await opening(id);
+      if (!cards.length) return;
+      batches.push({ cards, at: 0 });
+      if (context.surface !== "reveal" && remaining !== undefined) {
+        if (remaining < cards.length) {
+          const slot = cards.filter(card => card.slot === remaining);
+          if (slot.length === 1 && slot[0].finishKnown !== false &&
+              slot[0].subjectId === context.subjectId && finishOf(slot[0].variant) === finishOf(context.variant)) return slot[0].instanceId;
+          remaining = undefined;
+        } else remaining -= cards.length;
       }
     }
-    const batches = await Promise.all(ids.map(opening));
-    if (batches.some((cards) => !cards.length)) return undefined;
-    const entries = batches.flat();
-    if (!entries.length) return undefined;
-    let ordered: OpeningCard[];
-    if (context.surface === "reveal") {
-      const ranks = [
-        "Common",
-        "Uncommon",
-        "Rare",
-        "Epic",
-        "Legendary",
-        "Mythic",
-      ];
-      ordered = [...entries].sort(
-        (a, b) =>
-          (a.variant.fullArt ? 2 : +a.variant.veil) -
-            (b.variant.fullArt ? 2 : +b.variant.veil) ||
-          ranks.indexOf(a.rarity) - ranks.indexOf(b.rarity) ||
-          a.slot - b.slot,
-      );
-    } else
-      ordered = batches.flatMap((cards) =>
-        [...cards].sort((a, b) => a.slot - b.slot),
-      );
-    // Slot order is established from the delivered recap/reveal code, then independently checked against subject AND finish.
-    const entry =
-      context.entryIndex === undefined
-        ? undefined
-        : ordered[context.entryIndex];
-    const candidates =
-      entry && matches(entry) ? [entry] : entries.filter(matches);
-    if (candidates.length !== 1) return undefined;
-    return candidates[0].instanceId;
+    return openingCopy({ ...context, reveal: context.surface === "reveal" }, batches)?.card.instanceId;
   }
   private async albumAction<T>(account: string, album: string, subject: string, action: () => Promise<T>) {
     const key = `kosmore.albumAction.${account}.${album}.${subject}`;

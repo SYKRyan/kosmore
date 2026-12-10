@@ -65,3 +65,90 @@ export function interestCounts(entries: InterestEntry[]): InterestCounts {
   }
   return counts;
 }
+
+interface ObservedPage {
+  at: number;
+  page: ReturnType<typeof parseInterestPage>;
+}
+export interface InterestPages {
+  query: string;
+  pages: Record<string, ObservedPage>;
+}
+export function interestQuery(path: string) {
+  const params = new URL(path, "https://kosmora.io").searchParams;
+  const family = params.get("family");
+  const ownPickerFilters = [
+    "family",
+    "status",
+    "sendable",
+    "cursor",
+    "split",
+    "sort",
+    "limit",
+    "rarity",
+    "q",
+    "veil",
+    "finish",
+    "fullArt",
+  ];
+  if (
+    !family ||
+    params.get("status") !== "available" ||
+    params.get("sendable") !== "1" ||
+    [...params.keys()].some(
+      (key) =>
+        !ownPickerFilters.includes(key) || params.getAll(key).length !== 1,
+    )
+  )
+    return;
+  const cursor = params.get("cursor") ?? "";
+  params.delete("cursor");
+  params.sort();
+  return { family, cursor, query: params.toString() };
+}
+export function wholeFamilyPages(scopes: InterestPages[]) {
+  const allowed = ["family", "status", "sendable", "split", "sort", "limit"];
+  return scopes
+    .filter(
+      (scope) =>
+        Object.hasOwn(scope.pages, "c:") &&
+        [...new URLSearchParams(scope.query).keys()].every((key) =>
+          allowed.includes(key),
+        ),
+    )
+    .sort((a, b) => b.pages["c:"].at - a.pages["c:"].at)[0];
+}
+export function addInterestPage(
+  previous: InterestPages | undefined,
+  query: string,
+  cursor: string,
+  incoming: ObservedPage,
+): InterestPages | undefined {
+  const first = previous?.pages["c:"];
+  if (first && incoming.at < first.at) return previous;
+  if (previous?.query !== query && cursor && previous) return previous;
+  const pages = previous?.query === query ? { ...previous.pages } : {};
+  const key = "c:" + cursor;
+  if (pages[key] && pages[key].at > incoming.at) return previous;
+  if (!cursor) {
+    for (const [k, item] of Object.entries(pages))
+      if (item.at <= incoming.at) delete pages[k];
+  }
+  pages[key] = incoming;
+  return { query, pages };
+}
+export function completeInterestPages(observed?: InterestPages) {
+  const entries: InterestEntry[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = "",
+    at = 0;
+  while (cursor !== null) {
+    const row: ObservedPage | undefined = observed?.pages["c:" + cursor];
+    if (!row || seen.has(cursor) || row.at < at) return;
+    seen.add(cursor);
+    at = row.at;
+    entries.push(...row.page.items);
+    cursor = row.page.cursor;
+  }
+  return entries;
+}

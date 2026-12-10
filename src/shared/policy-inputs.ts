@@ -8,6 +8,7 @@ import {
 export interface PolicyTarget extends PricingCopy {
   openingIds?: string[];
   entryIndex?: number;
+  albumId?: string;
 }
 export function policyInputs(
   target: PolicyTarget,

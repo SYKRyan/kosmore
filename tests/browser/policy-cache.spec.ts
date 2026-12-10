@@ -3,7 +3,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { launchTestBrowser } from "./browser";
-import { face, card, me, COPY_A, COPY_B, OPENING } from "../fixtures/data";
+import {
+  face,
+  card,
+  me,
+  COPY_A,
+  COPY_B,
+  OPENING,
+  ALBUM_A,
+} from "../fixtures/data";
 import { parseInsights } from "../../src/kosmora/contracts";
 import { serviceRow } from "../fixtures/services";
 
@@ -34,14 +42,14 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
             json: {
               items: [
                 {
-                  quantity: 1,
+                  quantity: 2,
                   copy: COPY_B,
                   serial: 990,
                   veil: false,
                   card: {
                     subjectId: ids[0],
                     name: "Northern Lights",
-                    rarity: "Rare",
+                    rarity: "Mythic",
                     fullArt: false,
                   },
                 },
@@ -80,7 +88,12 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
               .map(
                 (id) =>
                   "<li>" +
-                  face(id) +
+                  (id === ids[0]
+                    ? face(id, "Northern Lights", "kc-mythic").replace(
+                        ", Rare",
+                        ", Mythic",
+                      )
+                    : face(id)) +
                   '<button class="ko-grid-open"></button></li>',
               )
               .join("") +
@@ -171,6 +184,10 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
               at: 1,
               native: nativeCard,
             });
+            tx.objectStore("observed").put({
+              account: "fixtureplayer", subject: nativeCard.subjectId, key: "ownership",
+              at: 2, source: "collection grid", ownership: { minimum: 1 },
+            });
             tx.oncomplete = () => {
               req.result.close();
               resolve();
@@ -179,7 +196,7 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
           };
         });
       },
-      { ...parseInsights(card(ids[0])), interested: 81 },
+      { ...parseInsights(card(ids[0])), rarity: "Mythic", interested: 81 },
     );
     expect(
       await options.evaluate(
@@ -303,6 +320,8 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
       ),
     ).toBe(true);
     expect(native).toEqual([]);
+    await usePolicy("return Card.OwnedCopyCount == 1;");
+    await expect(glowing).toHaveCount(1);
     await usePolicy("return Card.Interest == 81;");
     await recap.bringToFront();
     await expect(glowing).toHaveCount(1);
@@ -360,6 +379,16 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     await expect(glowing).toHaveCount(1);
 
     // A late response for an older request must not reverse a newer observation.
+    await usePolicy("return Card.IsMythic && Card.OwnedCopyCount > 1;");
+    await expect(
+      recap
+        .locator(".ko-grid li")
+        .nth(1)
+        .locator("[data-kosmore-custom-highlight]"),
+    ).toHaveCount(1);
+    await usePolicy("return Card.OwnedCopyCount == 2;");
+    await expect(glowing).toHaveCount(0);
+    expect(native).toEqual(["/api/openings/" + OPENING, "/api/collection"]);
     let release!: () => void, started!: () => void;
     const firstStarted = new Promise<void>((done) => {
       started = done;
@@ -398,6 +427,19 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     await usePolicy("return Card.Interest == 9;");
     await expect(glowing).toHaveCount(2);
     expect(calls).toBe(2);
+    await usePolicy("return Card.OwnedCopyCount > 1;");
+    await expect(glowing).toHaveCount(0);
+    // A server-rendered collection can paint its count without a collection API
+    // response. Only the subject on the tile carrying the chip should update.
+    await source.evaluate(html => {
+      document.querySelector("main")!.innerHTML = html;
+      const chip = document.createElement("span");
+      chip.className = "chip-count";
+      chip.textContent = "×3";
+      document.querySelector(".col-grid-select li:last-child .kc")!.append(chip);
+    }, '<ul class="card-grid col-grid-select"><li>' + face(ids[2]) + "</li><li>" + face(ids[3]) + "</li></ul>");
+    await expect(recap.locator(".ko-grid li").nth(3).locator("[data-kosmore-custom-highlight]")).toHaveCount(1);
+    await expect(glowing).toHaveCount(1);
     await recap.evaluate(() =>
       window.postMessage(
         { type: "kosmore.packData", kind: "identity", data: null },
@@ -473,6 +515,215 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     ).toBe(60);
     await expect(glowing).toHaveCount(58);
     expect(native.length).toBe(4);
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("album and Fusion observations resolve copies across tabs and ignore a replay after the total changes", async () => {
+  const profile = await mkdtemp(resolve(tmpdir(), "kosmore-owner-"));
+  const bundle = resolve(process.env.KOSMORE_TEST_BUNDLE ?? "dist");
+  const context = await launchTestBrowser(profile, {
+    channel: "chromium",
+    headless: true,
+    args: [
+      `--disable-extensions-except=${bundle}`,
+      `--load-extension=${bundle}`,
+    ],
+  });
+  try {
+    const worker =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent("serviceworker"));
+    let owner = "AnotherPlayer",
+      failed = false;
+    const calls: string[] = [];
+    await context.route("https://kosmora.io/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.startsWith("/api/")) calls.push(path);
+      if (path === "/api/me") return route.fulfill({ json: me });
+      if (path === "/api/albums/" + ALBUM_A)
+        return route.fulfill({
+          json: {
+            id: ALBUM_A,
+            owner,
+            items: [
+              {
+                card: {
+                  subjectId: "42",
+                  name: "Northern Lights",
+                  rarity: "Rare",
+                },
+                copy: COPY_B,
+              },
+            ],
+          },
+        });
+      if (path === "/api/collection/42") return route.fulfill({ json: card() });
+      if (path === "/api/fusion")
+        return route.fulfill({
+          json: {
+            card: {
+              subjectId: "42",
+              instanceId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+              veil: false,
+            },
+          },
+        });
+      if (path === "/api/fusion/mass")
+        return route.fulfill({
+          status: failed ? 409 : 200,
+          json: {
+            cards: [COPY_B, OPENING].map((instanceId, i) => ({
+              instanceId,
+              subjectId: "42",
+              veil: false,
+              serial: i + 9,
+            })),
+            consumed: [COPY_A],
+          },
+        });
+      if (path.startsWith("/api/"))
+        return route.fulfill({ status: 429, json: {} });
+      if (route.request().isNavigationRequest())
+        return route.fulfill({
+          contentType: "text/html",
+          body:
+            '<main><ul class="card-grid album-grid"><li><a href="/card/42">' +
+            face() +
+            "</a></li></ul></main>",
+        });
+      return route.fulfill({ status: 204 });
+    });
+    const policy = async (source: string) =>
+      worker.evaluate(async (source) => {
+        await chrome.storage.local.set({
+          "kosmore.settings": {
+            schemaVersion: 1,
+            enabled: false,
+            cardOverlaysEnabled: true,
+            showCustomHighlights: true,
+            albumsShowHighlights: true,
+            salesOverlaysEnabled: false,
+            showFriendInterestOverlay: false,
+            showOnSaleOverlay: false,
+            showActiveAuctionsOverlay: false,
+            showSaleHistoryOverlay: false,
+            showPriceWarning: false,
+            showQuestOverlay: false,
+            highlightPolicies: [
+              {
+                id: "test",
+                name: "Observation",
+                isDefault: true,
+                rules: [
+                  {
+                    id: "r",
+                    name: "Match",
+                    enabled: true,
+                    expression: { version: 1, source },
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      }, source);
+    await policy('return Card.CopyId == "' + COPY_B + '";');
+    const [writer, viewer] = await Promise.all([
+      context.newPage(),
+      context.newPage(),
+    ]);
+    const path = "/albums/" + ALBUM_A;
+    await Promise.all([
+      writer.goto("https://kosmora.io" + path),
+      viewer.goto("https://kosmora.io" + path),
+    ]);
+    await worker.evaluate(async () => {
+      for (const tab of await chrome.tabs.query({
+        url: "https://kosmora.io/*",
+      })) {
+        const reply = await chrome.tabs.sendMessage(tab.id!, {
+          op: "session",
+          requestId: crypto.randomUUID(),
+        });
+        if (!reply.ok) throw Error("Account verification failed");
+      }
+    });
+    calls.length = 0;
+    const fetchGame = (path: string, method = "GET") =>
+      writer.evaluate(
+        async ({ path, method }) =>
+          await (await fetch(path, { method })).json(),
+        { path, method },
+      );
+    const glow = viewer.locator("[data-kosmore-custom-highlight]");
+    await viewer.bringToFront();
+    await policy("return true;");
+    await expect(glow).toHaveCount(1);
+    await policy('return Card.CopyId == "' + COPY_B + '";');
+    await fetchGame("/api" + path);
+    await expect(glow).toHaveCount(0);
+    owner = me.handle;
+    await fetchGame("/api" + path);
+    await expect
+      .poll(() =>
+        worker.evaluate(async (album) => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open("kosmore.pricing-collection");
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          try {
+            return await new Promise<string | undefined>((resolve, reject) => {
+              const req = db
+                .transaction("albums")
+                .objectStore("albums")
+                .get(["fixtureplayer", album]);
+              req.onsuccess = () =>
+                resolve(req.result?.["p:"]?.items[0]?.target.copyId);
+              req.onerror = () => reject(req.error);
+            });
+          } finally {
+            db.close();
+          }
+        }, ALBUM_A),
+      )
+      .toBe(COPY_B);
+    await expect(glow).toHaveCount(1);
+    await policy("return Card.OwnedCopyCount == 1;");
+    await expect(glow).toHaveCount(0);
+    await fetchGame("/api/collection/42");
+    await expect(glow).toHaveCount(1);
+    await writer.evaluate(() => history.pushState({}, "", "/fusion"));
+    failed = true;
+    await fetchGame("/api/fusion/mass", "POST");
+    await expect(glow).toHaveCount(1);
+    failed = false;
+    await fetchGame("/api/fusion/mass", "POST");
+    await expect(glow).toHaveCount(0);
+    await policy("return Card.OwnedCopyCount == 2 && Card.Serial == 9;");
+    await expect(glow).toHaveCount(1);
+    await fetchGame("/api/collection/42");
+    await expect(glow).toHaveCount(0);
+    await fetchGame("/api/fusion/mass", "POST");
+    await policy("return Card.OwnedCopyCount == 1;");
+    await expect(glow).toHaveCount(1);
+    await fetchGame("/api/fusion", "POST");
+    await expect(glow).toHaveCount(0);
+    await policy("return Card.OwnedCopyCount >= 1;");
+    await expect(glow).toHaveCount(1);
+    expect(calls).toEqual([
+      "/api" + path,
+      "/api" + path,
+      "/api/collection/42",
+      "/api/fusion/mass",
+      "/api/fusion/mass",
+      "/api/collection/42",
+      "/api/fusion/mass",
+      "/api/fusion",
+    ]);
   } finally {
     await context.close();
     await rm(profile, { recursive: true, force: true });

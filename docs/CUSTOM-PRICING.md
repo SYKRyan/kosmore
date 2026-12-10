@@ -8,6 +8,10 @@ Highlights, Custom Pricing, and the Settings tester evaluate the displayed card 
 
 Prices and auction counts use the last retained snapshots, with ended auctions excluded. Ownership, interest, readership, and individual copy details become available when KosMore observes the game load them for a verified account. An opening can identify the exact displayed copy. A missing fact stays unavailable under the field’s normal rules. New observations update highlights across tabs. To apply a new observation to a sale price, run Custom Pricing again.
 
+For a duplicate Mythic highlight, use `return Card.IsMythic && Card.OwnedCopyCount > 1;`. When the game shows ×2 in a collection row or the album’s collection picker, KosMore can already prove that comparison. A row showing one shiny copy leaves the total across finishes unknown. A complete collection detail supplies an exact count for equality checks and arithmetic. With only a lower bound of two, `Card.OwnedCopyCount == 2` and `Card.OwnedCopyCount + 1` remain unavailable.
+
+An album placement identifies the selected copy. A confirmed Fusion can update known copy IDs or leave only a minimum when the response omits IDs. Sendable trade quantities describe copies eligible to send and are cached separately from ownership.
+
 ## Start with a policy
 
 On first use, KosMore adds **Example Policy** with two rules, in this order.
@@ -85,7 +89,9 @@ Each field below returns a boolean. An empty or unavailable input produces `fals
 
 For a completed-sale price, check the specific value your rule needs. For example, `Coalesce(Card.Median, Card.LastSale)` uses the last sale when the median is unavailable.
 
-`Card.LastSale` and `Card.LastSaleDate` use the newest cached sale matching the finish and #1 status. A #1 copy requires a confirmed #1 sale. If none exists, both fields are unavailable. An ordinary copy without a matching sale, or a copy with unknown #1 status, uses the latest populated day’s median for its finish and that day at midnight UTC. Both fields are unavailable if the finish is unknown or no qualifying data exists.
+`Card.LastSale` and `Card.LastSaleDate` use the newest cached sale matching the finish and #1 status. A #1 copy requires a confirmed #1 sale. With unknown #1 status, a market card can use the newest sale for its finish if that sale was ordinary. When only a daily estimate applies, both fields use the latest populated day’s median and midnight UTC on that day. Both fields are unavailable if the finish is unknown or no qualifying data exists.
+
+The red price tag shows the lowest listing for the displayed finish. The gold gavel shows the last sale or the median, depending on your overlay setting. In Settings, the policy trace shows the field values used in a comparison. On your collection grid, a native ×3 badge can establish a minimum of three even when the game restored the page without a request. Once the account is verified, other tabs and the tester can use that observation.
 
 ### Explain the listing result
 

@@ -1,5 +1,10 @@
 import { listingCopyId } from "./kosmora/my-listings";
-import { parseHistory, parseInsights, parseOpening } from "./kosmora/contracts";
+import {
+  object,
+  parseHistory,
+  parseInsights,
+  parseOpening,
+} from "./kosmora/contracts";
 import { validCardId } from "./shared/services";
 import { finishOf } from "./shared/sale-observations";
 import { targetCopy, type PricingCopy } from "./shared/pricing-card";
@@ -8,11 +13,18 @@ import type {
   MarketSale,
   MarketHistory,
   OpeningCard,
+  OwnedCopy,
 } from "./shared/types";
 import { validFinish } from "./shared/sale-status";
+import { openingCopy } from "./shared/observed-copies";
+import {
+  mergeOwnership,
+  type OwnershipObservation,
+} from "./shared/ownership-observation";
+import type { PolicyTarget } from "./shared/policy-inputs";
 
 type ObservationSource =
-  "collection detail" | "collection grid" | "pack opening";
+  "collection detail" | "collection grid" | "collection badge" | "pack opening" | "album" | "fusion";
 interface CollectionRecord {
   source?: ObservationSource;
   fieldSources?: Partial<Record<keyof PricingCopy, ObservationSource>>;
@@ -22,13 +34,17 @@ interface CollectionRecord {
   key: string;
   at: number;
   native?: CardInsights;
+  ownership?: OwnershipObservation;
+  ownershipFinish?: string;
+  removed?: boolean;
+  slot?: number;
   target?: PricingCopy;
   fieldTimes?: Partial<Record<keyof PricingCopy, number>>;
 }
 let database: Promise<IDBDatabase> | undefined;
 function open() {
   return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("kosmore.pricing-collection", 3);
+    const req = indexedDB.open("kosmore.pricing-collection", 4);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains("observed")) {
         const store = req.result.createObjectStore("observed", {
@@ -36,7 +52,13 @@ function open() {
         });
         store.createIndex("account", "account");
       }
-      for (const name of ["marketSales", "markets", "openings"]) {
+      for (const name of [
+        "marketSales",
+        "markets",
+        "openings",
+        "albums",
+        "fusionReceipts",
+      ]) {
         if (!req.result.objectStoreNames.contains(name))
           req.result.createObjectStore(name);
       }
@@ -48,7 +70,7 @@ function open() {
     throw err;
   }));
 }
-function gridCopies(raw: unknown): PricingCopy[] {
+function gridCopies(raw: unknown) {
   if (
     !raw ||
     typeof raw !== "object" ||
@@ -58,9 +80,12 @@ function gridCopies(raw: unknown): PricingCopy[] {
     return [];
   return raw.items.flatMap((item) => {
     const c = item?.card;
+    const subject = Number.isSafeInteger(c?.subjectId)
+      ? String(c.subjectId)
+      : c?.subjectId;
     if (
       !c ||
-      !validCardId(c.subjectId) ||
+      !validCardId(subject) ||
       !(Number(item.quantity ?? item.available) > 0 || item.oneCopy === true)
     )
       return [];
@@ -68,24 +93,27 @@ function gridCopies(raw: unknown): PricingCopy[] {
       typeof item.veil === "boolean" || c.fullArt === true
         ? { veil: item.veil === true, fullArt: !!c.fullArt }
         : undefined;
-    return [
-      {
-        subjectId: c.subjectId,
-        name: typeof c.name === "string" ? c.name : "Card " + c.subjectId,
-        rarity: typeof c.rarity === "string" ? c.rarity : undefined,
-        variant,
-        copyId: listingCopyId(item.copy),
-        serial: Number.isSafeInteger(item.serial) ? item.serial : undefined,
-        numberOne:
-          typeof item.numberOne === "boolean"
-            ? item.numberOne
-            : typeof c.numberOne === "boolean"
-              ? c.numberOne
-              : Number.isSafeInteger(item.serial)
-                ? item.serial === 1
-                : undefined,
-      },
-    ];
+    const target: PricingCopy = {
+      subjectId: subject,
+      name: typeof c.name === "string" ? c.name : "Card " + c.subjectId,
+      rarity: typeof c.rarity === "string" ? c.rarity : undefined,
+      variant,
+      copyId: listingCopyId(item.copy),
+      serial: Number.isSafeInteger(item.serial) ? item.serial : undefined,
+      numberOne:
+        typeof item.numberOne === "boolean"
+          ? item.numberOne
+          : typeof c.numberOne === "boolean"
+            ? c.numberOne
+            : Number.isSafeInteger(item.serial)
+              ? item.serial === 1
+              : undefined,
+    };
+    const quantity =
+      Number.isSafeInteger(item.quantity) && item.quantity >= 1
+        ? item.quantity
+        : 1;
+    return [{ target, quantity }];
   });
 }
 function putObservation(
@@ -96,7 +124,25 @@ function putObservation(
   const read = store.get([row.account, row.subject, row.key]);
   read.onsuccess = () => {
     const previous: CollectionRecord | undefined = read.result;
-    if (row.native && previous?.native) {
+    if (row.ownership) {
+      // A filtered grid can show fewer copies than the retained subject-wide
+      // count. Only a complete observation or a membership change can lower it.
+      if ((row.source === "collection grid" || row.source === "collection badge") && previous?.ownership &&
+          row.ownership.minimum <= previous.ownership.minimum &&
+          (previous.ownership.ids || (previous.ownershipFinish && previous.ownershipFinish !== row.ownershipFinish))) return;
+      if ((previous?.ownership?.base?.at ?? previous?.at ?? -1) > row.at)
+        return;
+      const ownership = mergeOwnership(
+        previous?.ownership,
+        previous?.at ?? -1,
+        row.at,
+        row.ownership,
+      );
+      store.put({
+        ...(previous && previous.at > row.at ? previous : row),
+        ownership,
+      });
+    } else if (row.native && previous?.native) {
       const newer = row.at > previous.at ? row : previous;
       const native = {
         ...newer.native!,
@@ -158,7 +204,7 @@ function putObservation(
         }
       }
       store.put({ ...newer, native, nativeTimes: times });
-    } else if (row.target && previous?.target) {
+    } else if (row.target && previous?.target && !previous.removed) {
       // Grid pages may omit fields, and responses can finish out of order.
       const merged = { ...previous.target };
       const times = { ...previous.fieldTimes };
@@ -167,7 +213,7 @@ function putObservation(
       for (const [name, value] of Object.entries(row.target)) {
         const key = name as keyof PricingCopy;
         const oldAt =
-          previous.target[key] === undefined ? -1 : times[key] ?? previous.at;
+          previous.target[key] === undefined ? -1 : (times[key] ?? previous.at);
         if (
           value === undefined ||
           oldAt >= row.at ||
@@ -208,6 +254,7 @@ async function observe(
   at: number,
   detail: boolean,
   raw: unknown,
+  displayed = false,
 ) {
   const records: CollectionRecord[] = [];
   if (detail) {
@@ -223,18 +270,67 @@ async function observe(
       source: "collection detail",
       native,
     });
-  } else
-    for (const target of gridCopies(raw))
+    records.push({
+      account,
+      at,
+      subject: native.subjectId,
+      key: "ownership",
+      source: "collection detail",
+      ownership: {
+        minimum: native.copies.length,
+        ids: native.copies.map((c) => c.id.toLowerCase()),
+      },
+    });
+  } else {
+    const bounds = new Map<
+      string,
+      { quantity: number; copies: Set<string>; finishes: Map<string, number> }
+    >();
+    for (const { target, quantity } of gridCopies(raw)) {
+      const bound = bounds.get(target.subjectId) ?? {
+        quantity: 0,
+        copies: new Set<string>(),
+        finishes: new Map<string, number>(),
+      };
+      bound.quantity = Math.max(bound.quantity, quantity);
+      if (target.variant) {
+        const finish = finishOf(target.variant);
+        bound.finishes.set(
+          finish,
+          Math.max(bound.finishes.get(finish) ?? 0, quantity),
+        );
+      }
+      if (target.copyId) bound.copies.add(target.copyId);
+      bounds.set(target.subjectId, bound);
       records.push({
         account,
         at,
         subject: target.subjectId,
-        source: "collection grid",
+        source: displayed ? "collection badge" : "collection grid",
         key:
           target.copyId ??
           "group:" + (target.variant ? finishOf(target.variant) : "unknown"),
         target,
       });
+    }
+    for (const [subject, { quantity, copies, finishes }] of bounds) {
+      records.push({
+        account,
+        at,
+        subject,
+        key: "ownership",
+        ownershipFinish: finishes.size === 1 ? [...finishes.keys()][0] : undefined,
+        source: displayed ? "collection badge" : "collection grid",
+        ownership: {
+          minimum: Math.max(
+            quantity,
+            copies.size,
+            [...finishes.values()].reduce((a, b) => a + b, 0),
+          ),
+        },
+      });
+    }
+  }
   if (!records.length) return [];
   const changed = new Set<string>();
   const db = await open();
@@ -334,7 +430,8 @@ async function rememberOpening(account: string, raw: unknown, at: number) {
     const changed = new Set<string>();
     previous.onsuccess = () => {
       if (previous.result && previous.result.at >= at) return;
-      for (const card of (previous.result?.cards ?? []) as OpeningCard[]) changed.add(card.subjectId);
+      for (const card of (previous.result?.cards ?? []) as OpeningCard[])
+        changed.add(card.subjectId);
       store.put({ at, cards }, key);
       for (const card of cards) {
         changed.add(card.subjectId);
@@ -362,6 +459,305 @@ async function rememberOpening(account: string, raw: unknown, at: number) {
         );
       }
     };
+    tx.oncomplete = () => resolve([...changed]);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+interface AlbumPage {
+  at: number;
+  next: string | null;
+  items: { target: PricingCopy; slot: number }[];
+}
+type AlbumPages = Record<string, AlbumPage>;
+
+function responseCopy(raw: unknown, album: boolean): PricingCopy | undefined {
+  if (!raw || typeof raw !== "object") return;
+  const row = object(raw);
+  const card =
+    row.card && typeof row.card === "object" ? object(row.card) : row;
+  const id = String(row.subjectId ?? card.subjectId ?? "");
+  if (!validCardId(id)) return;
+  const veil = row.veil ?? card.veil;
+  return {
+    subjectId: id,
+    name: typeof card.name === "string" ? card.name : "Card " + id,
+    rarity: typeof card.rarity === "string" ? card.rarity : undefined,
+    copyId: listingCopyId(row.instanceId ?? row.copyId ?? row.copy),
+    // The album editor omits veil on a plain placement.
+    variant:
+      album || typeof veil === "boolean" || card.fullArt === true
+        ? { veil: veil === true, fullArt: card.fullArt === true }
+        : undefined,
+    serial:
+      typeof row.serial === "number" && Number.isSafeInteger(row.serial)
+        ? row.serial
+        : undefined,
+  };
+}
+export function observedAlbum(account: string, album: string) {
+  return stored<AlbumPages>("albums", [account, album]);
+}
+export function albumCopy(pages: AlbumPages | undefined, target: PricingCopy) {
+  let cursor: string | null = "",
+    at = 0;
+  const seen = new Set<string>(),
+    matches: PricingCopy[] = [];
+  while (cursor !== null && !seen.has(cursor)) {
+    const page: AlbumPage | undefined = pages?.["p:" + cursor];
+    if (!page || page.at < at) break;
+    seen.add(cursor);
+    at = page.at;
+    for (const { target: item } of page.items) {
+      if (
+        item.subjectId === target.subjectId &&
+        item.variant &&
+        target.variant &&
+        finishOf(item.variant) === finishOf(target.variant)
+      )
+        matches.push(item);
+    }
+    cursor = page.next;
+  }
+  return matches.length === 1 ? matches[0] : undefined;
+}
+async function rememberAlbum(
+  account: string,
+  album: string,
+  at: number,
+  raw: unknown,
+) {
+  const r = object(raw);
+  if (
+    (r.owner !== undefined && String(r.owner).toLowerCase() !== account) ||
+    !Array.isArray(r.items) ||
+    typeof r.cursor !== "string" ||
+    (r.next !== null && typeof r.next !== "string")
+  )
+    return [];
+  const cursor = r.cursor;
+  const page: AlbumPage = {
+    at,
+    next: r.next,
+    items: r.items.flatMap((row, slot) => {
+      const target = responseCopy(row, true);
+      return target ? [{ target, slot }] : [];
+    }),
+  };
+  const db = await open(),
+    changed = new Set<string>();
+  return new Promise<string[]>((resolve, reject) => {
+    const tx = db.transaction(["albums", "observed"], "readwrite");
+    const store = tx.objectStore("albums"),
+      key = [account, album],
+      read = store.get(key);
+    read.onsuccess = () => {
+      const pages: AlbumPages = read.result ?? {};
+      if (
+        (pages["p:" + cursor]?.at ?? -1) >= at ||
+        (pages["p:"]?.at ?? -1) > at
+      )
+        return;
+      for (const [k, old] of Object.entries(pages)) {
+        if (k === "p:" + cursor || (!cursor && old.at <= at)) {
+          old.items.forEach(({ target }) => changed.add(target.subjectId));
+          delete pages[k];
+        }
+      }
+      pages["p:" + cursor] = page;
+      store.put(pages, key);
+      for (const { target } of page.items) {
+        changed.add(target.subjectId);
+        if (target.copyId)
+          putObservation(
+            tx.objectStore("observed"),
+            {
+              account,
+              subject: target.subjectId,
+              key: target.copyId,
+              at,
+              source: "album",
+              target,
+            },
+            changed,
+          );
+      }
+    };
+    tx.oncomplete = () => resolve([...changed]);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+async function rememberFusion(account: string, at: number, raw: unknown) {
+  const r = object(raw);
+  if (!Array.isArray(r.cards) || !Array.isArray(r.consumed)) return [];
+  const changes = new Map<
+    string,
+    { gained: PricingCopy[]; lost: PricingCopy[] }
+  >();
+  const unresolved = new Set<string>();
+  let unknownInputs = r.inputsComplete !== true;
+  for (const [rows, gain] of [
+    [r.cards, true],
+    [r.consumed, false],
+  ] as const) {
+    for (const row of rows) {
+      const target = responseCopy(row, false);
+      if (!target) {
+        const id =
+          !gain &&
+          listingCopyId(
+            typeof row === "string"
+              ? row
+              : (row?.instanceId ?? row?.copyId ?? row?.copy),
+          );
+        if (id) unresolved.add(id);
+        else if (!gain) unknownInputs = true;
+        continue;
+      }
+      const change = changes.get(target.subjectId) ?? { gained: [], lost: [] };
+      (gain ? change.gained : change.lost).push(target);
+      changes.set(target.subjectId, change);
+    }
+  }
+  if (unresolved.size) {
+    // Old database records can hold the instance only inside a full detail response.
+    // Scan this account once for all unresolved IDs, stopping as soon as they are found.
+    const db = await open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("observed"),
+        cursor = tx
+          .objectStore("observed")
+          .index("account")
+          .openCursor(account);
+      cursor.onsuccess = () => {
+        if (!cursor.result) return;
+        const record: CollectionRecord = cursor.result.value;
+        const ids = record.native?.copies.map((c) => c.id.toLowerCase()) ?? [
+          record.key,
+        ];
+        for (const id of ids)
+          if (unresolved.delete(id)) {
+            const change = changes.get(record.subject) ?? {
+              gained: [],
+              lost: [],
+            };
+            change.lost.push({
+              subjectId: record.subject,
+              copyId: id,
+              name: "Card " + record.subject,
+            });
+            changes.set(record.subject, change);
+          }
+        if (unresolved.size) cursor.result.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  if (!changes.size) return [];
+  const db = await open(),
+    changed = new Set<string>();
+  const all = [...changes.values()];
+  // An output instance is minted once, and an input instance is consumed once.
+  const receiptFor = (copies: PricingCopy[]) =>
+    copies.flatMap((c) => (c.copyId ? [c.copyId] : [])).sort()[0];
+  const outputReceipt = receiptFor(all.flatMap((change) => change.gained));
+  const receipt =
+    outputReceipt ?? receiptFor(all.flatMap((change) => change.lost));
+  return new Promise<string[]>((resolve, reject) => {
+    const tx = db.transaction(["observed", "fusionReceipts"], "readwrite");
+    const store = tx.objectStore("observed");
+    function apply() {
+      for (const [subject, { gained, lost }] of changes) {
+        const key = [account, subject, "ownership"];
+        const read = store.get(key),
+          detail = store.get([account, subject, "details"]);
+        detail.onsuccess = () => {
+          const previous: CollectionRecord | undefined = read.result,
+            legacy: CollectionRecord | undefined = detail.result;
+          if (
+            !previous &&
+            !legacy &&
+            !gained.length &&
+            !lost.some((copy) => copy.copyId)
+          )
+            return;
+          const oldAt = previous?.at ?? legacy?.at ?? -1;
+          const legacyIds =
+            legacy?.native?.copiesKnown !== false
+              ? legacy?.native?.copies.map((c) => c.id.toLowerCase())
+              : undefined;
+          const baseline =
+            previous?.ownership ??
+            (legacyIds && { ids: legacyIds, minimum: legacyIds.length });
+          const incomplete =
+            unknownInputs ||
+            unresolved.size > 0 ||
+            [...gained, ...lost].some((copy) => !copy.copyId);
+          const gains: string[] = [],
+            losses: string[] = [];
+          for (const copy of lost) {
+            if (!copy.copyId) continue;
+            losses.push(copy.copyId);
+            putObservation(
+              store,
+              {
+                account,
+                subject,
+                key: copy.copyId,
+                at,
+                source: "fusion",
+                removed: true,
+              },
+              changed,
+            );
+          }
+          for (const target of gained) {
+            if (!target.copyId) continue;
+            gains.push(target.copyId);
+            putObservation(
+              store,
+              {
+                account,
+                subject,
+                key: target.copyId,
+                at,
+                source: "fusion",
+                target,
+              },
+              changed,
+            );
+          }
+          if (at < (previous?.ownership?.base?.at ?? oldAt)) return;
+          const ownership = mergeOwnership(
+            baseline,
+            oldAt,
+            at,
+            incomplete ? { minimum: gained.length ? 1 : 0 } : undefined,
+            gains,
+            losses,
+          );
+          store.put({
+            account,
+            subject,
+            key: "ownership",
+            at: Math.max(oldAt, at),
+            source: "fusion",
+            ownership,
+          } satisfies CollectionRecord);
+          changed.add(subject);
+        };
+      }
+    }
+    if (receipt) {
+      const receipts = tx.objectStore("fusionReceipts"),
+        key = [account, receipt, outputReceipt ? "gained" : "lost"];
+      const lookup = receipts.get(key);
+      lookup.onsuccess = () => {
+        if (lookup.result !== undefined) return;
+        receipts.put(at, key);
+        apply();
+      };
+    } else apply();
     tx.oncomplete = () => resolve([...changed]);
     tx.onabort = () => reject(tx.error);
   });
@@ -401,6 +797,86 @@ function notify(account: string, ids: string[]) {
       .catch(() => {});
   }, 25);
 }
+async function tooltipObservation(
+  account: string,
+  target: PolicyTarget & { reveal?: boolean },
+) {
+  const [details, ownership, album, openings] = await Promise.all([
+    observedRecord(account, target.subjectId, "details"),
+    observedRecord(account, target.subjectId, "ownership"),
+    target.albumId ? observedAlbum(account, target.albumId) : undefined,
+    Promise.all(
+      (target.openingIds ?? []).map((id) => observedOpening(account, id)),
+    ),
+  ]);
+  const opened = openingCopy(target, openings);
+  const id =
+    target.copyId ??
+    albumCopy(album, target)?.copyId ??
+    opened?.card.instanceId;
+  const membership = ownership?.ownership;
+  const detailAt = details?.at ?? -1;
+  const currentIds =
+    membership?.ids && ownership!.at >= detailAt
+      ? new Set(membership.ids)
+      : undefined;
+  const copies = new Map<string, OwnedCopy>();
+  for (const copy of details?.native?.copies ?? []) {
+    const key = copy.id.toLowerCase();
+    if (!currentIds || currentIds.has(key)) copies.set(key, copy);
+  }
+  // A Fusion delta can establish an exact set even before another detail response arrives.
+  const needed = new Set(
+    currentIds ? [...currentIds].filter((key) => !copies.has(key)) : [],
+  );
+  for (const [key, change] of Object.entries(membership?.changes ?? {})) {
+    if (change.at < detailAt) continue;
+    if (change.owned) needed.add(key);
+    else copies.delete(key);
+  }
+  if (id) needed.add(id.toLowerCase());
+  let at = Math.max(detailAt, ownership?.at ?? -1);
+  await Promise.all(
+    [...needed].map(async (key) => {
+      const row = await observedRecord(account, target.subjectId, key);
+      if (!row || row.at < detailAt) return;
+      at = Math.max(at, row.at);
+      if (row.removed) {
+        copies.delete(key);
+        return;
+      }
+      if (currentIds && !currentIds.has(key) && ownership!.at >= row.at) return;
+      const known = copies.get(key),
+        item = row.target;
+      const variant =
+        item?.variant ??
+        known?.variant ??
+        (target.copyId?.toLowerCase() === key ? target.variant : undefined);
+      if (!item || !variant) return;
+      copies.set(key, {
+        ...known,
+        id: key,
+        subjectId: target.subjectId,
+        state: known?.state ?? "unknown",
+        variant,
+        serial: item.serial ?? known?.serial,
+      });
+    }),
+  );
+  const complete = currentIds
+    ? [...currentIds].every((key) => copies.has(key)) &&
+      copies.size === currentIds.size
+    : !!details?.native &&
+      details.native.copiesKnown !== false &&
+      (!ownership || ownership.at <= detailAt);
+  return {
+    copies: [...copies.values()],
+    at,
+    complete,
+    id,
+    openingKnown: openings.length > 0 && openings.every(Boolean),
+  };
+}
 export function installPricingCollection() {
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (
@@ -409,6 +885,16 @@ export function installPricingCollection() {
       !sender.url?.startsWith("https://kosmora.io/")
     )
       return false;
+    if (
+      m?.op === "tooltipObservation" &&
+      /^[a-z0-9_]{1,24}$/.test(m.account) &&
+      validCardId(m.target?.subjectId)
+    ) {
+      void tooltipObservation(m.account, m.target).then(reply, () =>
+        reply(null),
+      );
+      return true;
+    }
     if (m?.op === "cachedMarketSales" && validCardId(m.id)) {
       void cachedMarketSales(m.id).then(reply, () => reply([]));
       return true;
@@ -432,7 +918,8 @@ export function installPricingCollection() {
       return true;
     }
     if (
-      (m?.op !== "pricingCollectionObserved" &&
+      (m?.op !== "cardResponseObserved" &&
+        m?.op !== "pricingCollectionObserved" &&
         m?.op !== "pricingOpeningObserved") ||
       !/^[a-z0-9_]{1,24}$/.test(m.account) ||
       !Number.isSafeInteger(m.at) ||
@@ -440,9 +927,15 @@ export function installPricingCollection() {
     )
       return false;
     const write =
-      m.op === "pricingOpeningObserved"
-        ? rememberOpening(m.account, m.raw, m.at)
-        : observe(m.account, m.at, m.detail, m.raw);
+      m.op === "cardResponseObserved"
+        ? m.source === "album" && listingCopyId(m.album)
+          ? rememberAlbum(m.account, m.album.toLowerCase(), m.at, m.raw)
+          : m.source === "fusion"
+            ? rememberFusion(m.account, m.at, m.raw)
+            : Promise.resolve([])
+        : m.op === "pricingOpeningObserved"
+          ? rememberOpening(m.account, m.raw, m.at)
+          : observe(m.account, m.at, m.detail, m.raw, m.displayed === true);
     void write.then(
       (ids) => {
         notify(m.account, ids);
@@ -481,6 +974,10 @@ export async function cachedCopies(account: string): Promise<TestCopy[]> {
       });
     }
   for (const row of rows) {
+    if (row.removed && row.at >= (details.get(row.subject)?.at ?? 0)) {
+      copies.delete(row.subject + ":" + row.key);
+      continue;
+    }
     if (!row.target) continue;
     const detail = details.get(row.subject),
       key = row.subject + ":" + row.key.toLowerCase();

@@ -27,6 +27,7 @@ export interface AlbumRelayMessage {
   startedAt: number;
   confirmedAt: number;
   data: unknown;
+  page?: { items: unknown[]; cursor: string; next: string | null; owner?: unknown };
 }
 export const BEFORE_PACK_CARD_FOCUS = "kosmore.beforePackCardFocus";
 export type PackRelayMessage = {
@@ -83,6 +84,8 @@ export const RELAY_FUSION_RESULTS = "kosmore.fusionResults";
 export interface FusionResultsMessage {
   type: typeof RELAY_FUSION_RESULTS;
   ids: string[];
+  startedAt?: number;
+  result?: { cards: unknown[]; consumed: unknown[]; inputsComplete: boolean };
 }
 export const AUCTION_DETAILS_PATH = /^\/api\/auctions\/([a-f0-9-]{36})$/i;
 export const CARD_DETAILS_PATH = /^\/api\/collection\/([1-9]\d{0,17})$/;

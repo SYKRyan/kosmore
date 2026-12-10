@@ -5,6 +5,8 @@ import {
   observedMarket,
   observedOpening,
   observedRecord,
+  observedAlbum,
+  albumCopy,
 } from "./pricing-collection";
 import { ListingCacheService } from "./shared/listing-cache";
 import {
@@ -15,7 +17,7 @@ import {
 import { policyInputs, type PolicyTarget } from "./shared/policy-inputs";
 import { finishOf } from "./shared/sale-observations";
 import { validCardId } from "./shared/services";
-import type { OpeningCard } from "./shared/types";
+import { openingCopy } from "./shared/observed-copies";
 import {
   localSaleStatus,
   nativeSaleBaseline,
@@ -23,34 +25,10 @@ import {
   type SaleStatusCache,
 } from "./shared/sale-status";
 import config from "../public/services-config.json";
+import cacheConfig from "../public/card-cache-config.json";
 
 const market = new ServicesCardStore();
 const personal = new ListingHistoryStore();
-
-type Opening = NonNullable<Awaited<ReturnType<typeof observedOpening>>>;
-function openingCopy(target: PolicyTarget, batches: (Opening | undefined)[]) {
-  const matches = (card: OpeningCard) =>
-    card.subjectId === target.subjectId &&
-    card.finishKnown !== false &&
-    target.variant &&
-    finishOf(target.variant) === finishOf(card.variant);
-  let index = target.entryIndex;
-  for (const batch of batches) {
-    if (!batch) break;
-    const { cards, at } = batch;
-    if (index !== undefined && index < cards.length) {
-      const slot = cards.filter((card) => card.slot === index);
-      if (slot.length === 1 && matches(slot[0])) return { card: slot[0], at };
-      break;
-    }
-    if (index !== undefined) index -= cards.length;
-  }
-  if (batches.some((batch) => !batch?.cards.length)) return;
-  const candidates = batches.flatMap((batch) =>
-    batch!.cards.filter(matches).map((card) => ({ card, at: batch!.at })),
-  );
-  return candidates.length === 1 ? candidates[0] : undefined;
-}
 
 /** Read extension storage only. Discovery and game response observers own every refresh. */
 export async function readPolicySnapshots(
@@ -112,7 +90,7 @@ export async function readPolicySnapshots(
       : undefined;
 
   const statusKey =
-    account && inputs.some((input) => input.discount)
+    account && inputs.some((input) => input.listings)
       ? saleStatusKey(account)
       : undefined;
   const status: SaleStatusCache | undefined = statusKey
@@ -120,6 +98,7 @@ export async function readPolicySnapshots(
         SaleStatusCache | undefined)
     : undefined;
   const observations = new Map<string, ReturnType<typeof observedRecord>>();
+  const albums = new Map<string, ReturnType<typeof observedAlbum>>();
   function record(subject: string, key: string) {
     const index = subject + ":" + key;
     const pending =
@@ -139,8 +118,16 @@ export async function readPolicySnapshots(
               target.openingIds.map((key) => openings.get(key)),
             )
           : undefined;
-      const copyId = target.copyId ?? opening?.card.instanceId;
-      const [details, grid, latest, tracked, observedSales, mine] =
+      let placement;
+      if (account && needs.copy && !target.copyId && target.albumId) {
+        const album =
+          albums.get(target.albumId) ?? observedAlbum(account, target.albumId);
+        albums.set(target.albumId, album);
+        placement = albumCopy(await album, target);
+      }
+      const copyId =
+        target.copyId ?? opening?.card.instanceId ?? placement?.copyId;
+      const [details, grid, latest, tracked, observedSales, mine, count] =
         await Promise.all([
           account && needs.native ? record(id, "details") : undefined,
           account &&
@@ -163,6 +150,9 @@ export async function readPolicySnapshots(
           needs.listings && player
             ? market.get("listings", JSON.stringify([base, player, id]))
             : undefined,
+          account && (needs.copy || fields.has("Card.OwnedCopyCount"))
+            ? record(id, "ownership")
+            : undefined,
         ]);
       const privateRow =
         (mine?.startedAt ?? mine?.fetchedAt ?? -1) >=
@@ -175,7 +165,21 @@ export async function readPolicySnapshots(
       );
       // A complete native collection response or a personal Services snapshot can
       // establish an empty listing set. Partial grid rows never establish it.
-      const ownership = details?.native;
+      let ownership = details?.native;
+      if (ownership && count?.source === "fusion" && count.at > details!.at) {
+        const ids = count.ownership?.ids;
+        ownership = {
+          ...ownership,
+          copiesKnown: false,
+          copies: ownership.copies.filter((c) =>
+            ids
+              ? ids.includes(c.id.toLowerCase())
+              : !(
+                  grid?.removed && c.id.toLowerCase() === copyId?.toLowerCase()
+                ),
+          ),
+        };
+      }
       const listedCopies = status?.copies[id];
       const observed =
         ownership &&
@@ -205,7 +209,7 @@ export async function readPolicySnapshots(
         ) ??
           (baseline && baseline.count > 0));
       const observedCopy: Partial<PricingCopy> = {};
-      const sourceCopy = details?.native?.copies.find(
+      const sourceCopy = ownership?.copies.find(
         (copy) => copy.id.toLowerCase() === copyId?.toLowerCase(),
       );
       function latestFact<
@@ -259,12 +263,30 @@ export async function readPolicySnapshots(
       const variant = target.variant ?? observedCopy.variant;
       const finish = variant && finishOf(variant);
       const recorded = finish && shared?.card?.markets[finish];
+      // The badge applies the competing-listing adjustment only when both
+      // snapshots are fresh. An old match must still yield the public price.
+      const publicUntil = shared && Math.min(shared.freshUntil, shared.fetchedAt + cacheConfig.freshnessSeconds * 1000);
+      const priceRow = [allListings, mine].filter(row => row && (row.freshUntil ?? 0) > now)
+        .sort((a, b) => (b!.startedAt ?? b!.fetchedAt) - (a!.startedAt ?? a!.fetchedAt))[0];
+      const priceAt = priceRow?.startedAt ?? priceRow?.fetchedAt ?? 0;
+      const canceled = priceRow && Object.values(status?.changes ?? {}).some(row =>
+        row.subjectId === id && row.finish === finish && (row.canceled ?? 0) > priceAt && (row.listed ?? 0) <= priceAt);
       const history =
         needs.sales && finish ? await observedMarket(id, finish) : undefined;
+      // Older cache versions let a filtered grid row replace an exact total.
+      // The full detail is retained independently, including its observation time.
+      const retainsDetailCount = ownership && ownership.copiesKnown !== false &&
+        count?.source === "collection grid" && !Object.hasOwn(count, "ownershipFinish") && !count.ownership?.ids &&
+        (count.ownership?.minimum ?? Infinity) <= ownership.copies.length;
       return {
+        ...(count?.ownership &&
+          count.at >= (details?.at ?? 0) &&
+          !retainsDetailCount && (count.ownership.ids
+            ? { ownedCount: count.ownership.ids.length }
+            : { ownedMinimum: count.ownership.minimum })),
         copyId,
         observedCopy,
-        native: details?.native,
+        native: ownership,
         observedSales,
         asOf: now,
         history:
@@ -278,10 +300,10 @@ export async function readPolicySnapshots(
             (details.nativeTimes?.families ?? details.at) > shared.fetchedAt
               ? { ...shared.card, families: details.native.families }
               : shared?.card,
-          listings: open,
-          stale: false,
-          until: Number.MAX_SAFE_INTEGER,
-          listingsUntil: privateRow && Number.MAX_SAFE_INTEGER,
+          listings: canceled ? undefined : priceRow?.listings.filter(row => row.subjectId === id && Date.parse(row.endsAt) > now),
+          stale: (publicUntil ?? 0) <= now,
+          until: publicUntil ?? 0,
+          listingsUntil: priceRow?.freshUntil,
         },
         myLast: latest?.startPrice,
         discountKnown: needs.discount && !!copyId && onSale !== undefined,

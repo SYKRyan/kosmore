@@ -185,6 +185,7 @@ export class Popup {
   private copyProblem?: string;
   private copiesResolved = false;
   private ownedCopies?: OwnedCopy[];
+  private soleAlbumCopy?: OwnedCopy;
   private copyScope?: string;
   private copyRequest?: AbortController;
   private albumError?: string;
@@ -1371,6 +1372,7 @@ export class Popup {
     setRequestPriority(request.signal, "interactive");
     this.copiesResolved = false;
     this.ownedCopies = undefined;
+    this.soleAlbumCopy = undefined;
     this.chosen = undefined;
     this.copyProblem = undefined;
     try {
@@ -1383,6 +1385,7 @@ export class Popup {
       if (request.signal.aborted && !(finishOnClose && this.closed)) return;
       const { copies, chosen: matched } = result;
       this.ownedCopies = copies && newestCopies(copies);
+      this.soleAlbumCopy = result.soleOwnedCopy;
       const manual = this.ownedCopies?.find(copy => copy.id === this.manualCopy?.id);
       if (copies && !manual) this.manualCopy = undefined;
       this.chosen = manual ??
@@ -1398,7 +1401,8 @@ export class Popup {
     this.copiesResolved = true;
     if (!this.closed) {
       this.renderAlbums();
-      if (this.copyProblem && this.ownedCopies?.length) this.copyPicker.open();
+      if (this.copyProblem && this.ownedCopies?.length && !this.soleAlbumCopy &&
+          (this.ownedCopies.length > 1 || forAction)) this.copyPicker.open();
       void this.loadAlbums();
     }
   }
@@ -2001,7 +2005,7 @@ export class Popup {
         );
       return;
     }
-    if (this.copyProblem && !this.chosen)
+    if (this.copyProblem && !this.chosen && !this.soleAlbumCopy)
       area.append(note(this.copyProblem, true));
     if (!copies.length && (!this.pinned.length || this.albumCopiesResolved)) {
       if (showAlbums && !this.copyProblem)
@@ -2016,7 +2020,7 @@ export class Popup {
         );
     }
     if (!showAlbums) return;
-    const selected = this.selectedCopy();
+    const selected = this.selectedCopy() ?? this.soleAlbumCopy;
     if (!this.pinned.length) {
       area.append(
         note("Pin the albums you use most for quick access."),
@@ -2259,7 +2263,7 @@ export class Popup {
       if (!copy) {
         await this.loadCopies(true);
         if (this.closed || this.account?.key !== account || !this.settings.pinnedAlbumsEnabled) return;
-        copy = this.selectedCopy();
+        copy = this.selectedCopy() ?? this.soleAlbumCopy;
         if (!copy) {
           this.status.textContent = this.copyProblem ?? "Own a copy of this card to add it to an album.";
           return;

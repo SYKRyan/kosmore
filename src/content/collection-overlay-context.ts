@@ -1,11 +1,22 @@
-import type { Settings } from "../shared/types";
+import type { Account, Settings } from "../shared/types";
 import { accountViews } from "../shared/collection-views";
 
 // Both content-script entry points run in the extension's isolated world.
 // Keep selection local to this document, including across SPA navigation.
 const context = globalThis as typeof globalThis & {
   kosmoreCollectionSelection?: { account: string; id: string };
+  pendingCollectionIdentity?: Promise<Account>;
+  observeCollectionIdentity?: (check: Promise<Account>) => void;
 };
+// Collection Views can start its isolated-world /me check before content.js loads.
+export function shareCollectionIdentity(check?: Promise<Account>) {
+  context.pendingCollectionIdentity = check;
+  if (check) context.observeCollectionIdentity?.(check);
+}
+export function listenForCollectionIdentity(observe: (check: Promise<Account>) => void) {
+  context.observeCollectionIdentity = observe;
+  if (context.pendingCollectionIdentity) observe(context.pendingCollectionIdentity);
+}
 export const selectionChanged = "kosmore:collection-selection-changed";
 export function publishCollectionSelection(account: string, id: string | null) {
   const previous = context.kosmoreCollectionSelection;

@@ -15,6 +15,7 @@ export interface Variant {
 }
 export interface CardContext {
   subjectId: string;
+  displayedOwnedMinimum?: number;
   rarity?: SaleRarity;
   numberOne?: boolean;
   copyId?: string;
@@ -375,7 +376,7 @@ export interface KosmoraClient {
     account: string,
     pinnedAlbums: boolean,
     signal?: AbortSignal,
-  ): Promise<{ copies?: OwnedCopy[]; chosen?: OwnedCopy; problem?: string }>;
+  ): Promise<{ copies?: OwnedCopy[]; chosen?: OwnedCopy; soleOwnedCopy?: OwnedCopy; problem?: string }>;
   add(albumId: string, copy: OwnedCopy, expectedAccount: string): Promise<"added" | "present">;
   remove(
     albumId: string,
