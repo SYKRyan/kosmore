@@ -2,14 +2,6 @@ import type { OwnedCopy } from "../shared/types";
 import { cardIcon } from "./icons";
 import { button, el } from "./ui";
 
-export function newestCopies(copies: OwnedCopy[]) {
-  const acquired = (copy: OwnedCopy) => {
-    const time = Date.parse(copy.acquiredAt ?? "");
-    return Number.isFinite(time) ? time : Number.MIN_SAFE_INTEGER;
-  };
-  return [...copies].sort((a, b) => acquired(b) - acquired(a));
-}
-
 function status(copy: OwnedCopy): [Parameters<typeof cardIcon>[0], string, string?] {
   if (copy.auctionId) return ["sale", "Listed", "Listed for sale"];
   if (copy.state !== "available") {
@@ -19,10 +11,6 @@ function status(copy: OwnedCopy): [Parameters<typeof cardIcon>[0], string, strin
   if (copy.inTrade) return ["trade", "In trade", "Offered in a trade"];
   if (copy.lockedInAlbum) return ["lock", "Locked", "Locked in an album or tome"];
   return ["check", "Available"];
-}
-
-export function availableCopy(copy: OwnedCopy) {
-  return copy.state === "available" && !copy.auctionId && !copy.inTrade && !copy.lockedInAlbum;
 }
 
 function symbol(icon: Parameters<typeof cardIcon>[0], label: string, title = label) {
@@ -92,7 +80,7 @@ export class CopyPicker {
     this.trigger.dataset.copyId = selected?.id ?? "";
     this.trigger.disabled = copies?.length === 0;
     const summary = selected ? row(selected) : el("span", "",
-      copies === undefined ? "Load owned copies" : copies.length ? "Choose an owned copy" : "No owned copies");
+      copies === undefined ? "Load owned copies" : copies.length ? "View owned copies" : "No owned copies");
     summary.id = "kosmore-selected-copy";
     this.trigger.replaceChildren(summary);
     this.trigger.setAttribute("aria-describedby", summary.id);

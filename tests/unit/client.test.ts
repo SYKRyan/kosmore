@@ -161,20 +161,21 @@ it("an added count of one confirms membership with one POST and no membership GE
   await client.albums("42");
   await client.add(
     ALBUM_A,
-    {
-      id: COPY_A,
-      subjectId: "42",
-      state: "available",
-      variant: { veil: false, fullArt: false },
-    },
+    albumCard(),
     "fixtureplayer",
+    COPY_A,
   );
   expect(await client.history("42", "plain")).toEqual(history);
   expect((await client.albums("42"))[0].contains).toBe(true);
   expect(h.posts()).toBe(1);
   expect(h.membershipReads()).toBe(0);
 });
+function albumCard(): CardContext {
+  return { subjectId: "42", name: "Northern Lights", variant: { veil: false, fullArt: false },
+    surface: "page", openingIds: [], anchor: document.body };
+}
 function harness({
+  inventory = card().copies,
   contains = false,
   timeout = false,
   full = false,
@@ -216,7 +217,7 @@ function harness({
           ...me,
           handle: other ? "OtherAccount" : me.handle,
         });
-      if (path.startsWith("/api/collection/")) return Response.json(card());
+      if (path.startsWith("/api/collection/")) return Response.json({ ...card(), copies: inventory });
       if (path.startsWith("/api/albums")) {
         const d = albums(added, full ? 2000 : undefined);
         if (unknownMembership)
@@ -319,13 +320,9 @@ it("serializes removals and additions for the same album subject", async () => {
   await expect(
     client.add(
       ALBUM_A,
-      {
-        id: COPY_A,
-        subjectId: "42",
-        state: "available",
-        variant: { veil: false, fullArt: false },
-      },
+      albumCard(),
       "fixtureplayer",
+      COPY_A,
     ),
   ).rejects.toThrow("already in progress");
   release();
@@ -339,15 +336,11 @@ it("a duplicate add confirms membership with one POST and no membership GET", as
   await h.client.observeCardDetails(card());
   const result = await h.client.add(
     ALBUM_A,
-    {
-      id: COPY_A,
-      subjectId: "42",
-      state: "available",
-      variant: { veil: false, fullArt: false },
-    },
+    albumCard(),
     "fixtureplayer",
+    COPY_A,
   );
-  expect(result).toBe("present");
+  expect(result.outcome).toBe("present");
   expect(h.posts()).toBe(1);
   expect((await h.client.albums("42"))[0].contains).toBe(true);
   expect(h.membershipReads()).toBe(0);
@@ -440,13 +433,9 @@ it("uses only the explicit add endpoint and confirms a timeout without repeating
   await h.client.observeCardDetails(card());
   await h.client.add(
     ALBUM_A,
-    {
-      id: COPY_A,
-      subjectId: "42",
-      state: "available",
-      variant: { veil: false, fullArt: false },
-    },
+    albumCard(),
     "fixtureplayer",
+    COPY_A,
   );
   expect(h.posts()).toBe(1);
   const write = h.fetcher.mock.calls.find(([, i]) => i?.method === "POST")!;
@@ -460,13 +449,7 @@ it("uses only the explicit add endpoint and confirms a timeout without repeating
 it("reports a server rejection for a full album without repeating the write", async () => {
   const h = harness({ full: true });
   await h.client.observeCardDetails(card());
-  const copy = {
-    id: COPY_A,
-    subjectId: "42",
-    state: "available",
-    variant: { veil: false, fullArt: false },
-  };
-  await expect(h.client.add(ALBUM_A, copy, "fixtureplayer")).rejects.toMatchObject({
+  await expect(h.client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A)).rejects.toMatchObject({
     status: 409,
   });
   expect(h.posts()).toBe(1);
@@ -474,8 +457,7 @@ it("reports a server rejection for a full album without repeating the write", as
 });
 it("a definitive rejection uses one POST and no reconciliation read", async () => {
   const h = harness({ denied: true });
-  const copy = { id: COPY_A, subjectId: "42", state: "available", variant: { veil: false, fullArt: false } };
-  await expect(h.client.add(ALBUM_A, copy, "fixtureplayer")).rejects.toMatchObject({ status: 403 });
+  await expect(h.client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A)).rejects.toMatchObject({ status: 403 });
   expect(h.posts()).toBe(1);
   expect(h.membershipReads()).toBe(0);
 });
@@ -486,17 +468,36 @@ it("rejects unowned copies and account switches before writing", async () => {
     await expect(
       h.client.add(
         ALBUM_A,
-        {
-          id: opts.other ? COPY_A : COPY_B,
-          subjectId: "42",
-          state: "available",
-          variant: { veil: false, fullArt: false },
-        },
+        albumCard(),
         "fixtureplayer",
+        opts.other ? COPY_A : COPY_B,
       ),
     ).rejects.toThrow();
     expect(h.posts()).toBe(0);
   }
+});
+it.each([
+  { slot: 0, manual: undefined, expected: COPY_A },
+  { slot: 0, manual: COPY_B, expected: COPY_B },
+  { slot: 1, manual: undefined, expected: COPY_B },
+])("uses the cached slot or explicit override with one ownership check and one POST ($slot, $manual)", async ({ slot, manual, expected }) => {
+  const first = card().copies[0];
+  const h = harness({ inventory: [first, { ...first, id: COPY_B, acquired_at: "2026-12-01" }] });
+  await h.client.account();
+  await h.client.receivePackData({ kind: "opening", data: opening });
+  h.fetcher.mockClear();
+  const context: CardContext = { ...albumCard(), surface: "summary", openingIds: [opening.id], entryIndex: slot };
+  await h.client.add(ALBUM_A, context, "fixtureplayer", manual);
+  expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual([
+    "/api/me", "/api/collection/42", `/api/albums/${ALBUM_A}/items`,
+  ]);
+  expect(JSON.parse(String(h.fetcher.mock.calls[2][1]?.body))).toEqual({ subjectIds: ["42"], copyId: expected });
+});
+it("does not post when the inspected copy is gone and every remaining copy is unavailable", async () => {
+  const h = harness({ inventory: [{ ...card().copies[0], state: "escrow" }] });
+  const result = await h.client.add(ALBUM_A, { ...albumCard(), copyId: COPY_B }, "fixtureplayer");
+  expect(result.outcome).toBe("unavailable");
+  expect(h.posts()).toBe(0);
 });
 it("resolves repeated subjects by verified opening slot plus identity", async () => {
   const h = harness();
@@ -555,7 +556,6 @@ it("requires the selected pack slot to match even when only one other owned copy
     false,
   );
   expect(other.chosen).toBeUndefined();
-  expect(other.soleOwnedCopy?.id).toBe(COPY_A);
   expect(other.problem).toContain("Choose an owned copy");
   expect(other.copies?.map((copy) => copy.id)).toEqual([COPY_A]);
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual([
@@ -573,7 +573,6 @@ it("uses the only confirmed copy for a recap album shortcut without fetching the
     surface: "summary", openingIds: [opening.id], variant: { veil: false, fullArt: false } };
   const result = await h.client.tooltipCopies(context, "fixtureplayer", true);
   expect(result.chosen?.id).toBe(COPY_A);
-  expect(result.soleOwnedCopy?.id).toBe(COPY_A);
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
 });
 

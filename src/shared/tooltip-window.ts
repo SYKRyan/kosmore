@@ -44,6 +44,6 @@ export type CardRequest =
   | { op: "albums" }
   | { op: "tooltipCopies"; account: string; forAction: boolean }
   | { op: "verifiedCopy"; account: string; id: string }
-  | { op: "add"; album: string; copy: OwnedCopy; account: string }
+  | { op: "add"; album: string; manualCopyId?: string; account: string }
   | { op: "remove"; album: string; account: string }
   | { op: "navigate"; path: string; gift?: { copy: OwnedCopy; account: string } };

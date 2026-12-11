@@ -40,12 +40,14 @@ import {
   type KosmoraClient,
   type MarketHistory,
   type OwnedCopy,
+  type TooltipCopies,
   messageOf,
 } from "../shared/types";
 import { formatKosmo } from "../kosmora/contracts";
 import { HOST_ID, topDialog } from "../kosmora/dom";
 import { el, button, note } from "./ui";
-import { CopyPicker, availableCopy, newestCopies } from "./copy-picker";
+import { CopyPicker } from "./copy-picker";
+import { availableCopy, newestCopies } from "../shared/owned-copies";
 import { tooltipScalePicker } from "./tooltip-scale-picker";
 import { sellPath } from "../kosmora/selling";
 import {
@@ -185,7 +187,7 @@ export class Popup {
   private copyProblem?: string;
   private copiesResolved = false;
   private ownedCopies?: OwnedCopy[];
-  private soleAlbumCopy?: OwnedCopy;
+  private albumAddRequest?: AbortController;
   private copyScope?: string;
   private copyRequest?: AbortController;
   private albumError?: string;
@@ -464,6 +466,9 @@ export class Popup {
     this.scalePicker.close();
     this.copyPicker.close();
     clearTimeout(this.albumAgeTimer);
+    // A shortcut with a known copy can finish its ownership check after the user moves on.
+    if (!this.selectedCopy() && !this.ownedCopies?.some(availableCopy))
+      this.albumAddRequest?.abort();
     this.copyRequest?.abort();
     this.albumVisibility.disconnect();
     this.friendTooltip?.ownerDisposed(this.host);
@@ -1177,6 +1182,7 @@ export class Popup {
   }
   setAccount(account: Account, pinned: string[], fresh = false) {
     if (this.account?.key !== account.key) {
+      this.albumAddRequest?.abort();
       this.cachedTradeFriends = undefined;
       this.albums = undefined;
       this.albumRequest?.abort();
@@ -1372,7 +1378,6 @@ export class Popup {
     setRequestPriority(request.signal, "interactive");
     this.copiesResolved = false;
     this.ownedCopies = undefined;
-    this.soleAlbumCopy = undefined;
     this.chosen = undefined;
     this.copyProblem = undefined;
     try {
@@ -1383,16 +1388,7 @@ export class Popup {
         finishOnClose ? undefined : request.signal,
       );
       if (request.signal.aborted && !(finishOnClose && this.closed)) return;
-      const { copies, chosen: matched } = result;
-      this.ownedCopies = copies && newestCopies(copies);
-      this.soleAlbumCopy = result.soleOwnedCopy;
-      const manual = this.ownedCopies?.find(copy => copy.id === this.manualCopy?.id);
-      if (copies && !manual) this.manualCopy = undefined;
-      this.chosen = manual ??
-        matched ?? (!result.problem ? this.ownedCopies?.find(availableCopy) : undefined);
-      this.copyProblem = !this.chosen && copies?.length
-        ? result.problem ?? "No available copy. Choose an owned copy."
-        : undefined;
+      this.setCopies(result);
     } catch (error) {
       if (request.signal.aborted) return;
       this.albumCopiesResolved = false;
@@ -1401,10 +1397,15 @@ export class Popup {
     this.copiesResolved = true;
     if (!this.closed) {
       this.renderAlbums();
-      if (this.copyProblem && this.ownedCopies?.length && !this.soleAlbumCopy &&
-          (this.ownedCopies.length > 1 || forAction)) this.copyPicker.open();
       void this.loadAlbums();
     }
+  }
+  private setCopies({ copies, chosen, problem }: TooltipCopies) {
+    this.ownedCopies = copies && newestCopies(copies);
+    const manual = this.ownedCopies?.find(copy => copy.id === this.manualCopy?.id);
+    if (copies && !manual) this.manualCopy = undefined;
+    this.chosen = manual ?? chosen ?? (!problem ? this.ownedCopies?.find(availableCopy) : undefined);
+    this.copyProblem = undefined;
   }
   refreshAlbumMembership() {
     this.albumRefresh = true;
@@ -1483,7 +1484,10 @@ export class Popup {
       return;
     }
     this.settings = settings;
-    if (!settings.pinnedAlbumsEnabled) this.albumRequest?.abort();
+    if (!settings.pinnedAlbumsEnabled) {
+      this.albumRequest?.abort();
+      this.albumAddRequest?.abort();
+    }
     this.renderPin();
     this.applySize();
     this.position();
@@ -2005,7 +2009,7 @@ export class Popup {
         );
       return;
     }
-    if (this.copyProblem && !this.chosen && !this.soleAlbumCopy)
+    if (this.copyProblem && !this.chosen)
       area.append(note(this.copyProblem, true));
     if (!copies.length && (!this.pinned.length || this.albumCopiesResolved)) {
       if (showAlbums && !this.copyProblem)
@@ -2020,7 +2024,7 @@ export class Popup {
         );
     }
     if (!showAlbums) return;
-    const selected = this.selectedCopy() ?? this.soleAlbumCopy;
+    const selected = this.selectedCopy() ?? copies.find(availableCopy);
     if (!this.pinned.length) {
       area.append(
         note("Pin the albums you use most for quick access."),
@@ -2042,7 +2046,7 @@ export class Popup {
     for (const id of this.pinned) {
       const album = this.albums.find((a) => a.id === id);
       const tile = el("div", "album-tile");
-      const b = button("", () => void this.add(id, selected), "album-add");
+      const b = button("", () => void this.add(id), "album-add");
       b.dataset.albumId = id;
       const albumName = album?.name ?? "Album unavailable";
       b.append(el("span", "album-name", albumName));
@@ -2055,8 +2059,8 @@ export class Popup {
         ? "Unavailable"
         : age === "fresh" && album.contains
           ? "Already added"
-            : this.albumCopiesResolved && !selected
-              ? copies.length ? "Choose a copy" : "No owned copy"
+            : this.copiesResolved && this.albumCopiesResolved && !selected
+              ? copies.length ? "No available copy" : "No owned copy"
             : undefined;
       if (age === "stale") {
         const description = "Unverified. Based on last-known album membership.";
@@ -2251,27 +2255,30 @@ export class Popup {
       if (!this.closed) this.renderAlbums();
     }
   }
-  private async add(id: string, copy?: OwnedCopy) {
+  private async add(id: string) {
     if (!this.settings.pinnedAlbumsEnabled || !this.context) return;
     if (!this.account || this.pending) return;
     const account = this.account.key;
+    const request = new AbortController();
+    this.albumAddRequest = request;
+    setRequestPriority(request.signal, "interactive");
     this.pending = true;
     this.status.className = "album-status";
     this.status.textContent = "Adding to album…";
     this.renderAlbums();
     try {
-      if (!copy) {
-        await this.loadCopies(true);
-        if (this.closed || this.account?.key !== account || !this.settings.pinnedAlbumsEnabled) return;
-        copy = this.selectedCopy() ?? this.soleAlbumCopy;
-        if (!copy) {
-          this.status.textContent = this.copyProblem ?? "Own a copy of this card to add it to an album.";
-          return;
-        }
-      }
-      const outcome = await this.client.add(id, copy, account);
+      const manual = this.manualCopy?.account === account ? this.manualCopy.id : undefined;
+      const { outcome, selection } = await this.client.add(id, this.context, account, manual, request.signal);
       // An add may finish after this popup was replaced by another card.
-      if (this.closed) return;
+      if (this.closed || request.signal.aborted) return;
+      this.copyRequest?.abort();
+      this.setCopies(selection);
+      this.copiesResolved = this.albumCopiesResolved = true;
+      if (outcome === "unavailable") {
+        this.status.textContent = selection.copies?.length ? "No available copy to add to an album." :
+          "Own a copy of this card to add it to an album.";
+        return;
+      }
       if (
         outcome === "added" && this.settings.closeTooltipWhenAddedToAlbum &&
         (!this.isPinned || this.settings.applyCloseBehaviorToPinnedTooltips)
@@ -2282,6 +2289,7 @@ export class Popup {
       this.albums = await this.client.albums(this.context.subjectId);
       this.status.textContent = outcome === "added" ? "Added to album." : "Already added.";
     } catch (error) {
+      if (this.closed || request.signal.aborted) return;
       this.status.className = "album-status error";
       this.status.textContent = messageOf(error);
       try {
@@ -2290,6 +2298,7 @@ export class Popup {
         /* Keep existing state; next attempt rechecks it. */
       }
     } finally {
+      this.albumAddRequest = undefined;
       this.pending = false;
       if (!this.closed) this.renderAlbums();
     }

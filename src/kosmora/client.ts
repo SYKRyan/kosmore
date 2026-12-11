@@ -35,6 +35,7 @@ import {
 } from "./fusion";
 import { parseFriends } from "./friends";
 import { openingCopy } from "../shared/observed-copies";
+import { availableCopy, newestCopies } from "../shared/owned-copies";
 import {
   parseInterestPage,
   interestCounts,
@@ -56,6 +57,7 @@ import type { Result } from "../shared/messages";
 import type {
   Account,
   Album,
+  AlbumAddResult,
   CardContext, Settings,
   CardInsights,
   KosmoraClient,
@@ -255,6 +257,12 @@ export class GameClient implements KosmoraClient {
   }
 
   async verifiedCopy(subject: string, copyId: string, expectedAccount: string, signal?: AbortSignal) {
+    const copies = await this.verifiedCopies(subject, expectedAccount, signal);
+    const copy = copies.find((item) => item.id === copyId);
+    if (!copy) throw new Error("You no longer own this copy.");
+    return copy;
+  }
+  private async verifiedCopies(subject: string, expectedAccount: string, signal?: AbortSignal) {
     if ((await this.account(signal, true)).key !== expectedAccount)
       throw new Error("Your Kosmora account changed. Reopen the tooltip.");
     const version = this.accountVersion;
@@ -263,9 +271,7 @@ export class GameClient implements KosmoraClient {
     );
     if (card.subjectId !== subject || version !== this.accountVersion)
       throw new Error("Could not verify this card for the current account.");
-    const copy = card.copies.find((item) => item.id === copyId);
-    if (!copy) throw new Error("You no longer own this copy.");
-    return copy;
+    return card.copies;
   }
 
   async ownAuctionFor(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: ServicesListing) {
@@ -1532,15 +1538,16 @@ export class GameClient implements KosmoraClient {
     account: string,
     pinnedAlbums: boolean,
     signal?: AbortSignal,
+    verified?: OwnedCopy[],
   ) {
     const version = this.accountVersion;
     if (account !== this.lastAccount?.key)
       throw new Error("Your Kosmora account changed.");
     const id = context.subjectId;
     let copies =
-      this.observedOwners.get(id) === account
+      verified ?? (this.observedOwners.get(id) === account
         ? this.observedCards.get(id)?.copies
-        : undefined;
+        : undefined);
     if (!copies) {
       const cached = this.ownedReads.peek<OwnedCopy[]>(account + ":" + id);
       if (cached && !cached.stale) copies = cached.value;
@@ -1557,7 +1564,7 @@ export class GameClient implements KosmoraClient {
           reveal: context.surface === "reveal", albumId } })).catch(() => undefined);
       signal?.throwIfAborted();
       this.checkAlbumAccount(account, version);
-      if (shared && (shared.copies?.length || shared.complete) &&
+      if (!verified && shared && (shared.copies?.length || shared.complete) &&
           (!copies || shared.at >= (this.observedCardTimes.get(id) ?? 0))) {
         copies = shared.copies;
         complete = shared.complete;
@@ -1614,7 +1621,7 @@ export class GameClient implements KosmoraClient {
       (!complete || context.copyId || albumId || context.surface !== "page")
         ? "Choose an owned copy to use for this card."
         : undefined;
-    return { copies, chosen, soleOwnedCopy, problem };
+    return { copies, chosen, problem };
   }
   private async packCopyId(
     context: CardContext,
@@ -1705,16 +1712,24 @@ export class GameClient implements KosmoraClient {
       if (stillPresent) throw failure ?? new Error("The removal could not be confirmed.");
     });
   }
-  async add(albumId: string, copy: OwnedCopy, expectedAccount: string): Promise<"added" | "present"> {
+  async add(albumId: string, context: CardContext, expectedAccount: string, manualCopyId?: string, signal?: AbortSignal): Promise<AlbumAddResult> {
     uuid(albumId);
-    uuid(copy.id);
-    const id = subjectId(copy.subjectId);
+    const id = subjectId(context.subjectId);
     return this.albumAction(expectedAccount, albumId, id, async () => {
-      await this.verifiedCopy(id, copy.id, expectedAccount);
+      const copies = await this.verifiedCopies(id, expectedAccount, signal);
       const version = this.accountVersion;
+      // Resolve the inspected card from local observations against the same list used to verify ownership.
+      const selection = await this.tooltipCopies(context, expectedAccount, false, signal, copies);
+      const copy = manualCopyId ? copies.find(item => item.id === manualCopyId) :
+        selection.chosen ?? newestCopies(copies).find(availableCopy);
+      if (!copy) {
+        if (manualCopyId) throw new Error("You no longer own this copy.");
+        return { outcome: "unavailable", selection };
+      }
       const hit = (await this.albumCache.forSubject(expectedAccount, id))[albumId];
+      signal?.throwIfAborted();
       this.checkAlbumAccount(expectedAccount, version);
-      if (hit?.contains && membershipAge(hit.confirmedAt) === "fresh") return "present";
+      if (hit?.contains && membershipAge(hit.confirmedAt) === "fresh") return { outcome: "present", selection };
       let added: unknown, failure: unknown;
       try {
         const reply = await this.send(`/albums/${albumId}/items`, "POST", {
@@ -1728,10 +1743,10 @@ export class GameClient implements KosmoraClient {
       this.checkAlbumAccount(expectedAccount, version);
       if (added === 0 || added === 1) {
         await this.albumCache.confirm(expectedAccount, id, { [albumId]: true }, Date.now());
-        return added === 1 ? "added" : "present";
+        return { outcome: added === 1 ? "added" : "present", selection };
       }
       // Only an ambiguous outcome needs the native membership endpoint.
-      if (await this.checkMembership(expectedAccount, version, albumId, id)) return "present";
+      if (await this.checkMembership(expectedAccount, version, albumId, id)) return { outcome: "present", selection };
       if (failure instanceof ApiError && failure.status === 409)
         throw new ApiError("This album may be full (409).", 409);
       throw failure ?? new Error("The addition could not be confirmed.");

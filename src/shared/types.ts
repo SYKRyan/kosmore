@@ -45,6 +45,15 @@ export interface OwnedCopy {
   numberOne?: boolean;
   acquiredAt?: string;
 }
+export interface TooltipCopies {
+  copies?: OwnedCopy[];
+  chosen?: OwnedCopy;
+  problem?: string;
+}
+export interface AlbumAddResult {
+  outcome: "added" | "present" | "unavailable";
+  selection: TooltipCopies;
+}
 export interface CardInsights {
   subjectId: string;
   name: string;
@@ -376,8 +385,8 @@ export interface KosmoraClient {
     account: string,
     pinnedAlbums: boolean,
     signal?: AbortSignal,
-  ): Promise<{ copies?: OwnedCopy[]; chosen?: OwnedCopy; soleOwnedCopy?: OwnedCopy; problem?: string }>;
-  add(albumId: string, copy: OwnedCopy, expectedAccount: string): Promise<"added" | "present">;
+  ): Promise<TooltipCopies>;
+  add(albumId: string, context: CardContext, expectedAccount: string, manualCopyId?: string, signal?: AbortSignal): Promise<AlbumAddResult>;
   remove(
     albumId: string,
     subjectId: string,

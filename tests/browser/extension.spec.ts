@@ -9,6 +9,7 @@ import {
   type BrowserContext,
   type Page,
   type Route,
+  type Request as PlaywrightRequest,
   type Worker,
   type Locator,
 } from "@playwright/test";
@@ -2227,10 +2228,11 @@ test("album binder confirms only its displayed members across tabs without membe
 test("recap overlay resolves repeated subjects to their exact copies and adds to an album above 2,000 cards on an explicit click", async () => {
   albumItems = 2100;
   await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  await loadGameCopies(true);
   await page.locator(".ko-grid-open").nth(1).hover();
   const popup = page.locator("#kosmore-root");
   await expect(popup).toBeVisible();
-  await expect(popup.getByLabel("Owned copy")).toHaveText("Load owned copies");
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
   expect(writeRequests).toBe(0);
   const added = page.waitForRequest(
     (req) =>
@@ -2278,27 +2280,34 @@ test("a second recap tab displays the observed opening slot without rereading th
     expect(reads).toEqual([]);
   } finally { await other.close(); }
 });
-test("a missing pack opening lets the player choose an owned copy in the tooltip", async () => {
-  const path = "**/api/openings/*";
-  await page.route(path, (route) => route.fulfill({ status: 404, json: {} }));
+test("a recap without a cached opening adds the first available copy with the existing ownership check", async () => {
+  await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  await page.locator(".ko-grid-open").nth(1).hover();
+  const popup = page.locator("#kosmore-root");
+  const add = popup.locator(".album-add").first();
+  await expect(add).toBeEnabled();
+  const copyReads: string[] = [];
+  const count = (req: PlaywrightRequest) => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith("/api/openings/") || path.startsWith("/api/collection/")) copyReads.push(path);
+  };
+  page.on("request", count);
   try {
-    await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
-    await page.locator(".ko-grid-open").nth(1).hover();
-    const popup = page.locator("#kosmore-root");
-    const choice = popup.getByLabel("Owned copy");
-    const add = popup.locator(".album-add").first();
-    await expect(add).toBeEnabled();
+    const posted = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith(`/api/albums/${ALBUM_A}/items`));
     await add.click();
-    await expect(choice).toHaveAttribute("data-copy-id", "");
-    expect(writeRequests).toBe(0);
-    await expect(choice).toHaveAttribute("aria-expanded", "true");
+    expect((await posted).postDataJSON()).toEqual({ subjectIds: ["42"], copyId: COPY_A });
+    await expect(popup.locator(".album-status")).toHaveText("Added to album.");
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("aria-expanded", "false");
+    expect(copyReads).toEqual(["/api/collection/42"]);
+    expect(writeRequests).toBe(1);
     await chooseCopy(popup, COPY_B);
-    await expect(choice).toHaveAttribute("data-copy-id", COPY_B);
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_B);
+    await popup.getByRole("button", { name: "Remove from Space & discovery" }).click();
     await expect(add).toBeEnabled();
-    expect(writeRequests).toBe(0);
-  } finally {
-    await page.unroute(path);
-  }
+    const override = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith(`/api/albums/${ALBUM_A}/items`));
+    await add.click();
+    expect((await override).postDataJSON()).toEqual({ subjectIds: ["42"], copyId: COPY_B });
+  } finally { page.off("request", count); }
 });
 test("already-added albums show a small red removal action on the right and refresh without closing", async () => {
   membership = true;
@@ -2475,11 +2484,14 @@ test("album removal keeps the default owned copy selected", async () => {
   ).toBeEnabled();
   expect(writeRequests).toBe(1);
 });
-test("a recap album hotkey adds the only owned copy without opening the picker", async () => {
+test("a recap album hotkey skips an unavailable copy without opening the picker", async () => {
   await pulsarSettings({ pinnedAlbumHotkeys: { fixtureplayer: {
     [ALBUM_A]: { code: "KeyJ", ctrl: false, alt: false, shift: false, meta: false },
   } } });
-  await page.route("**/api/collection/42", route => route.fulfill({ json: card() }));
+  const first = card().copies[0];
+  await page.route("**/api/collection/42", route => route.fulfill({ json: {
+    ...card(), copies: [{ ...first, state: "escrow" }, { ...first, id: COPY_B }],
+  } }));
   try {
     await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
     await page.locator(".ko-grid-open").nth(1).hover();
@@ -2488,8 +2500,8 @@ test("a recap album hotkey adds the only owned copy without opening the picker",
     const posted = page.waitForRequest(req => req.method() === "POST" &&
       new URL(req.url()).pathname === `/api/albums/${ALBUM_A}/items`);
     await page.keyboard.press("j");
-    expect((await posted).postData()).toContain(COPY_A);
-    await expect(popup.getByRole("listbox", {name:"Owned copy"})).toHaveCount(0);
+    expect((await posted).postDataJSON()).toEqual({ subjectIds: ["42"], copyId: COPY_B });
+    await expect(popup.getByLabel("Owned copy")).toHaveAttribute("aria-expanded", "false");
     expect(writeRequests).toBe(1);
   } finally { await page.unroute("**/api/collection/42"); }
 });
@@ -2697,6 +2709,7 @@ test("pinned tooltips stay open unless both album close settings are enabled", a
     },
   ]) {
     membership = false;
+    await cacheMembership(false);
     await worker.evaluate(async (changes) => {
       const saved = (await chrome.storage.local.get("kosmore.settings"))[
         "kosmore.settings"
@@ -2778,24 +2791,24 @@ test("an earlier album addition cannot close a newer card tooltip", async () => 
       "kosmore.settings": { ...saved, closeTooltipWhenAddedToAlbum: true },
     });
   });
-  let release!: () => void, posted!: () => void;
+  await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
+  await loadGameCopies(true);
+  await page.locator(".ko-grid-open").first().hover();
+  const popup = page.locator("#kosmore-root");
+  await expect(popup.getByLabel("Owned copy")).toHaveAttribute("data-copy-id", COPY_A);
+  let release!: () => void, verifying!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   const ready = new Promise<void>((resolve) => {
-    posted = resolve;
+    verifying = resolve;
   });
-  await page.route(`**/api/albums/${ALBUM_A}/items`, async (route) => {
-    writeRequests++;
-    posted();
+  await page.route("**/api/collection/42", async (route) => {
+    verifying();
     await held;
-    membership = true;
-    await route.fulfill({ json: { added: 1 } });
+    await route.fulfill({ json: card() });
   });
   try {
-    await page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
-    await page.locator(".ko-grid-open").first().hover();
-    const popup = page.locator("#kosmore-root");
     await popup
       .getByRole("button", { name: "Space & discovery", exact: true })
       .click();
@@ -2815,7 +2828,7 @@ test("an earlier album addition cannot close a newer card tooltip", async () => 
     expect(writeRequests).toBe(1);
   } finally {
     release();
-    await page.unroute(`**/api/albums/${ALBUM_A}/items`);
+    await page.unroute("**/api/collection/42");
   }
 });
 test("reveal popup controls do not advance a card; a repeated subject changes copy after the tray advances", async () => {

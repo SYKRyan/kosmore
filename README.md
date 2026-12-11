@@ -102,7 +102,7 @@ Under **Tooltip Stat Boxes**, show, hide, or reorder the figures above the tabs.
 ### Pinned Albums
 
 1. Keep a Kosmora tab signed in as the player shown in **Connected Account**. In **Settings → Pinned Albums**, search **Your Albums**, pin the ones you use, and put them in the order you want. You can record a hotkey beside each pin. Choose **Save**.
-2. Inspect a card. Expand the copy selector to see finishes, copy IDs, and availability, newest first. If you own one known copy, KosMore selects it even if it is locked or listed. With several copies, adding from a general card uses the newest available one. In a pack or viewer, KosMore uses the exact copy when it can identify it or asks you to choose.
+2. Inspect a card. KosMore uses the copy you’re viewing when it can identify it from local data. Otherwise, it adds the first available copy in the list, newest first. Open the copy selector to see finishes, IDs, and availability or to choose a specific copy.
 3. Select the album shortcut or press its hotkey. **Already added** means the card is in that album. Use the trash button to remove it from the album. Unpinning in Settings just removes the shortcut.
 
 Viewing one of your albums confirms membership for the cards shown there. Other tabs can use that confirmation for five minutes. Upgraded album capacities are supported. If Kosmora rejects an addition with a 409 conflict, KosMore tells you the album may be full.

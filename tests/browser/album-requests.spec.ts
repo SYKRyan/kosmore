@@ -45,7 +45,7 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
               ];
             }),
         );
-        await chrome.storage.local.set({
+        await navigator.locks.request("kosmore.settings", () => chrome.storage.local.set({
           "kosmore.settings": {
             schemaVersion: 1,
             enabled: true,
@@ -58,7 +58,7 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
             pinnedAlbums: { fixtureplayer: [album] },
           },
           "kosmore.albumMembership.fixtureplayer": evidence,
-        });
+        }));
       },
       { ids, album: ALBUM_A },
     );

@@ -221,7 +221,7 @@ export class TooltipWindowSource {
         case "verifiedCopy":
           return client.verifiedCopy(id, req.id, req.account, signal);
         case "add":
-          return client.add(req.album, req.copy, req.account);
+          return client.add(req.album, context, req.account, req.manualCopyId, signal);
         case "remove":
           return client.remove(req.album, id, req.account);
         case "navigate": {

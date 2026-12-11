@@ -173,7 +173,7 @@ function follow(state?: TooltipWindowSession) {
     tooltipCopies: (_, account, forAction, signal) =>
       request({ op: "tooltipCopies", account, forAction }, signal),
     verifiedCopy: (_, id, account, signal) => request({ op: "verifiedCopy", id, account }, signal),
-    add: (album, copy, account) => request({ op: "add", album, copy, account }),
+    add: (album, _, account, manualCopyId, signal) => request({ op: "add", album, account, manualCopyId }, signal),
     remove: (album, _, account) => request({ op: "remove", album, account }),
   };
   function loadHistory(values: Finish[]) {
