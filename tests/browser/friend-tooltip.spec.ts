@@ -1,10 +1,5 @@
-import {
-  test,
-  expect,
-  type BrowserContext,
-  type Page,
-  type Worker,
-} from "@playwright/test";
+import { mockServiceCards } from "./service-card";
+import { test, expect, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, dirname, basename } from "node:path";
@@ -16,11 +11,7 @@ import { defaults } from "../../src/shared/settings";
 import { card, face, friends, me, prices } from "../fixtures/data";
 import { multiSelectFixture } from "../fixtures/multi-select";
 
-let context: BrowserContext,
-  worker: Worker,
-  page: Page,
-  profile: string,
-  extensionId: string;
+let context: BrowserContext, worker: Worker, page: Page, profile: string, extensionId: string;
 let account = "FixturePlayer",
   writes = 0,
   nativeClicks = 0,
@@ -42,31 +33,26 @@ const stored = () => ({
     showActiveAuctionsOverlay: false,
     showQuestOverlay: false,
   },
-  "kosmore.friend.fixtureplayer.batu": reminder(
-    "Private astro note 🌌\nBring an extra card.",
-    ["Astronomy", "Oceanography", "Arts, Crafts & Design"],
-  ),
+  "kosmore.friend.fixtureplayer.batu": reminder("Private astro note 🌌\nBring an extra card.", [
+    "Astronomy",
+    "Oceanography",
+    "Arts, Crafts & Design",
+  ]),
   "kosmore.friend.fixtureplayer.friendb": reminder("Friend B note", [
     "Space Exploration",
     "Film and Television Actors",
   ]),
-  "kosmore.friend.fixtureplayer.nomatch": reminder(
-    "Not associated with this card",
-    ["Ancient History"],
-  ),
-  "kosmore.friend.fixtureplayer.ghost": reminder("No longer a current friend", [
-    "Astronomy",
+  "kosmore.friend.fixtureplayer.nomatch": reminder("Not associated with this card", [
+    "Ancient History",
   ]),
-  "kosmore.friend.otherplayer.batu": reminder("Other account note", [
-    "Astronomy",
-  ]),
+  "kosmore.friend.fixtureplayer.ghost": reminder("No longer a current friend", ["Astronomy"]),
+  "kosmore.friend.otherplayer.batu": reminder("Other account note", ["Astronomy"]),
 });
 function fixture() {
   return `<html><head><style>body{margin:0;padding:30px;background:#100b20;color:#fff;font:14px system-ui}main{display:flex;flex-direction:column;gap:250px}main>a{display:block;width:200px;color:white}.kc-article{position:relative;box-sizing:border-box;padding:8px;border:1px solid #9a7fc6;border-radius:10px;background:#21182f}.kc-img{width:180px;height:200px}.kc-name{font-size:16px}footer{font-size:10px}.ko-card{width:220px}</style></head><body><h1>Collection</h1><main>${["42", "43"].map((id) => `<a href="/card/${id}" onclick="event.preventDefault();window.recordCardOpen()">${face(id)}</a>`).join("")}</main></body></html>`;
 }
 const dialog = () => page.locator("#kosmore-friend-tooltip");
-const trigger = () =>
-  page.locator("#kosmore-root .header-signals .friend-trigger");
+const trigger = () => page.locator("#kosmore-root .header-signals .friend-trigger");
 async function cardTooltip(id = "42") {
   await page.locator(`main>a[href="/card/${id}"] .kc-article`).hover();
   await expect(trigger()).toBeVisible();
@@ -74,9 +60,7 @@ async function cardTooltip(id = "42") {
 async function open() {
   await cardTooltip();
   await trigger().hover();
-  await expect(
-    dialog().getByRole("button", { name: "batu", exact: true }),
-  ).toBeVisible();
+  await expect(dialog().getByRole("button", { name: "batu", exact: true })).toBeVisible();
 }
 async function settings(update: Record<string, unknown>) {
   await worker.evaluate(async (patch) => {
@@ -94,15 +78,31 @@ test.beforeAll(async () => {
     channel: "chromium",
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    args: [
-      `--disable-extensions-except=${resolve("dist")}`,
-      `--load-extension=${resolve("dist")}`,
-    ],
+    args: [`--disable-extensions-except=${resolve("dist")}`, `--load-extension=${resolve("dist")}`],
   });
-  worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
+  worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   extensionId = new URL(worker.url()).host;
+  await mockServiceCards(
+    worker,
+    ["42", "43"].map((id) => {
+      const details = serviceDetails(id);
+      return {
+        card: parseServicesCard(
+          {
+            ...details,
+            card: {
+              ...details.card,
+              families:
+                id === "43"
+                  ? [{ id: "nature.oceanography", name: "Oceanography" }]
+                  : card(id).families,
+            },
+          },
+          id,
+        ),
+      };
+    }),
+  );
   await context.route("https://kosmora.io/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -187,26 +187,17 @@ test.afterAll(async () => {
 });
 
 test("overlay friend icons stay passive and only the hover tooltip opens friend details", async () => {
-  const badge = page.locator(
-    'main>a[href="/card/42"] [data-kosmore-card-overlays] .friend',
-  );
+  const badge = page.locator('main>a[href="/card/42"] [data-kosmore-card-overlays] .friend');
   await expect(badge).toBeVisible();
   await expect(badge).not.toHaveAttribute("aria-haspopup");
-  await expect(
-    page.locator("[data-kosmore-card-overlays] .friend-trigger"),
-  ).toHaveCount(0);
+  await expect(page.locator("[data-kosmore-card-overlays] .friend-trigger")).toHaveCount(0);
   const bounds = (await badge.boundingBox())!;
-  await page.mouse.move(
-    bounds.x + bounds.width / 2,
-    bounds.y + bounds.height / 2,
-  );
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await expect(page.locator("#kosmore-root")).toBeVisible();
   await page.waitForTimeout(250);
   await expect(dialog()).toHaveCount(0);
   await trigger().hover();
-  await expect(
-    dialog().getByRole("button", { name: "batu", exact: true }),
-  ).toBeVisible();
+  await expect(dialog().getByRole("button", { name: "batu", exact: true })).toBeVisible();
 });
 
 test("friend tooltip lists associated current friends and expands one complete set of saved details at a time", async () => {
@@ -214,18 +205,11 @@ test("friend tooltip lists associated current friends and expands one complete s
   await expect(page.locator("#kosmore-root")).toBeVisible();
   expect((await dialog().boundingBox())!.height).toBe(560);
   await expect(
-    dialog()
-      .getByRole("button", { name: "Pin friend tooltip", exact: true })
-      .locator("svg"),
+    dialog().getByRole("button", { name: "Pin friend tooltip", exact: true }).locator("svg"),
   ).toBeVisible();
-  await expect(dialog().locator(".friend-name")).toHaveText([
-    "batu",
-    "FriendB",
-  ]);
+  await expect(dialog().locator(".friend-name")).toHaveText(["batu", "FriendB"]);
   await expect(dialog()).not.toContainText("No longer a current friend");
-  await expect(
-    dialog().getByRole("button", { name: "NoMatch", exact: true }),
-  ).toHaveCount(0);
+  await expect(dialog().getByRole("button", { name: "NoMatch", exact: true })).toHaveCount(0);
   await dialog().getByRole("button", { name: "batu", exact: true }).click();
   const details = dialog().getByRole("region", {
     name: "batu details",
@@ -236,34 +220,24 @@ test("friend tooltip lists associated current friends and expands one complete s
     "Oceanography",
     "Arts, Crafts & Design",
   ]);
-  await expect(details.locator(".family-badge.matched")).toHaveText(
-    "Astronomy",
+  await expect(details.locator(".family-badge.matched")).toHaveText("Astronomy");
+  await expect(details.locator(".notes")).toHaveText("Private astro note 🌌\nBring an extra card.");
+  await expect(details.getByRole("link", { name: "Social", exact: true })).toHaveAttribute(
+    "href",
+    "/social?f=batu",
   );
-  await expect(details.locator(".notes")).toHaveText(
-    "Private astro note 🌌\nBring an extra card.",
+  await expect(details.getByRole("link", { name: "Profile", exact: true })).toHaveAttribute(
+    "href",
+    "/u/batu",
   );
-  await expect(
-    details.getByRole("link", { name: "Social", exact: true }),
-  ).toHaveAttribute("href", "/social?f=batu");
-  await expect(
-    details.getByRole("link", { name: "Profile", exact: true }),
-  ).toHaveAttribute("href", "/u/batu");
   await dialog().getByRole("button", { name: "FriendB", exact: true }).click();
+  await expect(dialog().locator('.friend-summary[aria-expanded="true"]')).toHaveCount(1);
+  await expect(dialog().locator('[data-friend="batu"] .friend-details')).toBeHidden();
   await expect(
-    dialog().locator('.friend-summary[aria-expanded="true"]'),
-  ).toHaveCount(1);
-  await expect(
-    dialog().locator('[data-friend="batu"] .friend-details'),
-  ).toBeHidden();
-  await expect(
-    dialog()
-      .getByRole("region", { name: "FriendB details", exact: true })
-      .locator(".family-badge"),
+    dialog().getByRole("region", { name: "FriendB details", exact: true }).locator(".family-badge"),
   ).toHaveText(["Space Exploration", "Film and Television Actors"]);
   await dialog().getByRole("button", { name: "FriendB", exact: true }).click();
-  await expect(
-    dialog().locator('.friend-summary[aria-expanded="true"]'),
-  ).toHaveCount(0);
+  await expect(dialog().locator('.friend-summary[aria-expanded="true"]')).toHaveCount(0);
   await dialog().getByRole("button", { name: "batu", exact: true }).click();
   await mkdir("test-results/screenshots", { recursive: true });
   await dialog().screenshot({
@@ -277,9 +251,7 @@ test("Trade tab shares friend details and supports one expanded friend, keyboard
   const reference = await dialog()
     .getByRole("region", { name: "batu details", exact: true })
     .textContent();
-  await dialog()
-    .getByRole("button", { name: "Close friend tooltip", exact: true })
-    .click();
+  await dialog().getByRole("button", { name: "Close friend tooltip", exact: true }).click();
   const popup = page.locator("#kosmore-root");
   await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
   await popup.getByRole("tab", { name: "Trade", exact: true }).click();
@@ -288,9 +260,7 @@ test("Trade tab shares friend details and supports one expanded friend, keyboard
     exact: true,
   });
   await expect(list.locator(".friend-name")).toHaveText(["batu", "FriendB"]);
-  await expect(
-    list.locator('.friend-summary[aria-expanded="true"]'),
-  ).toHaveCount(0);
+  await expect(list.locator('.friend-summary[aria-expanded="true"]')).toHaveCount(0);
   await list.getByRole("button", { name: "batu", exact: true }).click();
   const batu = list.getByRole("region", { name: "batu details", exact: true });
   expect(await batu.textContent()).toBe(reference);
@@ -298,9 +268,7 @@ test("Trade tab shares friend details and supports one expanded friend, keyboard
   await list.getByRole("button", { name: "FriendB", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(batu).toBeHidden();
-  await expect(
-    list.locator('.friend-summary[aria-expanded="true"]'),
-  ).toHaveCount(1);
+  await expect(list.locator('.friend-summary[aria-expanded="true"]')).toHaveCount(1);
   const friendB = list.getByRole("region", {
     name: "FriendB details",
     exact: true,
@@ -311,9 +279,7 @@ test("Trade tab shares friend details and supports one expanded friend, keyboard
   ]);
   await expect(friendB.locator(".notes")).toHaveText("Friend B note");
   await page.keyboard.press("Enter");
-  await expect(
-    list.locator('.friend-summary[aria-expanded="true"]'),
-  ).toHaveCount(0);
+  await expect(list.locator('.friend-summary[aria-expanded="true"]')).toHaveCount(0);
   await list.getByRole("button", { name: "batu", exact: true }).click();
   await popup.getByRole("tab", { name: "Market", exact: true }).click();
   await popup.getByRole("tab", { name: "Trade", exact: true }).click();
@@ -327,12 +293,8 @@ test("Trade tab shares friend details and supports one expanded friend, keyboard
       },
     });
   });
-  await expect(batu.locator(".notes")).toHaveText(
-    "Updated private notes\nBring two spare cards.",
-  );
-  await expect(
-    list.locator('.friend-summary[aria-expanded="true"]'),
-  ).toHaveCount(1);
+  await expect(batu.locator(".notes")).toHaveText("Updated private notes\nBring two spare cards.");
+  await expect(list.locator('.friend-summary[aria-expanded="true"]')).toHaveCount(1);
   const profileLink = batu.getByRole("link", { name: "Profile", exact: true });
   await profileLink.scrollIntoViewIfNeeded();
   await expect(profileLink).toBeInViewport();
@@ -340,13 +302,9 @@ test("Trade tab shares friend details and supports one expanded friend, keyboard
   await mkdir("test-results/screenshots", { recursive: true });
   for (const width of [440, 320]) {
     await settings({ popupWidth: width });
-    await expect
-      .poll(async () => (await popup.boundingBox())?.width)
-      .toBe(width);
+    await expect.poll(async () => (await popup.boundingBox())?.width).toBe(width);
     expect(
-      await popup
-        .locator(".tab-content")
-        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      await popup.locator(".tab-content").evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
     await popup.locator(".tab-content").evaluate((el) => {
       el.scrollTop = 0;
@@ -367,23 +325,24 @@ test("Trade tab expands a single friend by default and works independently of th
     exact: true,
   });
   await expect(list.locator(".friend-name")).toHaveText(["batu"]);
-  await expect(
-    list.getByRole("button", { name: "batu", exact: true }),
-  ).toHaveAttribute("aria-expanded", "true");
+  await expect(list.getByRole("button", { name: "batu", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   const details = list.getByRole("region", {
     name: "batu details",
     exact: true,
   });
-  await expect(details.locator(".family-badge.matched")).toHaveText(
-    "Oceanography",
-  );
+  await expect(details.locator(".family-badge.matched")).toHaveText("Oceanography");
   await expect(details.locator(".notes")).toContainText("Private astro note");
-  await expect(
-    details.getByRole("link", { name: "Social", exact: true }),
-  ).toHaveAttribute("href", "/social?f=batu");
-  await expect(
-    details.getByRole("link", { name: "Profile", exact: true }),
-  ).toHaveAttribute("href", "/u/batu");
+  await expect(details.getByRole("link", { name: "Social", exact: true })).toHaveAttribute(
+    "href",
+    "/social?f=batu",
+  );
+  await expect(details.getByRole("link", { name: "Profile", exact: true })).toHaveAttribute(
+    "href",
+    "/u/batu",
+  );
   await expect(dialog()).toHaveCount(0);
 });
 
@@ -395,9 +354,7 @@ test("Trade tab friend actions navigate to the selected friend's Social and Prof
     await popup.getByRole("button", { name: "FriendB", exact: true }).click();
     await popup.getByRole("link", { name: action, exact: true }).press("Enter");
     await expect(page).toHaveURL(
-      action === "Social"
-        ? "https://kosmora.io/social?f=FriendB"
-        : "https://kosmora.io/u/FriendB",
+      action === "Social" ? "https://kosmora.io/social?f=FriendB" : "https://kosmora.io/u/FriendB",
     );
     await page.goto("https://kosmora.io/collection");
   }
@@ -408,9 +365,7 @@ test("friend tooltip opens from the card tooltip and keeps its parent usable whi
   const parent = page.locator("#kosmore-root"),
     icon = parent.locator(".header-signals .friend-trigger");
   await icon.hover();
-  await expect(
-    dialog().getByRole("button", { name: "batu", exact: true }),
-  ).toBeVisible();
+  await expect(dialog().getByRole("button", { name: "batu", exact: true })).toBeVisible();
   await dialog().getByRole("button", { name: "batu", exact: true }).click();
   await page.waitForTimeout(250);
   await expect(parent).toBeVisible();
@@ -423,9 +378,7 @@ test("friend tooltip opens from the card tooltip and keeps its parent usable whi
   await expect(parent).toBeVisible();
   await icon.focus();
   await icon.press("Enter");
-  await expect(
-    dialog().getByRole("button", { name: "FriendB", exact: true }),
-  ).toBeVisible();
+  await expect(dialog().getByRole("button", { name: "FriendB", exact: true })).toBeVisible();
   await dialog().getByRole("button", { name: "FriendB", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(
@@ -436,16 +389,12 @@ test("friend tooltip opens from the card tooltip and keeps its parent usable whi
 test("friend details navigate to Social with the friend selected and to the friend's Profile", async () => {
   for (const action of ["Social", "Profile"]) {
     await open();
-    await dialog()
-      .getByRole("button", { name: "FriendB", exact: true })
-      .click();
+    await dialog().getByRole("button", { name: "FriendB", exact: true }).click();
     const link = dialog().getByRole("link", { name: action, exact: true });
     await link.focus();
     await link.press("Enter");
     await expect(page).toHaveURL(
-      action === "Social"
-        ? "https://kosmora.io/social?f=FriendB"
-        : "https://kosmora.io/u/FriendB",
+      action === "Social" ? "https://kosmora.io/social?f=FriendB" : "https://kosmora.io/u/FriendB",
     );
     await page.goto("https://kosmora.io/collection");
   }
@@ -470,9 +419,16 @@ test("friend tooltip hover and dismissal use independent timings and cancel pend
 
 test("friend tooltip settings save independently, disable the popup, cancel edits, and stay usable on narrow screens", async () => {
   const details = serviceDetails("42");
-  const fixture = await mockServiceCard(worker, parseServicesCard({
-    ...details, card: { ...details.card, families: card("42").families },
-  }, "42"));
+  const fixture = await mockServiceCard(
+    worker,
+    parseServicesCard(
+      {
+        ...details,
+        card: { ...details.card, families: card("42").families },
+      },
+      "42",
+    ),
+  );
   await page.reload();
   const options = await context.newPage();
   try {
@@ -482,15 +438,11 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
         name: "Save",
         exact: true,
       });
-    await options
-      .getByRole("radio", { name: "Tooltip", exact: true })
-      .click();
+    await options.getByRole("radio", { name: "Tooltip", exact: true }).click();
     await group.getByLabel("Friend hover delay", { exact: true }).fill("250");
     await group.getByLabel("Friend dismiss delay", { exact: true }).fill("800");
     await group.getByLabel("Friend tooltip width", { exact: true }).fill("280");
-    await group
-      .getByLabel("Friend tooltip height", { exact: true })
-      .fill("220");
+    await group.getByLabel("Friend tooltip height", { exact: true }).fill("220");
     const scale = group.getByRole("spinbutton", { name: "UI Scale" });
     const lock = group.getByRole("switch", { name: "Lock to browser zoom" });
     await expect(scale).toHaveValue("100");
@@ -506,9 +458,7 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
     await expect(scale).toHaveValue("125");
     await expect(lock).toBeChecked();
     await open();
-    await expect
-      .poll(async () => (await dialog().boundingBox())!.width)
-      .toBe(350);
+    await expect.poll(async () => (await dialog().boundingBox())!.width).toBe(350);
     const socialMaster = options.getByRole("switch", { name: "Enable Social", exact: true });
     await socialMaster.uncheck();
     await expect(dialog()).toHaveCount(0);
@@ -516,14 +466,10 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
     await socialMaster.check();
     await open();
     await group.getByLabel("Enable friend tooltip", { exact: true }).uncheck();
-    await expect(
-      group.getByLabel("Friend hover delay", { exact: true }),
-    ).toBeDisabled();
+    await expect(group.getByLabel("Friend hover delay", { exact: true })).toBeDisabled();
     await expect(save).toBeDisabled();
     await expect(dialog()).toHaveCount(0);
-    await expect(
-      page.locator('main>a[href="/card/42"] .signal-badge.friend'),
-    ).toBeVisible();
+    await expect(page.locator('main>a[href="/card/42"] .signal-badge.friend')).toBeVisible();
     await expect(trigger()).toHaveCount(0);
     await group.getByLabel("Enable friend tooltip", { exact: true }).check();
     await group
@@ -532,26 +478,21 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
         exact: true,
       })
       .click();
-    await expect(
-      group.getByLabel("Enable friend tooltip", { exact: true }),
-    ).toBeChecked();
+    await expect(group.getByLabel("Enable friend tooltip", { exact: true })).toBeChecked();
     await options.setViewportSize({ width: 390, height: 900 });
-    await options
-      .getByRole("radio", { name: "Tooltip", exact: true })
-      .click();
-    expect(
-      await options.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
+    await options.getByRole("radio", { name: "Tooltip", exact: true }).click();
+    expect(await options.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
     await group.screenshot({
       path: "test-results/screenshots/friend-tooltip-settings-390.png",
     });
     const persisted = await worker.evaluate(
       async () =>
-        (await chrome.storage.local.get("kosmore.settings"))[
-          "kosmore.settings"
-        ] as Record<string, unknown>,
+        (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as Record<
+          string,
+          unknown
+        >,
     );
     expect(persisted).toMatchObject({
       hoverDelayMs: 100,
@@ -567,9 +508,7 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
     await page.setViewportSize({ width: 390, height: 700 });
     const parent = page.locator("#kosmore-root");
     if (await parent.isVisible())
-      await parent
-        .getByRole("button", { name: "Close KosMore popup", exact: true })
-        .click();
+      await parent.getByRole("button", { name: "Close KosMore popup", exact: true }).click();
     await page.mouse.move(5, 5);
     await open();
     await dialog().getByRole("button", { name: "batu", exact: true }).click();
@@ -587,21 +526,31 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
 
 test("friend tooltip UI scale uses its own zoom lock and saves base dimensions after resizing", async () => {
   const details = serviceDetails("42");
-  const fixture = await mockServiceCard(worker, parseServicesCard({
-    ...details, card: { ...details.card, families: card("42").families },
-  }, "42"));
-  const zoomGame = (zoom: number) => worker.evaluate(async factor => {
-    const [tab] = await chrome.tabs.query({ url: "https://kosmora.io/collection" });
-    await chrome.tabs.setZoom(tab.id!, factor);
-  }, zoom);
-  const width = () => dialog().evaluate(el => el.getBoundingClientRect().width);
+  const fixture = await mockServiceCard(
+    worker,
+    parseServicesCard(
+      {
+        ...details,
+        card: { ...details.card, families: card("42").families },
+      },
+      "42",
+    ),
+  );
+  const zoomGame = (zoom: number) =>
+    worker.evaluate(async (factor) => {
+      const [tab] = await chrome.tabs.query({ url: "https://kosmora.io/collection" });
+      await chrome.tabs.setZoom(tab.id!, factor);
+    }, zoom);
+  const width = () => dialog().evaluate((el) => el.getBoundingClientRect().width);
   const options = await context.newPage();
   try {
     await settings({ tooltipUiScale: 75, friendTooltipUiScale: 150 });
     await page.reload();
     await open();
     await expect.poll(width).toBe(240);
-    await expect.poll(() => page.locator("#kosmore-root").evaluate(el => el.getBoundingClientRect().width)).toBe(330);
+    await expect
+      .poll(() => page.locator("#kosmore-root").evaluate((el) => el.getBoundingClientRect().width))
+      .toBe(330);
     await dialog().getByRole("button", { name: "Pin friend tooltip", exact: true }).click();
     await options.goto(`chrome-extension://${extensionId}/options.html#hover-tooltip`);
     const hoverSettings = options.locator("#hover-tooltip");
@@ -609,7 +558,7 @@ test("friend tooltip UI scale uses its own zoom lock and saves base dimensions a
     for (const percent of [80, 75]) {
       await sharedScale.fill(String(percent));
       await hoverSettings.getByRole("button", { name: "Save", exact: true }).click();
-      await expect.poll(width).toBe(320 * percent / 100);
+      await expect.poll(width).toBe((320 * percent) / 100);
     }
     const header = (await dialog().locator("h2").boundingBox())!;
     const initial = (await dialog().boundingBox())!;
@@ -617,7 +566,9 @@ test("friend tooltip UI scale uses its own zoom lock and saves base dimensions a
     await page.mouse.down();
     await page.mouse.move(header.x + 32, header.y + 18);
     await page.mouse.up();
-    await expect.poll(async () => Math.round((await dialog().boundingBox())!.x)).toBe(Math.round(initial.x + 24));
+    await expect
+      .poll(async () => Math.round((await dialog().boundingBox())!.x))
+      .toBe(Math.round(initial.x + 24));
     const edge = dialog().getByLabel("Resize friend tooltip e edge", { exact: true });
     const handle = (await edge.boundingBox())!;
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
@@ -626,7 +577,7 @@ test("friend tooltip UI scale uses its own zoom lock and saves base dimensions a
     await page.mouse.up();
     await expect.poll(width).toBe(270);
     const pin = dialog().getByRole("button", { name: "Unpin friend tooltip" });
-    const buttonHeight = () => pin.evaluate(el => el.getBoundingClientRect().height);
+    const buttonHeight = () => pin.evaluate((el) => el.getBoundingClientRect().height);
     const initialButtonHeight = await buttonHeight();
     await zoomGame(3);
     await expect.poll(width).toBeCloseTo(270, 0);
@@ -649,15 +600,13 @@ test("friend tooltip UI scale uses its own zoom lock and saves base dimensions a
   } finally {
     await zoomGame(1);
     await options.close();
-    await fixture.evaluate(remove => remove());
+    await fixture.evaluate((remove) => remove());
   }
 });
 
 test("pinned friend tooltips drag and resize independently, update cards, and restore an empty shell across navigation", async () => {
   await open();
-  await dialog()
-    .getByRole("button", { name: "Pin friend tooltip", exact: true })
-    .click();
+  await dialog().getByRole("button", { name: "Pin friend tooltip", exact: true }).click();
   const initial = (await dialog().boundingBox())!,
     header = (await dialog().locator(".top h2").boundingBox())!;
   await page.mouse.move(header.x + 15, header.y + 8);
@@ -672,16 +621,14 @@ test("pinned friend tooltips drag and resize independently, update cards, and re
   });
   await edge.focus();
   await edge.press("ArrowRight");
-  await expect
-    .poll(async () => (await dialog().boundingBox())!.width)
-    .toBe(330);
+  await expect.poll(async () => (await dialog().boundingBox())!.width).toBe(330);
   await expect
     .poll(async () =>
       worker.evaluate(
         async () =>
-          (await chrome.storage.local.get("kosmore.settings"))[
-            "kosmore.settings"
-          ] as { friendTooltipWidth: number },
+          (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as {
+            friendTooltipWidth: number;
+          },
       ),
     )
     .toMatchObject({ friendTooltipWidth: 330 });
@@ -703,28 +650,20 @@ test("pinned friend tooltips drag and resize independently, update cards, and re
   await expect(dialog()).toContainText("Hover the friend icon");
   await expect(dialog()).not.toContainText("Private astro note");
   await expect(dialog()).toHaveAttribute("data-pinned", "");
-  await dialog()
-    .getByRole("button", { name: "Unpin friend tooltip", exact: true })
-    .click();
+  await dialog().getByRole("button", { name: "Unpin friend tooltip", exact: true }).click();
   await expect(dialog()).toHaveCount(0);
 });
 
 test("friend tooltip refreshes saved details and discards them when the signed-in account changes", async () => {
   await open();
-  await dialog()
-    .getByRole("button", { name: "Pin friend tooltip", exact: true })
-    .click();
+  await dialog().getByRole("button", { name: "Pin friend tooltip", exact: true }).click();
   await dialog().getByRole("button", { name: "batu", exact: true }).click();
   await worker.evaluate(
-    async (data) =>
-      chrome.storage.local.set({ "kosmore.friend.fixtureplayer.batu": data }),
+    async (data) => chrome.storage.local.set({ "kosmore.friend.fixtureplayer.batu": data }),
     reminder("Updated notes", ["Astronomy", "Extra family"]),
   );
   await expect(dialog().locator(".notes")).toHaveText("Updated notes");
-  await expect(dialog().locator(".family-badge")).toHaveText([
-    "Astronomy",
-    "Extra family",
-  ]);
+  await expect(dialog().locator(".family-badge")).toHaveText(["Astronomy", "Extra family"]);
   account = "OtherPlayer";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog()).not.toContainText("Updated notes");
@@ -737,26 +676,19 @@ test("friend tooltip refreshes saved details and discards them when the signed-i
 
 test("late friend responses cannot reopen a popup for a removed card and refresh failures never expose old notes", async () => {
   await open();
-  await dialog()
-    .getByRole("button", { name: "Pin friend tooltip", exact: true })
-    .click();
+  await dialog().getByRole("button", { name: "Pin friend tooltip", exact: true }).click();
   await dialog().getByRole("button", { name: "batu", exact: true }).click();
+  await worker.evaluate(() =>
+    chrome.storage.local.remove("kosmore.nativeRead.friends.fixtureplayer"),
+  );
   friendsFail = true;
-  await dialog()
-    .getByRole("button", { name: "Refresh friends", exact: true })
-    .click();
+  await dialog().getByRole("button", { name: "Refresh friends", exact: true }).click();
   await expect(dialog().getByRole("status")).toContainText("503");
   await expect(dialog()).not.toContainText("Private astro note");
   friendsFail = false;
-  await dialog()
-    .getByRole("button", { name: "Refresh friends", exact: true })
-    .click();
-  await expect(
-    dialog().getByRole("button", { name: "batu", exact: true }),
-  ).toBeVisible();
-  await dialog()
-    .getByRole("button", { name: "Close friend tooltip", exact: true })
-    .click();
+  await dialog().getByRole("button", { name: "Refresh friends", exact: true }).click();
+  await expect(dialog().getByRole("button", { name: "batu", exact: true })).toBeVisible();
+  await dialog().getByRole("button", { name: "Close friend tooltip", exact: true }).click();
   let release!: () => void, started!: () => void;
   const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -772,9 +704,7 @@ test("late friend responses cannot reopen a popup for a removed card and refresh
   try {
     await trigger().click();
     await ready;
-    await page
-      .locator('main>a[href="/card/42"]')
-      .evaluate((element) => element.remove());
+    await page.locator('main>a[href="/card/42"]').evaluate((element) => element.remove());
     await expect(dialog()).toHaveCount(0);
     release();
     await page.waitForTimeout(100);
@@ -805,8 +735,6 @@ test("friend popup interactions in collection multi-select preserve native selec
   await dialog().getByRole("button", { name: "batu", exact: true }).click();
   await expect(dialog().locator(".notes")).toContainText("Private astro note");
   expect(
-    await picks.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("aria-pressed")),
-    ),
+    await picks.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-pressed"))),
   ).toEqual(before);
 });

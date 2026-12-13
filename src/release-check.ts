@@ -12,9 +12,7 @@ function rateLimitUntil(response: Response) {
   const retry = response.headers.get("retry-after");
   const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
   const retryAt =
-    retry && /^\d+$/.test(retry)
-      ? Date.now() + Number(retry) * 1000
-      : Date.parse(retry ?? "");
+    retry && /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry ?? "");
   const limit = Math.max(
     Number.isFinite(retryAt) ? retryAt : 0,
     Number.isFinite(reset) ? reset : 0,
@@ -27,15 +25,10 @@ export class ReleaseChecker {
 
   async check(manual: boolean): Promise<ReleaseState> {
     if (this.pending) return this.pending;
-    const state: ReleaseState =
-      (await chrome.storage.local.get(RELEASE_KEY))[RELEASE_KEY] ?? {};
+    const state: ReleaseState = (await chrome.storage.local.get(RELEASE_KEY))[RELEASE_KEY] ?? {};
     if (this.pending) return this.pending;
     const now = Date.now();
-    if (
-      now < (state.retryAt ?? 0) ||
-      (!manual && now < nextReleaseCheck(state))
-    )
-      return state;
+    if (now < (state.retryAt ?? 0) || (!manual && now < nextReleaseCheck(state))) return state;
     this.pending = this.fetchRelease(state, now).finally(() => {
       this.pending = undefined;
     });

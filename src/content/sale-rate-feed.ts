@@ -1,9 +1,5 @@
 import { parseObservedAuctions } from "../kosmora/auctions";
-import {
-  isRelayMessage,
-  RELAY_AUCTIONS,
-  RELAY_READY,
-} from "../shared/page-relay";
+import { isRelayMessage, RELAY_AUCTIONS, RELAY_READY } from "../shared/page-relay";
 import { resolveWithHistory } from "../shared/sale-observations";
 import type { MarketHistory } from "../shared/types";
 import type { SaleObservationStore } from "./sale-observation-store";
@@ -39,8 +35,7 @@ export function listenToPageRelay(
     );
   };
   win.addEventListener("message", receive);
-  if (announceReady)
-    win.postMessage({ type: RELAY_READY }, win.location.origin);
+  if (announceReady) win.postMessage({ type: RELAY_READY }, win.location.origin);
   return () => win.removeEventListener("message", receive);
 }
 
@@ -52,12 +47,7 @@ export function listenToPageRelay(
 export class HistoryResolver {
   constructor(private store: SaleObservationStore) {}
   receive(subjectId: string, history: MarketHistory, loadedAt: number) {
-    const changed = resolveWithHistory(
-      this.store.observations,
-      subjectId,
-      history,
-      loadedAt,
-    );
+    const changed = resolveWithHistory(this.store.observations, subjectId, history, loadedAt);
     if (changed.length) this.store.resolved(changed);
     this.store.recordMany(
       history.sales.map((sale) => [

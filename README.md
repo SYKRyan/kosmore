@@ -233,6 +233,10 @@ Use Node.js 22.12 or later and the pnpm version in `package.json`. For 2.0.0 and
 
 The integration guide describes where card, market, and account data come from and how KosMore uses them. [Extension integrations on GitHub](https://github.com/SYKRyan/kosmore/blob/main/docs/INTEGRATION.md)
 
+### Development and testing
+
+The [architecture guide](docs/ARCHITECTURE.md) covers observation, cache ownership, verification and the development commands. See the [behavior inventory](docs/BEHAVIOR-INVENTORY.md), [native request inventory](native-requests-todo.md) and [2.5.1 audit](docs/AUDIT-2.5.1.md) for test coverage, request budgets and known limits.
+
 ### Packaging the example pricing policy
 
 The build defaults to `first-use`. It adds **Example Policy** only when the installation has no policies and no recorded policy history. Deleting the last policy leaves the list empty. An older installation with an empty list and no history marker counts as first use.

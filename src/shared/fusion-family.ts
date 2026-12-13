@@ -60,8 +60,7 @@ export function fusionVerdict(
   milestones: number[],
   wholeBatch = false,
 ): Verdict | null {
-  if (!families.length)
-    return { safe: true, reason: "no-family", families: [] };
+  if (!families.length) return { safe: true, reason: "no-family", families: [] };
   const effects: FamilyEffect[] = [];
   for (const family of families) {
     const collected = counts.get(family.id);

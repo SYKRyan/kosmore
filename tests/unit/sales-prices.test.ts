@@ -13,9 +13,7 @@ it("adds positive and negative Kosmo adjustments exactly, including fractional a
   expect(adjustedSalePrice("12000000", 2)).toBe("14");
   expect(adjustedSalePrice("1000001", -0.000001)).toBe("1");
   expect(adjustedSalePrice("1010000", 0.1)).toBe("1.11");
-  expect(adjustedSalePrice("9007199254740993123456", 0)).toBe(
-    "9007199254740993.123456",
-  );
+  expect(adjustedSalePrice("9007199254740993123456", 0)).toBe("9007199254740993.123456");
   expect(adjustedSalePrice("1", 9000000000.123455)).toBe("9000000000.123456");
 });
 it("rejects invalid adjustments and floors low results at the game's rarity minimum", () => {

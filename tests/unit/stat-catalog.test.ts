@@ -6,11 +6,7 @@ import {
   statSnapshot,
   visibleStats,
 } from "../../src/shared/stat-catalog";
-import {
-  parseSettings,
-  saveSettings,
-  SETTINGS_KEY,
-} from "../../src/shared/settings";
+import { parseSettings, saveSettings, SETTINGS_KEY } from "../../src/shared/settings";
 import { parseHistory, parseInsights } from "../../src/kosmora/contracts";
 import { card, prices } from "../fixtures/data";
 import { StatSettings } from "../../src/options/stat-settings";
@@ -49,18 +45,13 @@ it("preserves saved order and disabled stats, discards corrupt IDs and adds new 
   ]);
   expect(saved).toHaveLength(STAT_CATALOG.length);
   expect(visibleStats(saved)[0].id).toBe("minPrice");
-  expect(
-    visibleStats(defaultStats().map((p) => ({ ...p, enabled: false }))),
-  ).toEqual([]);
+  expect(visibleStats(defaultStats().map((p) => ({ ...p, enabled: false })))).toEqual([]);
 });
 it("renders every definition through the same component and preserves partial history semantics", () => {
   const snapshot = statSnapshot(
     parseInsights(card()),
     {
-      plain: parseHistory(
-        { ...prices(1), prices: { ...prices(1).prices, count: 80 } },
-        "plain",
-      ),
+      plain: parseHistory({ ...prices(1), prices: { ...prices(1).prices, count: 80 } }, "plain"),
       veil: new Error("unavailable"),
     },
     ["plain", "veil"],
@@ -79,7 +70,6 @@ it("renders every definition through the same component and preserves partial hi
     expect(box.dataset.statId).toBe(STAT_CATALOG[index].id);
   const empty = statSnapshot(undefined, {}, [], "Card request failed");
   expect(STAT_CATALOG.every((d) => d.read(empty).value === "—")).toBe(true);
-
 });
 it("reorders and toggles the settings preview without persisting a draft until Save", async () => {
   let preferences = defaultStats();
@@ -92,45 +82,28 @@ it("reorders and toggles the settings preview without persisting a draft until S
   document.body.append(view.host);
   view.render(preferences);
   (
-    view.host.querySelector(
-      '[aria-label="Move up Median Price stat"]',
-    ) as HTMLButtonElement
+    view.host.querySelector('[aria-label="Move up Median Price stat"]') as HTMLButtonElement
   ).click();
   expect(preferences[0].id).toBe("medianPrice");
-  const checkbox = view.host.querySelector(
-    '[aria-label="Show Min Price"]',
-  ) as HTMLInputElement;
+  const checkbox = view.host.querySelector('[aria-label="Show Min Price"]') as HTMLInputElement;
   checkbox.click();
   expect(
-    [...view.host.querySelectorAll(".metric")].map(
-      (e) => (e as HTMLElement).dataset.statId,
-    ),
-  ).toEqual([
-    "medianPrice",
-    "maxPrice",
-    "salesCount",
-    "activeAuctions",
-    "saleRate",
-  ]);
+    [...view.host.querySelectorAll(".metric")].map((e) => (e as HTMLElement).dataset.statId),
+  ).toEqual(["medianPrice", "maxPrice", "salesCount", "activeAuctions", "saleRate"]);
   expect(set).not.toHaveBeenCalled();
   await saveSettings({ ...parseSettings(undefined), stats: preferences });
   expect(set).toHaveBeenCalledWith({
     [SETTINGS_KEY]: expect.objectContaining({ stats: preferences }),
   });
   view.render(defaultStats());
-  expect(view.host.querySelectorAll(".metric")).toHaveLength(
-    STAT_CATALOG.length,
-  );
+  expect(view.host.querySelectorAll(".metric")).toHaveLength(STAT_CATALOG.length);
 });
 it("distinguishes zero active auctions from unavailable counts independently of selected finishes", () => {
   const definition = STAT_CATALOG.find((d) => d.id === "activeAuctions")!;
-  expect(
-    definition.read(statSnapshot(undefined, {}, [], undefined, 0)).value,
-  ).toBe("0");
-  expect(
-    definition.read(statSnapshot(undefined, {}, ["plain"], undefined, 1234))
-      .value,
-  ).toBe("1,234");
+  expect(definition.read(statSnapshot(undefined, {}, [], undefined, 0)).value).toBe("0");
+  expect(definition.read(statSnapshot(undefined, {}, ["plain"], undefined, 1234)).value).toBe(
+    "1,234",
+  );
   const failed = definition.read(
     statSnapshot(undefined, {}, [], undefined, new Error("Market unavailable")),
   );
@@ -146,12 +119,8 @@ it("renders only enabled positive indicator badges with shared icons", () => {
     interestedFriends: 2,
   };
   const settings = parseSettings(undefined);
-  expect(
-    signalBadges(signals, { ...settings, cardOverlaysEnabled: false }),
-  ).toEqual([]);
-  expect(
-    signalBadges(signals, settings).map((e) => e.getAttribute("aria-label")),
-  ).toEqual([
+  expect(signalBadges(signals, { ...settings, cardOverlaysEnabled: false })).toEqual([]);
+  expect(signalBadges(signals, settings).map((e) => e.getAttribute("aria-label"))).toEqual([
     "Active auctions on the market",
     "Completed sales in the last 30 days",
     "Part of a quest",
@@ -192,27 +161,16 @@ it("shows the card's own sale rate for the selected variants with its sample siz
     fullart: { sold: 0, total: 0, percent: null },
   };
   const all = definition.read(
-    statSnapshot(
-      undefined,
-      {},
-      ["plain", "veil", "fullart"],
-      undefined,
-      undefined,
-      rates,
-    ),
+    statSnapshot(undefined, {}, ["plain", "veil", "fullart"], undefined, undefined, rates),
   );
   expect(all.value).toBe("50% · 4");
   expect(all.title).toContain("Standard: 2 of 3 sold");
   expect(all.title).toContain("Shiny: 0 of 1 sold");
   expect(all.title).toContain("Full art: none observed");
   expect(
-    definition.read(
-      statSnapshot(undefined, {}, ["veil"], undefined, undefined, rates),
-    ).value,
+    definition.read(statSnapshot(undefined, {}, ["veil"], undefined, undefined, rates)).value,
   ).toBe("0% · 1");
   expect(
-    definition.read(
-      statSnapshot(undefined, {}, ["fullart"], undefined, undefined, rates),
-    ).value,
+    definition.read(statSnapshot(undefined, {}, ["fullart"], undefined, undefined, rates)).value,
   ).toBe("—");
 });

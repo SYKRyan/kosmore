@@ -25,8 +25,8 @@ function branchNewline(text: string, caret: number, syntax: Syntax, pairs: Map<n
   const prefix = text.slice(lineStart, caret).trimEnd();
   if (!prefix.endsWith("{")) return;
   const open = lineStart + prefix.length - 1;
-  const code = syntax.filter(token => !isScriptTrivia(token.text));
-  const index = code.findIndex(token => token.at === open && token.text === "{");
+  const code = syntax.filter((token) => !isScriptTrivia(token.text));
+  const index = code.findIndex((token) => token.at === open && token.text === "{");
   if (index < 1) return;
   let header = index - 1;
   if (code[header].text === ")") {
@@ -44,7 +44,7 @@ function branchNewline(text: string, caret: number, syntax: Syntax, pairs: Map<n
     text.slice(text.lastIndexOf("\n", offset - 1) + 1, offset).match(/^[ \t]*/)![0];
   const indent = indentationAt(code[header].at);
   const inside = "\n" + indent + (indent.endsWith("\t") ? "\t" : SCRIPT_INDENT);
-  const end = caret + (text.slice(caret).match(/^[ \t]*/)![0].length);
+  const end = caret + text.slice(caret).match(/^[ \t]*/)![0].length;
   const close = pairs.get(open);
   if (end < text.length && text[end] !== "\n" && end !== close) return;
   let insert = inside;
@@ -54,10 +54,7 @@ function branchNewline(text: string, caret: number, syntax: Syntax, pairs: Map<n
   return { from: open + 1, to: end, insert, caret: open + 1 + inside.length };
 }
 
-export function expressionCodeSurface(
-  input: HTMLTextAreaElement,
-  catalog: Catalog,
-) {
+export function expressionCodeSurface(input: HTMLTextAreaElement, catalog: Catalog) {
   const stage = el("div", "expr-stage");
   const gutter = el("div", "expr-gutter");
   const numbers = el("pre", "expr-line-numbers");
@@ -120,11 +117,7 @@ export function expressionCodeSurface(
       const token = el("span", t.text.startsWith("//") ? "comment" : css);
       if (t.at === brace || t.at === partner) token.classList.add("brace-match");
       const limit = t.at + t.text.length;
-      if (
-        errorOffset !== undefined &&
-        t.at <= errorOffset &&
-        errorOffset < limit
-      )
+      if (errorOffset !== undefined && t.at <= errorOffset && errorOffset < limit)
         token.classList.add("invalid");
       let cursor = t.at;
       while (matchIndex < matches.length && matches[matchIndex] < limit) {
@@ -132,13 +125,7 @@ export function expressionCodeSurface(
           matchEnd = matchStart + selected.length;
         if (cursor < matchStart) token.append(text.slice(cursor, matchStart));
         cursor = Math.min(matchEnd, limit);
-        token.append(
-          el(
-            "mark",
-            "expr-occurrence",
-            text.slice(Math.max(t.at, matchStart), cursor),
-          ),
-        );
+        token.append(el("mark", "expr-occurrence", text.slice(Math.max(t.at, matchStart), cursor)));
         if (matchEnd > limit) break;
         matchIndex++;
       }
@@ -158,9 +145,7 @@ export function expressionCodeSurface(
       syntax = tokens(source);
       pairs = bracePairs(syntax);
       const lines = source.split("\n").length;
-      numbers.textContent = Array.from({ length: lines }, (_, i) => i + 1).join(
-        "\n",
-      );
+      numbers.textContent = Array.from({ length: lines }, (_, i) => i + 1).join("\n");
     }
     errorOffset = offset;
     draw();
@@ -176,11 +161,16 @@ export function expressionCodeSurface(
   for (const event of ["selectionchange", "select", "keyup", "pointerup"])
     input.addEventListener(event, selectionChanged);
   return {
-    stage, paint,
+    stage,
+    paint,
     branchNewline: (caret: number) => branchNewline(input.value, caret, syntax, pairs),
-    inCommentOrString: (caret: number) => syntax.some(t =>
-      t.at < caret && (t.text.startsWith("//") || t.unfinished
-        ? caret <= t.at + t.text.length
-        : /^["']/.test(t.text) && caret < t.at + t.text.length)),
+    inCommentOrString: (caret: number) =>
+      syntax.some(
+        (t) =>
+          t.at < caret &&
+          (t.text.startsWith("//") || t.unfinished
+            ? caret <= t.at + t.text.length
+            : /^["']/.test(t.text) && caret < t.at + t.text.length),
+      ),
   };
 }

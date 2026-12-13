@@ -1,14 +1,13 @@
 import { button, el } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
-import {
-  infer,
-  literalValue,
-  printExpr,
-  type Expr,
-  type Statement,
-} from "../shared/expressions";
+import { infer, literalValue, printExpr, type Expr, type Statement } from "../shared/expressions";
 import { defaultHighlightColor, validHexColor } from "../shared/highlight-colors";
-import { clearableOperations, writableVariables, type Catalog, type Kind } from "../shared/expression-values";
+import {
+  clearableOperations,
+  writableVariables,
+  type Catalog,
+  type Kind,
+} from "../shared/expression-values";
 
 const fieldLabel = (name: string) =>
   name.replace(/^Card\./, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2");
@@ -54,16 +53,10 @@ function select(
 const literal = (text: string): Expr => ({ kind: "literal", text });
 const defaultValue = (type: Kind, catalog: Catalog): Expr => {
   if (type === "list") {
-    const field = Object.keys(catalog.fields).find(
-      (k) => catalog.fields[k].type === "list",
-    );
+    const field = Object.keys(catalog.fields).find((k) => catalog.fields[k].type === "list");
     if (field) return { kind: "field", text: field };
   }
-  return literal(
-    { decimal: "0", boolean: "true", text: '""', list: "null", null: "null" }[
-      type
-    ],
-  );
+  return literal({ decimal: "0", boolean: "true", text: '""', list: "null", null: "null" }[type]);
 };
 const operators: Record<string, string> = {
   "==": "equals",
@@ -104,8 +97,7 @@ export function readOnlyOperand(expr: Expr, catalog: Catalog): HTMLElement {
         : expr.text === "null"
           ? "Unavailable"
           : printExpr(expr);
-    if (expr.kind === "field")
-      row.title = catalog.fields[expr.text].description;
+    if (expr.kind === "field") row.title = catalog.fields[expr.text].description;
   } else if (expr.kind === "call") {
     row.append(el("span", "expr-function", expr.name), "(");
     expr.args.forEach((arg, i) => {
@@ -118,12 +110,8 @@ export function readOnlyOperand(expr: Expr, catalog: Catalog): HTMLElement {
     child(expr.value);
   } else if (expr.op === "&&" || expr.op === "||") {
     const terms = el("span", "expr-terms");
-    for (const item of groupTerms(expr, expr.op))
-      terms.append(readOnlyOperand(item, catalog));
-    row.append(
-      el("strong", "expr-group-title", expr.op === "&&" ? "All of" : "Any of"),
-      terms,
-    );
+    for (const item of groupTerms(expr, expr.op)) terms.append(readOnlyOperand(item, catalog));
+    row.append(el("strong", "expr-group-title", expr.op === "&&" ? "All of" : "Any of"), terms);
   } else if (
     (expr.op === "!=" || expr.op === "==") &&
     expr.right.kind === "literal" &&
@@ -139,11 +127,7 @@ export function readOnlyOperand(expr: Expr, catalog: Catalog): HTMLElement {
   return row;
 }
 
-export function visualBuilder(
-  body: Statement[],
-  catalog: Catalog,
-  onChange?: () => void,
-) {
+export function visualBuilder(body: Statement[], catalog: Catalog, onChange?: () => void) {
   const root = el("div", "expression-builder");
   let editing: object | undefined;
   let refreshPreview: (() => void) | undefined;
@@ -170,21 +154,15 @@ export function visualBuilder(
       if (k !== "list")
         options.push([
           "literal:" + k,
-          k === "decimal"
-            ? "Number"
-            : k === "boolean"
-              ? "True / false"
-              : "Text",
+          k === "decimal" ? "Number" : k === "boolean" ? "True / false" : "Text",
         ]);
     options.push(["literal:null", "Unavailable"]);
     for (const [name, field] of Object.entries(catalog.fields))
-      if (matches(field.type))
-        options.push(["field:" + name, fieldLabel(name)]);
+      if (matches(field.type)) options.push(["field:" + name, fieldLabel(name)]);
     for (const [name, f] of Object.entries(catalog.functions))
       if (f.result === "same" || matches(f.result))
         options.push(["call:" + name, name + (f.args.length ? "(…)" : "()")]);
-    if (matches("decimal"))
-      options.push(["math", "Calculation"], ["negative", "Negate number"]);
+    if (matches("decimal")) options.push(["math", "Calculation"], ["negative", "Negate number"]);
     if (matches("boolean"))
       options.push(
         ["compare", "Compare values"],
@@ -221,8 +199,7 @@ export function visualBuilder(
     row.append(
       select("Value or operation", options, mode, (key) => {
         const [kind, name] = key.split(":");
-        if (kind === "literal")
-          return replace(defaultValue(name as Kind, catalog));
+        if (kind === "literal") return replace(defaultValue(name as Kind, catalog));
         if (kind === "field") return replace({ kind: "field", text: name });
         if (kind === "call") {
           const f = catalog.functions[name];
@@ -230,10 +207,7 @@ export function visualBuilder(
             kind: "call",
             name,
             args: f.args.map((t) =>
-              defaultValue(
-                t === "any" ? (type === "null" ? "decimal" : type) : t,
-                catalog,
-              ),
+              defaultValue(t === "any" ? (type === "null" ? "decimal" : type) : t, catalog),
             ),
           });
         }
@@ -247,20 +221,11 @@ export function visualBuilder(
         const first = defaultValue(group ? "boolean" : "decimal", catalog);
         const node: Expr = {
           kind: "binary",
-          op:
-            key === "all"
-              ? "&&"
-              : group
-                ? "||"
-                : key === "compare"
-                  ? "=="
-                  : "+",
+          op: key === "all" ? "&&" : group ? "||" : key === "compare" ? "==" : "+",
           left: first,
           right: { ...first },
         };
-        replace(
-          key === "none" ? { kind: "unary", op: "!", value: node } : node,
-        );
+        replace(key === "none" ? { kind: "unary", op: "!", value: node } : node);
       }),
     );
     if (mode === "compare" || mode === "math") {
@@ -288,26 +253,23 @@ export function visualBuilder(
           "aria-label",
           hexColor ? "Hex color" : actual === "text" ? "Text value" : "Number value",
         );
-        input.value =
-          actual === "text" ? String(literalValue(expr.text)) : expr.text;
+        input.value = actual === "text" ? String(literalValue(expr.text)) : expr.text;
         if (hexColor) {
           input.placeholder = defaultHighlightColor;
           input.setCustomValidity(validHexColor(input.value) ? "" : "Enter a valid hex color.");
         }
         input.oninput = () => {
-          const next = literal(
-            actual === "text" ? JSON.stringify(input.value) : input.value,
-          );
+          const next = literal(actual === "text" ? JSON.stringify(input.value) : input.value);
           try {
             infer(next, catalog);
-            input.setCustomValidity(hexColor && !validHexColor(input.value) ? "Enter a valid hex color." : "");
+            input.setCustomValidity(
+              hexColor && !validHexColor(input.value) ? "Enter a valid hex color." : "",
+            );
             set(next);
             refreshPreview?.();
             onChange?.();
           } catch {
-            input.setCustomValidity(
-              "Enter a number with up to six decimal places.",
-            );
+            input.setCustomValidity("Enter a number with up to six decimal places.");
           }
         };
         row.append(input);
@@ -320,12 +282,19 @@ export function visualBuilder(
         const argument = el("div", "expr-argument");
         // Coalesce has one common type. Until a sibling fixes it, a rule return
         // can start the call with either a price or a failure message.
-        const siblingType = f.result === "same" && allowText
-          ? expr.args.filter((_, index) => index !== i).map(value => infer(value, catalog)).find(kind => kind !== "null")
-          : undefined;
-        const argumentType = required !== "any" ? required
-          : f.result !== "same" ? "null"
-          : siblingType ?? (type === "null" ? actual : type);
+        const siblingType =
+          f.result === "same" && allowText
+            ? expr.args
+                .filter((_, index) => index !== i)
+                .map((value) => infer(value, catalog))
+                .find((kind) => kind !== "null")
+            : undefined;
+        const argumentType =
+          required !== "any"
+            ? required
+            : f.result !== "same"
+              ? "null"
+              : (siblingType ?? (type === "null" ? actual : type));
         argument.append(
           operand(
             arg,
@@ -372,11 +341,7 @@ export function visualBuilder(
               left,
               right,
             }));
-            set(
-              mode === "none"
-                ? { kind: "unary", op: "!", value: grouped }
-                : grouped,
-            );
+            set(mode === "none" ? { kind: "unary", op: "!", value: grouped } : grouped);
           };
           terms.forEach((term, i) => {
             const condition = el("div", "expr-condition");
@@ -443,9 +408,7 @@ export function visualBuilder(
     return row;
   }
   function canLeaveEditor() {
-    const invalid = root.querySelector<HTMLInputElement>(
-      ".expr-edit-panel input:invalid",
-    );
+    const invalid = root.querySelector<HTMLInputElement>(".expr-edit-panel input:invalid");
     invalid?.reportValidity();
     return !invalid;
   }
@@ -470,7 +433,8 @@ export function visualBuilder(
       button("+ If", () => addStep(list, "if")),
       button("+ Return", () => addStep(list, "return")),
     ];
-    const menu = el("details", "expr-actions"), items = el("div", "expr-action-list");
+    const menu = el("details", "expr-actions"),
+      items = el("div", "expr-action-list");
     function add(statement: Statement) {
       if (!canLeaveEditor()) return;
       list.push(statement);
@@ -480,9 +444,17 @@ export function visualBuilder(
       editButtons.get(statement)?.focus();
     }
     for (const name of writableVariables(catalog))
-      items.append(button("Set " + name, () => add({kind: "assign", name, value: literal(JSON.stringify(name === "HighlightColor" ? defaultHighlightColor : ""))})));
+      items.append(
+        button("Set " + name, () =>
+          add({
+            kind: "assign",
+            name,
+            value: literal(JSON.stringify(name === "HighlightColor" ? defaultHighlightColor : "")),
+          }),
+        ),
+      );
     for (const name of clearableOperations(catalog))
-      items.append(button(name + "()", () => add({kind: "clear", name})));
+      items.append(button(name + "()", () => add({ kind: "clear", name })));
     menu.append(el("summary", "", "+ Variable"), items);
     controls.push(menu);
     return controls;
@@ -492,8 +464,7 @@ export function visualBuilder(
     for (const [index, statement] of list.entries()) {
       const card = el(
         "section",
-        "expr-statement " +
-          (statement.kind === "return" ? "return-step" : "conditional-step"),
+        "expr-statement " + (statement.kind === "return" ? "return-step" : "conditional-step"),
       );
       host.append(card);
 
@@ -540,7 +511,9 @@ export function visualBuilder(
           preview.replaceChildren(
             binding
               ? readOnlyOperand(binding.get(), catalog)
-              : statement.kind === "clear" ? "" : "When no earlier condition matches",
+              : statement.kind === "clear"
+                ? ""
+                : "When no earlier condition matches",
           );
         describe();
         header.append(preview, actions);
@@ -562,7 +535,9 @@ export function visualBuilder(
               ? "Done editing"
               : label === "Return"
                 ? "Edit return value"
-                : statement.kind === "assign" ? "Edit " + statement.name : "Edit condition",
+                : statement.kind === "assign"
+                  ? "Edit " + statement.name
+                  : "Edit condition",
           );
           edit.setAttribute("aria-expanded", String(active));
           editButtons.set(key, edit);
@@ -573,10 +548,23 @@ export function visualBuilder(
               el(
                 "strong",
                 "expr-panel-label",
-                label === "Return" ? "Return value" : statement.kind === "assign" ? (statement.name === "HighlightColor" ? "Highlight color" : "Message value") : "Condition",
+                label === "Return"
+                  ? "Return value"
+                  : statement.kind === "assign"
+                    ? statement.name === "HighlightColor"
+                      ? "Highlight color"
+                      : "Message value"
+                    : "Condition",
               ),
-              operand(binding.get(), binding.type, binding.set, statement.kind === "return" && catalog.scriptKind === "rule" && !!catalog.fields.FailureMessage,
-                statement.kind === "assign" && statement.name === "HighlightColor"),
+              operand(
+                binding.get(),
+                binding.type,
+                binding.set,
+                statement.kind === "return" &&
+                  catalog.scriptKind === "rule" &&
+                  !!catalog.fields.FailureMessage,
+                statement.kind === "assign" && statement.name === "HighlightColor",
+              ),
             );
             block.append(panel);
             refreshPreview = describe;
@@ -612,15 +600,23 @@ export function visualBuilder(
           }
           if (alternative === undefined || alternative === 0) {
             menu.append(
-              ...reorderButtons(list, index, next => {
+              ...reorderButtons(list, index, (next) => {
                 if (!canLeaveEditor()) return;
                 list.splice(0, list.length, ...next);
                 changed();
               }),
-              button("Remove " + (statement.kind === "assign" ? "assignment" : statement.kind === "clear" ? "clear operation" : statement.kind), () => {
-                list.splice(index, 1);
-                changed();
-              }),
+              button(
+                "Remove " +
+                  (statement.kind === "assign"
+                    ? "assignment"
+                    : statement.kind === "clear"
+                      ? "clear operation"
+                      : statement.kind),
+                () => {
+                  list.splice(index, 1);
+                  changed();
+                },
+              ),
             );
           } else if (statement.kind === "if") {
             menu.append(
@@ -640,13 +636,18 @@ export function visualBuilder(
       if (statement.kind === "clear") {
         branch(statement.name + "()", statement);
       } else if (statement.kind === "return" || statement.kind === "assign") {
-        branch(statement.kind === "return" ? "Return" : "Set " + statement.name, statement, undefined, {
-          get: () => statement.value,
-          set: (value) => {
-            statement.value = value;
+        branch(
+          statement.kind === "return" ? "Return" : "Set " + statement.name,
+          statement,
+          undefined,
+          {
+            get: () => statement.value,
+            set: (value) => {
+              statement.value = value;
+            },
+            type: statement.kind === "return" ? catalog.returns : "text",
           },
-          type: statement.kind === "return" ? catalog.returns : "text",
-        });
+        );
       } else {
         for (const [i, entry] of statement.branches.entries())
           branch(
@@ -663,13 +664,7 @@ export function visualBuilder(
             i,
           );
         if (statement.otherwise)
-          branch(
-            "Else",
-            statement.otherwise,
-            statement.otherwise,
-            undefined,
-            -1,
-          );
+          branch("Else", statement.otherwise, statement.otherwise, undefined, -1);
       }
     }
     if (onChange && (host === root || !list.length)) {

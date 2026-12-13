@@ -6,11 +6,7 @@ import {
   type MarketHistory,
 } from "./types";
 import { summarizePrices, type PriceSummary } from "./market-summary";
-import {
-  combinedRate,
-  SALE_RATE_DAYS,
-  type SaleRates,
-} from "./sale-observations";
+import { combinedRate, SALE_RATE_DAYS, type SaleRates } from "./sale-observations";
 
 export type HistoryState = Partial<Record<Finish, MarketHistory | Error>>;
 export interface StatSnapshot {
@@ -78,10 +74,7 @@ export const STAT_CATALOG = [
     source: "sales",
     preview: { value: "9" },
     read: (s: StatSnapshot) => ({
-      value:
-        s.saleCount === null
-          ? "—"
-          : `${s.saleCount.toLocaleString()}${s.complete ? "" : "+"}`,
+      value: s.saleCount === null ? "—" : `${s.saleCount.toLocaleString()}${s.complete ? "" : "+"}`,
       title: s.complete
         ? "Completed sales across the selected market finish groups."
         : "Incomplete while one or more finish groups are unavailable.",
@@ -90,15 +83,11 @@ export const STAT_CATALOG = [
   {
     id: "activeAuctions",
     label: "Active Auctions",
-    description:
-      "Open, unexpired market listings matching this card and finish.",
+    description: "Open, unexpired market listings matching this card and finish.",
     source: "auctions",
     preview: { value: "7" },
     read: (s: StatSnapshot) => ({
-      value:
-        typeof s.activeAuctions === "number"
-          ? s.activeAuctions.toLocaleString()
-          : "—",
+      value: typeof s.activeAuctions === "number" ? s.activeAuctions.toLocaleString() : "—",
       title:
         s.activeAuctions instanceof Error
           ? s.activeAuctions.message
@@ -153,9 +142,7 @@ export function parseStats(value: unknown): StatPreference[] {
   return [...result, ...defaultStats().filter((p) => !seen.has(p.id))];
 }
 export function visibleStats(preferences: StatPreference[]) {
-  return preferences
-    .filter((p) => p.enabled)
-    .map((p) => STAT_CATALOG.find((d) => d.id === p.id)!);
+  return preferences.filter((p) => p.enabled).map((p) => STAT_CATALOG.find((d) => d.id === p.id)!);
 }
 export function statSnapshot(
   card: CardInsights | undefined,

@@ -107,9 +107,7 @@ export class HotkeySettings<Id extends string> {
         const help = el("p", "sub hotkey-help", item.help);
         help.id = `shortcut-help-${item.id}`;
         label.append(help);
-        actions
-          .querySelector(".shortcut-record")
-          ?.setAttribute("aria-describedby", help.id);
+        actions.querySelector(".shortcut-record")?.setAttribute("aria-describedby", help.id);
       }
       row.append(label, actions);
       this.list.append(row);

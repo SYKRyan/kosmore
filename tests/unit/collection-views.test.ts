@@ -9,23 +9,11 @@ import {
   viewPath,
   type CollectionView,
 } from "../../src/shared/collection-views";
-import {
-  applyViewChange,
-  mergeViews,
-  viewConflict,
-} from "../../src/shared/collection-write";
-import {
-  createBackup,
-  prepareImport,
-  applyImport,
-  validateBackup,
-} from "../../src/shared/backup";
+import { applyViewChange, mergeViews, viewConflict } from "../../src/shared/collection-write";
+import { createBackup, prepareImport, applyImport, validateBackup } from "../../src/shared/backup";
 import { defaults, parseSettings, SETTINGS_KEY } from "../../src/shared/settings";
 import { snapshotOverlays } from "../../src/shared/collection-overlay-settings";
-import {
-  readTooltipOverride,
-  snapshotTooltip,
-} from "../../src/shared/collection-tooltip-settings";
+import { readTooltipOverride, snapshotTooltip } from "../../src/shared/collection-tooltip-settings";
 import {
   publishCollectionSelection,
   settingsWithViewOverrides,
@@ -57,12 +45,10 @@ describe("Collection Views", () => {
         overrides.settings.showQuestOverlay,
       );
       expect(
-        validateBackup(createBackup({ [SETTINGS_KEY]: global }, "2.1.29"))
-          .settings.collectionViews.alice.views[0].overlays,
+        validateBackup(createBackup({ [SETTINGS_KEY]: global }, "2.1.29")).settings.collectionViews
+          .alice.views[0].overlays,
       ).toEqual(overrides);
-      expect(global.showQuestOverlay).not.toBe(
-        overrides.settings.showQuestOverlay,
-      );
+      expect(global.showQuestOverlay).not.toBe(overrides.settings.showQuestOverlay);
       overrides.enabled = false;
       expect(settingsWithViewOverrides(global)).toBe(global);
       overrides.enabled = true;
@@ -92,9 +78,7 @@ describe("Collection Views", () => {
     global.collectionViews = {
       alice: { last: view.id, views: [{ ...view, tooltip, overlays }] },
     };
-    const restored = validateBackup(
-      createBackup({ [SETTINGS_KEY]: global }, "2.1.33"),
-    ).settings;
+    const restored = validateBackup(createBackup({ [SETTINGS_KEY]: global }, "2.1.33")).settings;
     expect(restored.collectionViews.alice.views[0]).toMatchObject({
       tooltip,
       overlays,
@@ -146,9 +130,7 @@ describe("Collection Views", () => {
     expect(appliedFilters("", "bob")).toEqual({});
   });
   it("restores default, optional search and effective median sort without altering a saved view", () => {
-    expect(viewPath({ ...view, filters: { q: "Mars" } }, false)).toBe(
-      "/collection?sort=newest",
-    );
+    expect(viewPath({ ...view, filters: { q: "Mars" } }, false)).toBe("/collection?sort=newest");
     const median = {
       ...view,
       filters: { q: "Mars", sort: "median" },
@@ -157,12 +139,8 @@ describe("Collection Views", () => {
     expect(viewPath(median, false)).toBe("/collection?q=Mars");
     expect(viewPath(median, true)).toContain("sort=median");
     expect(matchesView(median, { q: "Mars" }, false)).toBe(true);
-    expect(matchesView(view, { ...view.filters, q: "Mars" }, false)).toBe(
-      false,
-    );
-    expect(
-      matchesView({ ...view, filters: {} }, { sort: "newest" }, false),
-    ).toBe(true);
+    expect(matchesView(view, { ...view.filters, q: "Mars" }, false)).toBe(false);
+    expect(matchesView({ ...view, filters: {} }, { sort: "newest" }, false)).toBe(true);
     expect(
       preferredView({
         views: [{ ...view, id: "off", enabled: false }, view],
@@ -171,16 +149,12 @@ describe("Collection Views", () => {
     ).toEqual(view);
     expect(
       hasExpertEye({
-        paths: [
-          { ranks: [{ owned: "other", options: [{ id: "trader.4a" }] }] },
-        ],
+        paths: [{ ranks: [{ owned: "other", options: [{ id: "trader.4a" }] }] }],
       }),
     ).toBe(false);
     expect(
       hasExpertEye({
-        paths: [
-          { ranks: [{ owned: "trader.4a", options: [{ id: "trader.4a" }] }] },
-        ],
+        paths: [{ ranks: [{ owned: "trader.4a", options: [{ id: "trader.4a" }] }] }],
       }),
     ).toBe(true);
   });
@@ -188,9 +162,10 @@ describe("Collection Views", () => {
     const newer = { ...view, id: "second" },
       base = { ...list, views: [view, newer] },
       edited = { ...base, views: [{ ...view, name: "Updated" }, newer] };
-    expect(mergeViews(base, edited, { ...base, last: "second" })).toMatchObject(
-      { last: "second", views: edited.views },
-    );
+    expect(mergeViews(base, edited, { ...base, last: "second" })).toMatchObject({
+      last: "second",
+      views: edited.views,
+    });
     expect(() =>
       mergeViews(base, edited, {
         ...base,
@@ -214,9 +189,7 @@ describe("Collection Views", () => {
     settings.collectionViews.alice.views[0].shortcut = shortcut;
     settings.hotkeys.home = shortcut;
     expect(viewConflict(settings)).toContain("Available");
-    expect(() =>
-      readCollections({ alice: { views: [{ ...view, name: 7 }] } }, true),
-    ).toThrow();
+    expect(() => readCollections({ alice: { views: [{ ...view, name: 7 }] } }, true)).toThrow();
   });
   it("round trips views, merges by account, preserves preferences on legacy merge and replaces on restore", async () => {
     const s = defaults();
@@ -264,14 +237,14 @@ describe("Collection Views", () => {
       },
     };
     const backup = createBackup({ [SETTINGS_KEY]: settings }, "2.1.27");
-    expect(validateBackup(backup).settings.collectionViews).toEqual(
-      settings.collectionViews,
-    );
+    expect(validateBackup(backup).settings.collectionViews).toEqual(settings.collectionViews);
   });
 });
 it("collection restore defaults to off and respects saved preferences", () => {
   expect(defaults().collectionViewsRestore).toBe(false);
   expect(parseSettings({ schemaVersion: 1 }).collectionViewsRestore).toBe(false);
   for (const saved of [true, false])
-    expect(parseSettings({ schemaVersion: 1, collectionViewsRestore: saved }).collectionViewsRestore).toBe(saved);
+    expect(
+      parseSettings({ schemaVersion: 1, collectionViewsRestore: saved }).collectionViewsRestore,
+    ).toBe(saved);
 });

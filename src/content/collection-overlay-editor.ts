@@ -21,10 +21,7 @@ const parentSwitch: Partial<Record<OverlaySwitch, OverlaySwitch>> = {
   collectionShowPriceWarning: "showPriceWarning",
   collectionWarningOmitMythic: "collectionShowPriceWarning",
 };
-export function collectionOverlayEditor(
-  view: CollectionView,
-  globals: () => Settings,
-) {
+export function collectionOverlayEditor(view: CollectionView, globals: () => Settings) {
   const panel = el("div", "kmv-overlay-panel");
   let custom = view.overlays?.settings;
   const enabled = el("input");
@@ -45,7 +42,9 @@ export function collectionOverlayEditor(
   const policy = el("select");
   const policyLabel = el("label", "kmv-overlay-child", "Collection highlight policy");
   policyLabel.append(policy);
-  policy.onchange = () => { if (custom) custom.collectionHighlightPolicy = policy.value; };
+  policy.onchange = () => {
+    if (custom) custom.collectionHighlightPolicy = policy.value;
+  };
   const reset = button("Restore current KosMore settings", () => {
     custom = snapshotOverlays(globals());
     sync();
@@ -67,19 +66,14 @@ export function collectionOverlayEditor(
     renderHighlightChoices(policy, globals().highlightPolicies, s.collectionHighlightPolicy);
     policy.disabled = !s.collectionShowHighlights || !available("collectionShowHighlights");
     threshold.value = String(s.collectionWarningThreshold);
-    threshold.disabled =
-      !s.collectionShowPriceWarning || !available("collectionShowPriceWarning");
+    threshold.disabled = !s.collectionShowPriceWarning || !available("collectionShowPriceWarning");
     threshold.setCustomValidity("");
     if (custom) view.overlays = { enabled: enabled.checked, settings: custom };
   }
   for (const key of overlayKeys) {
     const input = el("input");
     input.type = "checkbox";
-    const label = el(
-      "label",
-      parentSwitch[key] ? "kmv-overlay-child" : "",
-      overlaySwitches[key],
-    );
+    const label = el("label", parentSwitch[key] ? "kmv-overlay-child" : "", overlaySwitches[key]);
     label.prepend(input);
     input.addEventListener("change", () => {
       if (custom) {
@@ -97,10 +91,7 @@ export function collectionOverlayEditor(
     if (custom && validWarningThreshold(value)) {
       custom.collectionWarningThreshold = value;
       threshold.setCustomValidity("");
-    } else
-      threshold.setCustomValidity(
-        "Enter a nonnegative price with up to six decimal places.",
-      );
+    } else threshold.setCustomValidity("Enter a nonnegative price with up to six decimal places.");
   });
   enabled.addEventListener("change", () => {
     if (enabled.checked) custom ??= snapshotOverlays(globals());

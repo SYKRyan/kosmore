@@ -16,9 +16,11 @@ describe("observed game contracts", () => {
       { ...source.copies[0], auction_id: null },
       source.copies[0],
     ];
-    expect(
-      parseInsights({ ...source, copies }).copies.map((c) => c.auctionId),
-    ).toEqual([listed, undefined, undefined]);
+    expect(parseInsights({ ...source, copies }).copies.map((c) => c.auctionId)).toEqual([
+      listed,
+      undefined,
+      undefined,
+    ]);
     expect(() =>
       parseInsights({
         ...source,
@@ -37,9 +39,7 @@ describe("observed game contracts", () => {
   it("formats micro-Kosmo exactly, including values beyond floating point precision", () => {
     expect(formatKosmo("100000000")).toBe("100");
     expect(formatKosmo("12000001")).toBe("12.000001");
-    expect(formatKosmo("9007199254740993123456")).toBe(
-      "9,007,199,254,740,993.123456",
-    );
+    expect(formatKosmo("9007199254740993123456")).toBe("9,007,199,254,740,993.123456");
   });
   it("separates interest and recorded Wikipedia readership", () => {
     const d = parseInsights(card());
@@ -56,15 +56,11 @@ describe("observed game contracts", () => {
   });
   it("distinguishes an empty history from a malformed response", () => {
     expect(parseHistory(prices(0), "plain").count).toBe(0);
-    expect(() =>
-      parseHistory({ prices: { count: 3, days: 30, sales: [{}] } }, "plain"),
-    ).toThrow();
+    expect(() => parseHistory({ prices: { count: 3, days: 30, sales: [{}] } }, "plain")).toThrow();
   });
   it("preserves explicit add membership flags and opening slot identities", () => {
     expect(parseAlbums(albums(true))[0].contains).toBe(true);
     expect(parseOpening(opening)[1].slot).toBe(1);
-    expect(parseOpening(opening)[0].instanceId).not.toBe(
-      parseOpening(opening)[1].instanceId,
-    );
+    expect(parseOpening(opening)[0].instanceId).not.toBe(parseOpening(opening)[1].instanceId);
   });
 });

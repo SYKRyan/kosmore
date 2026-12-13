@@ -28,10 +28,7 @@ export function saleSelection(value: unknown, source: "batch" | "draft") {
     if (!raw || typeof raw !== "object") return;
     const item = raw as Record<string, unknown>;
     if (source === "batch" && item.block) continue;
-    if (
-      source === "batch" &&
-      (!item.instanceId || !item.card || !item.rarity || !item.suggestion)
-    )
+    if (source === "batch" && (!item.instanceId || !item.card || !item.rarity || !item.suggestion))
       return;
     const key =
       source === "batch" && typeof item.key === "string"

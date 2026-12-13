@@ -31,15 +31,11 @@ export function giftPath(copy: OwnedCopy, accountKey: string) {
 export function startGiftHandoff(client: KosmoraClient) {
   let active: AbortController | undefined;
   const attempt = async () => {
-    if (location.hash !== GIFT_HASH || !/^\/card\/\d+$/.test(location.pathname))
-      return;
+    if (location.hash !== GIFT_HASH || !/^\/card\/\d+$/.test(location.pathname)) return;
     active?.abort();
     const request = new AbortController();
     active = request;
-    const signal = AbortSignal.any([
-      request.signal,
-      AbortSignal.timeout(15_000),
-    ]);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
     const destination = location.pathname + location.search;
     history.replaceState(history.state, "", destination);
     const stillHere = () =>
@@ -56,10 +52,13 @@ export function startGiftHandoff(client: KosmoraClient) {
         intent.expires < Date.now() ||
         destination !== `/card/${intent.id}?copy=${intent.instance}`
       )
-        throw new Error(
-          "The Gift shortcut expired. Use Send on this card page.",
-        );
-      const copy = await client.verifiedCopy(subjectId(intent.id), uuid(intent.instance), intent.accountKey, signal);
+        throw new Error("The Gift shortcut expired. Use Send on this card page.");
+      const copy = await client.verifiedCopy(
+        subjectId(intent.id),
+        uuid(intent.instance),
+        intent.accountKey,
+        signal,
+      );
       const problem = transferProblem(copy, "gift");
       if (problem) throw new Error(problem);
       if (!stillHere()) return;
@@ -71,9 +70,7 @@ export function startGiftHandoff(client: KosmoraClient) {
         };
         const onAbort = () => {
           finish();
-          reject(
-            new Error("Use Send on this card page when it becomes available."),
-          );
+          reject(new Error("Use Send on this card page when it becomes available."));
         };
         const open = () => {
           if (!stillHere()) {
@@ -81,9 +78,7 @@ export function startGiftHandoff(client: KosmoraClient) {
             resolve();
             return;
           }
-          const buttons = [
-            ...document.querySelectorAll<HTMLButtonElement>(GIFT_BUTTON),
-          ].filter(
+          const buttons = [...document.querySelectorAll<HTMLButtonElement>(GIFT_BUTTON)].filter(
             (button) =>
               button.closest("main .cd-actions") &&
               !button.disabled &&

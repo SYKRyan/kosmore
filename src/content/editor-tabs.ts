@@ -29,16 +29,14 @@ export function editorTabs(
     panel.setAttribute("role", "tabpanel");
     panel.setAttribute("aria-labelledby", tab.id);
     tab.addEventListener("keydown", (event) => {
-      if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key))
-        return;
+      if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
       const next =
         event.key === "Home"
           ? 0
           : event.key === "End"
             ? panels.length - 1
-            : (i + (event.key === "ArrowRight" ? 1 : -1) + panels.length) %
-              panels.length;
+            : (i + (event.key === "ArrowRight" ? 1 : -1) + panels.length) % panels.length;
       selectPanel(next);
       (tabs.children[next] as HTMLElement).focus();
     });

@@ -1,8 +1,7 @@
 import type { CardContext, Settings } from "./types";
 
 // Pulsar exclusions omit Vortex, which has separate controls, and the hub.
-const PULSAR_GAME =
-  /^\/(?:constellation|aion|photon|horizon|umbra|parallax|nadir|kepler)(?:\/|$)/;
+const PULSAR_GAME = /^\/(?:constellation|aion|photon|horizon|umbra|parallax|nadir|kepler)(?:\/|$)/;
 const VORTEX = /^\/vortex(?:\/|$)/;
 const USER_PROFILE = /^\/u\/[^/]+\/?$/;
 const TOME = /^\/tomes\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/?$/i;

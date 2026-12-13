@@ -4,11 +4,7 @@ import { el, button } from "./ui";
 import { materialGlyph, materialIcon } from "./material-icon";
 import { shortcutControls } from "../options/hotkey-settings";
 import { segmentedControl } from "../options/segmented-control";
-import {
-  DEFAULT_VIEW_ICON,
-  filterValues,
-  type CollectionView,
-} from "../shared/collection-views";
+import { DEFAULT_VIEW_ICON, filterValues, type CollectionView } from "../shared/collection-views";
 import type { Settings } from "../shared/types";
 import type { FamilyChoice } from "../kosmora/families";
 import { collectionFilterEditor } from "./collection-filter-editor";
@@ -38,10 +34,7 @@ export function openViewEditor(options: Editor) {
   const { view } = options;
   const prior = document.activeElement;
   const dialog = el("dialog", "kmv-dialog");
-  dialog.setAttribute(
-    "aria-label",
-    options.create ? "Save as View" : "Edit Collection View",
-  );
+  dialog.setAttribute("aria-label", options.create ? "Save as View" : "Edit Collection View");
   const title = el("h2", "", dialog.getAttribute("aria-label")!);
   const form = el("form");
   const value = structuredClone(view);
@@ -72,13 +65,9 @@ export function openViewEditor(options: Editor) {
   const updatePreview = () => {
     const icon = iconName();
     const valid = !!materialGlyph(icon);
-    iconInput.setCustomValidity(
-      valid ? "" : "Choose a Google Material icon name.",
-    );
+    iconInput.setCustomValidity(valid ? "" : "Choose a Google Material icon name.");
     iconInput.setAttribute("aria-invalid", String(!valid));
-    iconMessage.textContent = valid
-      ? ""
-      : "Unknown Material icon. Try bookmarks or favorite.";
+    iconMessage.textContent = valid ? "" : "Unknown Material icon. Try bookmarks or favorite.";
     preview.replaceChildren(
       materialIcon(valid ? icon : "help_outline"),
       el("span", "kmv-label", name.value.trim() || "New view"),
@@ -150,19 +139,18 @@ export function openViewEditor(options: Editor) {
     row.append(el("span", "", caption), control.group);
     preferences.append(row);
   }
-  details.append(
-    field("View name", name),
-    iconRow,
-    iconMessage,
-    hotkey,
-    preferences,
-  );
+  details.append(field("View name", name), iconRow, iconMessage, hotkey, preferences);
   const panels = [
     filters.panel,
     collectionOverlayEditor(value, options.globalSettings),
     collectionTooltipEditor(value, options.globalSettings),
   ];
-  const { tabSection, selectPanel } = editorTabs("kmv-editor", "View settings", ["Filter", "Card Overlays", "Hover Tooltip"], panels);
+  const { tabSection, selectPanel } = editorTabs(
+    "kmv-editor",
+    "View settings",
+    ["Filter", "Card Overlays", "Hover Tooltip"],
+    panels,
+  );
   const body = el("div", "kmv-editor-body");
   body.append(details, tabSection);
   form.append(body);
@@ -187,8 +175,7 @@ export function openViewEditor(options: Editor) {
       await fn();
       dialog.close();
     } catch (error) {
-      alert.textContent =
-        error instanceof Error ? error.message : String(error);
+      alert.textContent = error instanceof Error ? error.message : String(error);
     } finally {
       busy = false;
       form.inert = false;

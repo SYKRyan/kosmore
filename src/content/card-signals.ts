@@ -1,10 +1,8 @@
+import { priceStatus } from "./price-status";
 import { latestSale } from "../shared/last-sale";
 import { finishOf } from "../shared/sale-observations";
 import { ReadCache } from "../shared/cache";
-import {
-  setRequestPriority,
-  type RequestPriority,
-} from "../shared/request-scheduler";
+import { setRequestPriority, type RequestPriority } from "../shared/request-scheduler";
 import {
   type Account,
   type AuctionPrice,
@@ -15,11 +13,7 @@ import {
   type Settings,
   type MarketSale,
 } from "../shared/types";
-import {
-  hasFriendInterests,
-  matchFriends,
-  readFriendPreferences,
-} from "../shared/trade-matches";
+import { hasFriendInterests, matchFriends, readFriendPreferences } from "../shared/trade-matches";
 import type { FriendReminder } from "../shared/friend-reminders";
 import { ApiError } from "../kosmora/client";
 export interface CardSignals {
@@ -36,7 +30,22 @@ export interface CardSignals {
   staleLastSale?: boolean;
   staleListingPrice?: boolean;
   auctionFetchedAt?: number;
+  priceStatus?: import("../shared/services").PriceStatus;
   marketName?: string;
+}
+export function timedSignals(
+  signals: CardSignals,
+  hit?: import("../shared/services").PriceTiming,
+): CardSignals {
+  if (!hit) return signals;
+  const status = priceStatus(hit);
+  return {
+    ...signals,
+    priceStatus: status,
+    auctionFetchedAt: hit.fetchedAt,
+    staleLastSale: status !== "fresh",
+    staleListingPrice: status !== "fresh",
+  };
 }
 export function overlaySalePrice(signals: CardSignals, useMedian: boolean) {
   return useMedian ? signals.medianPrice : signals.lastSale?.price;
@@ -46,7 +55,12 @@ export function cachedSaleSignals(hit: ReturnType<NonNullable<KosmoraClient["pee
   if (!hit || now - hit.until >= 86_400_000) return;
   const lastSale = latestSale(hit.value);
   if (lastSale ? Date.parse(lastSale.soldAt) >= now - 30 * 86_400_000 : hit.value.median != null)
-    return { saleHistory: true, lastSale, medianPrice: hit.value.median ?? undefined, staleLastSale: hit.stale };
+    return {
+      saleHistory: true,
+      lastSale,
+      medianPrice: hit.value.median ?? undefined,
+      staleLastSale: hit.stale,
+    };
 }
 export function sameOverlaySignals(a: CardSignals, b: CardSignals) {
   return (
@@ -66,21 +80,23 @@ export function sameOverlaySignals(a: CardSignals, b: CardSignals) {
       a.lowestListing?.soleOwnListing === b.lowestListing?.soleOwnListing &&
       !!a.staleLastSale === !!b.staleLastSale &&
       !!a.staleListingPrice === !!b.staleListingPrice &&
+      a.priceStatus === b.priceStatus &&
       a.auctionFetchedAt === b.auctionFetchedAt &&
       a.marketName === b.marketName)
   );
 }
-export type OverlaySettings = Partial<Pick<Settings, "showAuctionBidCounts">> & Pick<
-  Settings,
-  | "cardOverlaysEnabled"
-  | "showOnSaleOverlay"
-  | "showActiveAuctionsOverlay"
-  | "showLowestListingPriceOverlay"
-  | "showSaleHistoryOverlay"
-  | "showLastSalePriceOverlay"
-  | "showFriendInterestOverlay"
-  | "showQuestOverlay"
->;
+export type OverlaySettings = Partial<Pick<Settings, "showAuctionBidCounts">> &
+  Pick<
+    Settings,
+    | "cardOverlaysEnabled"
+    | "showOnSaleOverlay"
+    | "showActiveAuctionsOverlay"
+    | "showLowestListingPriceOverlay"
+    | "showSaleHistoryOverlay"
+    | "showLastSalePriceOverlay"
+    | "showFriendInterestOverlay"
+    | "showQuestOverlay"
+  >;
 export class CardSignalProvider {
   private cache = new ReadCache(150, 60_000);
   private progress = new Map<
@@ -121,36 +137,20 @@ export class CardSignalProvider {
   invalidateCards(ids: ReadonlySet<string>) {
     const matches = (key: string) => ids.has(key.slice(0, key.indexOf(":")));
     this.cache.deleteMatching(matches);
-    for (const key of this.progress.keys())
-      if (matches(key)) this.progress.delete(key);
+    for (const key of this.progress.keys()) if (matches(key)) this.progress.delete(key);
   }
-  private friendPreferences(
-    account: Account,
-    signal: AbortSignal,
-    priority: RequestPriority,
-  ) {
+  private friendPreferences(account: Account, signal: AbortSignal, priority: RequestPriority) {
     return this.context.get(
       "friends",
       async (
         shared,
-      ): Promise<
-        | { friends: Friend[]; reminders: Map<string, FriendReminder> }
-        | undefined
-      > => {
+      ): Promise<{ friends: Friend[]; reminders: Map<string, FriendReminder> } | undefined> => {
         try {
-          const friends = await this.client.friends(
-            setRequestPriority(shared, priority),
-          );
-          const { reminders } = await readFriendPreferences(
-            account.key,
-            friends,
-          );
+          const friends = await this.client.friends(setRequestPriority(shared, priority));
+          const { reminders } = await readFriendPreferences(account.key, friends);
           return { friends, reminders };
         } catch (error) {
-          if (
-            error instanceof ApiError &&
-            (error.status === 429 || error.status === 401)
-          )
+          if (error instanceof ApiError && (error.status === 429 || error.status === 401))
             throw error;
           return undefined;
         }
@@ -184,16 +184,13 @@ export class CardSignalProvider {
         quest: false,
       };
     const demand = setRequestPriority(
-      AbortSignal.any(
-        consumer ? [this.abort.signal, consumer] : [this.abort.signal],
-      ),
+      AbortSignal.any(consumer ? [this.abort.signal, consumer] : [this.abort.signal]),
       priority,
     );
     const privateAccount = () =>
       this.context.get(
         "account",
-        (shared) =>
-          this.client.account(setRequestPriority(shared, priority), false),
+        (shared) => this.client.account(setRequestPriority(shared, priority), false, "overlays"),
         false,
         demand,
       );
@@ -231,8 +228,7 @@ export class CardSignalProvider {
     const current = state;
     const recap = !!onBadgesReady;
     const notifyReady = () => {
-      if (current.readyListeners.delete(notifyReady) && !demand.aborted)
-        onBadgesReady?.();
+      if (current.readyListeners.delete(notifyReady) && !demand.aborted) onBadgesReady?.();
     };
     if (recap) current.readyListeners.add(notifyReady);
     if (onProgress) {
@@ -252,10 +248,7 @@ export class CardSignalProvider {
         key,
         async (shared) => {
           const workAbort = new AbortController();
-          const signal = setRequestPriority(
-            AbortSignal.any([shared, workAbort.signal]),
-            priority,
-          );
+          const signal = setRequestPriority(AbortSignal.any([shared, workAbort.signal]), priority);
           let failed = false;
           const publish = (patch: Partial<CardSignals>) => {
             if (failed || signal.aborted) return;
@@ -289,8 +282,7 @@ export class CardSignalProvider {
                 } catch (error) {
                   if (
                     signal.aborted ||
-                    (error instanceof ApiError &&
-                      (error.status === 429 || error.status === 401))
+                    (error instanceof ApiError && (error.status === 429 || error.status === 401))
                   ) {
                     failed = true;
                     throw error;
@@ -301,15 +293,20 @@ export class CardSignalProvider {
             );
           };
           let details: Promise<CardInsights> | undefined;
-          const insights = () =>
-            (details ??= this.client.insights(id, signal, false));
+          const insights = () => (details ??= this.client.insights(id, signal, false));
           if (settings.showOnSaleOverlay)
             add(async () => {
               await privateAccount();
               const card = await this.client.insights(id, signal, false, true);
               publish({
                 onSale:
-                  this.client.saleStatus?.(id, displayedFinish) ?? card.copies.some((copy) => !!copy.auctionId && copy.finishKnown !== false && finishOf(copy.variant) === displayedFinish),
+                  this.client.saleStatus?.(id, displayedFinish) ??
+                  card.copies.some(
+                    (copy) =>
+                      !!copy.auctionId &&
+                      copy.finishKnown !== false &&
+                      finishOf(copy.variant) === displayedFinish,
+                  ),
               });
             });
           if (settings.showQuestOverlay)
@@ -319,16 +316,9 @@ export class CardSignalProvider {
             });
           if (settings.showSaleHistoryOverlay)
             add(async () => {
-              if (
-                !settings.showLastSalePriceOverlay &&
-                this.client.hasSaleHistory
-              ) {
+              if (!settings.showLastSalePriceOverlay && this.client.hasSaleHistory) {
                 publish({
-                  saleHistory: await this.client.hasSaleHistory(
-                    id,
-                    displayedFinish,
-                    signal,
-                  ),
+                  saleHistory: await this.client.hasSaleHistory(id, displayedFinish, signal),
                 });
                 return;
               }
@@ -336,18 +326,13 @@ export class CardSignalProvider {
                 const cached = cachedSaleSignals(this.client.peekHistory?.(id, displayedFinish));
                 if (cached) publish(cached);
               }
-              const history = await this.client.history(
-                id,
-                displayedFinish,
-                signal,
-              );
+              const history = await this.client.history(id, displayedFinish, signal);
               publish({
                 saleHistory: history.count > 0 || !!history.lastSale,
                 ...(settings.showLastSalePriceOverlay && {
                   lastSale: latestSale(history),
                   medianPrice: history.median ?? undefined,
-                  staleLastSale: this.client.peekHistory?.(id, displayedFinish)
-                    ?.stale,
+                  staleLastSale: this.client.peekHistory?.(id, displayedFinish)?.stale,
                 }),
               });
             });
@@ -358,19 +343,10 @@ export class CardSignalProvider {
                 publish({ activeAuctions: true, marketName: card.name });
                 if (recap) ready();
               };
-              const needListing = settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts;
-              if (
-                !needListing &&
-                this.client.hasActiveAuctions
-              ) {
-                if (
-                  await this.client.hasActiveAuctions(
-                    id,
-                    displayedFinish,
-                    signal,
-                    matched,
-                  )
-                )
+              const needListing =
+                settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts;
+              if (!needListing && this.client.hasActiveAuctions) {
+                if (await this.client.hasActiveAuctions(id, displayedFinish, signal, matched))
                   matched();
                 return;
               }
@@ -392,13 +368,7 @@ export class CardSignalProvider {
                   auctionFetchedAt: cached.fetchedAt,
                 });
               const count = recap
-                ? await this.client.activeAuctions(
-                    id,
-                    displayedFinish,
-                    signal,
-                    false,
-                    matched,
-                  )
+                ? await this.client.activeAuctions(id, displayedFinish, signal, false, matched)
                 : await this.client.activeAuctions(id, displayedFinish, signal);
               const activeAuctions = count > 0;
               publish({
@@ -409,28 +379,19 @@ export class CardSignalProvider {
                     ? {
                         lowestListing: undefined,
                         staleListingPrice:
-                          this.client.peekAuction?.(id, displayedFinish)
-                            ?.stale || undefined,
+                          this.client.peekAuction?.(id, displayedFinish)?.stale || undefined,
                       }
                     : {}),
               });
               ready();
               if (activeAuctions && needListing) {
-                const lowestListing = await this.client.lowestListing(
-                  id,
-                  displayedFinish,
-                  signal,
-                );
+                const lowestListing = await this.client.lowestListing(id, displayedFinish, signal);
                 if (lowestListing !== undefined)
                   publish({
                     lowestListing,
                     staleListingPrice:
-                      this.client.peekAuction?.(id, displayedFinish)?.stale ||
-                      undefined,
-                    auctionFetchedAt: this.client.peekAuction?.(
-                      id,
-                      displayedFinish,
-                    )?.fetchedAt,
+                      this.client.peekAuction?.(id, displayedFinish)?.stale || undefined,
+                    auctionFetchedAt: this.client.peekAuction?.(id, displayedFinish)?.fetchedAt,
                   });
               }
             });
@@ -439,25 +400,15 @@ export class CardSignalProvider {
               if (!(await hasFriendInterests())) return;
               const account = await privateAccount();
               if (!(await hasFriendInterests(account.key))) return;
-              const saved = await this.friendPreferences(
-                account,
-                signal,
-                priority,
-              );
-              if (
-                saved &&
-                [...saved.reminders.values()].some((r) => r.families.length)
-              ) {
+              const saved = await this.friendPreferences(account, signal, priority);
+              if (saved && [...saved.reminders.values()].some((r) => r.families.length)) {
                 signal.throwIfAborted();
                 this.onFriendCardsNeeded?.();
                 const card = await insights();
                 if (card.families)
                   publish({
-                    interestedFriends: matchFriends(
-                      card.families,
-                      saved.friends,
-                      saved.reminders,
-                    ).length,
+                    interestedFriends: matchFriends(card.families, saved.friends, saved.reminders)
+                      .length,
                   });
               }
             });
@@ -468,7 +419,10 @@ export class CardSignalProvider {
             throw error;
           }
           signal.throwIfAborted();
-          if (current.value.activeAuctions && (settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts)) {
+          if (
+            current.value.activeAuctions &&
+            (settings.showLowestListingPriceOverlay || settings.showAuctionBidCounts)
+          ) {
             // The private view may have arrived after the public price in this batch.
             const latest = this.client.peekAuction?.(id, displayedFinish);
             if (latest?.value.lowestListing) publish({ lowestListing: latest.value.lowestListing });

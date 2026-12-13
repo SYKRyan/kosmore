@@ -1,8 +1,4 @@
-import {
-  friendReminderKey,
-  parseFriendReminder,
-  type FriendReminder,
-} from "./friend-reminders";
+import { friendReminderKey, parseFriendReminder, type FriendReminder } from "./friend-reminders";
 import type { CardFamily, Friend } from "./types";
 export interface TradeMatch {
   friend: Friend;
@@ -26,12 +22,8 @@ export function matchFriends(
 ): TradeMatch[] {
   return friends
     .flatMap((friend) => {
-      const saved = new Set(
-        (reminders.get(friend.key)?.families ?? []).map(familyKey),
-      );
-      const matched = families.filter((family) =>
-        saved.has(familyKey(family.name)),
-      );
+      const saved = new Set((reminders.get(friend.key)?.families ?? []).map(familyKey));
+      const matched = families.filter((family) => saved.has(familyKey(family.name)));
       return matched.length ? [{ friend, families: matched }] : [];
     })
     .sort(
@@ -47,18 +39,13 @@ export async function readTradeMatches(
   families: CardFamily[],
   friends: Friend[],
 ): Promise<TradeMatches> {
-  const { reminders, unreadable } = await readFriendPreferences(
-    accountKey,
-    friends,
-  );
+  const { reminders, unreadable } = await readFriendPreferences(accountKey, friends);
   return {
     matches: matchFriends(families, friends, reminders).map((match) => ({
       ...match,
       reminder: reminders.get(match.friend.key)!,
     })),
-    friendsWithPreferences: [...reminders.values()].filter(
-      (r) => r.families.length,
-    ).length,
+    friendsWithPreferences: [...reminders.values()].filter((r) => r.families.length).length,
     unreadable,
   };
 }
@@ -67,10 +54,7 @@ let listening = false;
 export async function hasFriendInterests(account?: string): Promise<boolean> {
   if (!listening && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (
-        area === "local" &&
-        Object.keys(changes).some((key) => key.startsWith("kosmore.friend."))
-      )
+      if (area === "local" && Object.keys(changes).some((key) => key.startsWith("kosmore.friend.")))
         interests = undefined;
     });
     listening = true;
@@ -106,9 +90,7 @@ export async function readFriendPreferences(
   friends: Friend[],
 ): Promise<{ reminders: Map<string, FriendReminder>; unreadable: number }> {
   if (!friends.length) return { reminders: new Map(), unreadable: 0 };
-  const keys = friends.map((friend) =>
-    friendReminderKey(accountKey, friend.key),
-  );
+  const keys = friends.map((friend) => friendReminderKey(accountKey, friend.key));
   const data = await chrome.storage.local.get(keys);
   const reminders = new Map<string, FriendReminder>();
   let unreadable = 0;

@@ -6,9 +6,7 @@ export interface ProfilePlayer extends SocialFriend {
 
 /** Require the rendered profile identity to agree with the route during SPA navigation. */
 export function profilePlayer(doc: Document = document): ProfilePlayer | null {
-  const handle = doc.location.pathname.match(
-    /^\/u\/([a-z0-9_]{1,24})\/?$/i,
-  )?.[1];
+  const handle = doc.location.pathname.match(/^\/u\/([a-z0-9_]{1,24})\/?$/i)?.[1];
   const heading = doc.querySelector<HTMLElement>("main .pf-banner .pf-name");
   const panel = heading?.closest<HTMLElement>(".pf-banner");
   if (
@@ -26,8 +24,7 @@ export function profilePlayer(doc: Document = document): ProfilePlayer | null {
     try {
       const url = new URL(href, doc.location.href);
       const own =
-        url.origin === doc.location.origin &&
-        url.pathname.match(/^\/u\/([a-z0-9_]{1,24})$/i)?.[1];
+        url.origin === doc.location.origin && url.pathname.match(/^\/u\/([a-z0-9_]{1,24})$/i)?.[1];
       if (own) accountHint = handleKey(own);
     } catch {
       /* An invalid navigation link cannot establish an account hint. */

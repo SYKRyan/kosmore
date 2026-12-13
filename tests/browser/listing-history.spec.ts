@@ -1,9 +1,4 @@
-import {
-  test,
-  expect,
-  type BrowserContext,
-  type Worker,
-} from "@playwright/test";
+import { test, expect, type BrowserContext, type Worker } from "@playwright/test";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -75,38 +70,28 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
   const bundle = resolve(process.env.KOSMORE_TEST_BUNDLE ?? "dist");
 
   async function open(existing?: string) {
-    const profile =
-      existing ?? (await mkdtemp(resolve(tmpdir(), "kosmore-history-")));
+    const profile = existing ?? (await mkdtemp(resolve(tmpdir(), "kosmore-history-")));
     if (!existing) profiles.push(profile);
     const context = await launchTestBrowser(profile, {
       channel: "chromium",
       headless: true,
-      args: [
-        "--disable-extensions-except=" + bundle,
-        "--load-extension=" + bundle,
-      ],
+      args: ["--disable-extensions-except=" + bundle, "--load-extension=" + bundle],
     });
     contexts.add(context);
-    const worker =
-      context.serviceWorkers()[0] ??
-      (await context.waitForEvent("serviceworker"));
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
     const calls: string[] = [];
     await context.route("https://kosmora.io/**", (route) => {
       const url = new URL(route.request().url());
       if (!url.pathname.startsWith("/api/"))
         return route.fulfill({
           contentType: "text/html",
-          body: url.pathname.endsWith("/batch")
-            ? sellManyFixture(true)
-            : singleSellFixture(),
+          body: url.pathname.endsWith("/batch") ? sellManyFixture(true) : singleSellFixture(),
         });
       calls.push(url.pathname);
       if (url.pathname === "/api/me") return route.fulfill({ json: me });
       if (url.pathname === "/api/me/auctions")
         return route.fulfill({
-          json: myListingPage([
-            myListing(1, "42", { id: auction, startPrice: "8250000" }),
-          ]),
+          json: myListingPage([myListing(1, "42", { id: auction, startPrice: "8250000" })]),
         });
       if (url.pathname === "/api/auctions")
         return route.fulfill({
@@ -133,14 +118,14 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     });
     await worker.evaluate(
       async ({ port, existing }) => {
-        const { defaultBaseUrl: service } = await fetch(chrome.runtime.getURL("services-config.json")).then(r => r.json());
+        const { defaultBaseUrl: service } = await fetch(
+          chrome.runtime.getURL("services-config.json"),
+        ).then((r) => r.json());
         const state = { oauth: "", offline: false, requests: 0 };
         Object.assign(globalThis, { historyFixture: state });
         chrome.permissions.contains = async () => true;
         chrome.identity.launchWebAuthFlow = async () =>
-          chrome.identity.getRedirectURL("kosmore-services") +
-          "?code=ok&state=" +
-          state.oauth;
+          chrome.identity.getRedirectURL("kosmore-services") + "?code=ok&state=" + state.oauth;
         const original = fetch;
         globalThis.fetch = async (input, init) => {
           const url = String(input);
@@ -185,6 +170,8 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
               showSalesLastSale: false,
               showSalesLowestListing: false,
               salesDiscountEnabled: false,
+              // This fixture rejects all Services routes except personal history.
+              salesCustomPricingEnabled: false,
               showSalesMyLastListing: true,
               pinnedAlbumsEnabled: false,
               showFriendInterestOverlay: false,
@@ -196,9 +183,7 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     );
     const options = await context.newPage();
     await options.goto(
-      "chrome-extension://" +
-        new URL(worker.url()).host +
-        "/options.html#connected-account",
+      "chrome-extension://" + new URL(worker.url()).host + "/options.html#connected-account",
     );
     if (!existing) {
       await options.evaluate(() => {
@@ -206,17 +191,13 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
       });
       await expect(options.getByLabel("KosMore Services API base URL")).toBeHidden();
       await expect(options.getByLabel("Tester invite code")).toBeHidden();
-      await options
-        .getByRole("button", { name: "Connect", exact: true })
-        .click();
+      await options.getByRole("button", { name: "Connect", exact: true }).click();
     }
     await expect(options.getByText("Linked to FixturePlayer.")).toBeVisible();
     return { context, worker, profile, options, calls };
   }
   const requestCount = (worker: Worker) =>
-    worker.evaluate(
-      () => (globalThis as any).historyFixture.requests as number,
-    );
+    worker.evaluate(() => (globalThis as any).historyFixture.requests as number);
   const tick = (worker: Worker) =>
     worker.evaluate(() =>
       chrome.alarms.create("kosmore.listing-history", {
@@ -257,15 +238,14 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     });
     const first = await a.context.newPage();
     await first.goto("https://kosmora.io/market/sell");
-    await expect(
-      first.getByRole("button", { name: "Verify account" }),
-    ).toBeVisible();
+    await expect(first.getByRole("button", { name: "Verify account" })).toBeVisible();
     expect(a.calls).toEqual([]);
-    await first.getByRole("button", { name: "Verify account" }).click();
-    await expect(first.getByText("My Last Listing: $4")).toBeVisible();
+    // Go offline before verification can start uploading the imported record.
     await a.worker.evaluate(() => {
       (globalThis as any).historyFixture.offline = true;
     });
+    await first.getByRole("button", { name: "Verify account" }).click();
+    await expect(first.getByText("My Last Listing: $4")).toBeVisible();
     await first.evaluate(async (copy) => {
       await fetch("/api/auctions", {
         method: "POST",
@@ -285,26 +265,22 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     await gameA.goto("https://kosmora.io/market/sell");
     await tick(a.worker);
     await expect.poll(() => rows.size).toBe(2);
-    expect([...rows.values()].map((r) => r.startPrice).sort()).toEqual([
-      "4000000",
-      "8250000",
-    ]);
+    expect([...rows.values()].map((r) => r.startPrice).sort()).toEqual(["4000000", "8250000"]);
     const b = await open();
     const gameB = await b.context.newPage();
     await expect.poll(() => requestCount(b.worker)).toBeGreaterThan(0);
     const counts = await requestCount(b.worker);
     await gameB.goto("https://kosmora.io/market/sell/batch");
-    await expect(
-      gameB.getByRole("button", { name: "Verify account" }).first(),
-    ).toBeVisible();
+    await expect(gameB.getByRole("button", { name: "Verify account" }).first()).toBeVisible();
     expect(b.calls).toEqual([]);
     expect(await requestCount(b.worker)).toBe(counts);
     await gameB.getByRole("button", { name: "Verify account" }).first().click();
     await expect(gameB.getByText("My Last Listing: $8.25")).toBeVisible();
+    const verifiedRequests = await requestCount(b.worker);
     const native = [...b.calls];
     await gameB.evaluate(() => window.dispatchEvent(new Event("focus")));
     expect(b.calls).toEqual(native);
-    expect(await requestCount(b.worker)).toBe(counts);
+    expect(await requestCount(b.worker)).toBe(verifiedRequests);
     // The game now shows the original auction as expired. The captured starting price survives.
     await gameB.evaluate(async () => {
       await fetch("/api/me/auctions").then((r) => r.json());
@@ -332,12 +308,8 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     await expect(gameB.getByText("My Last Listing: $9.5")).toBeVisible();
     await expect(gameB.getByText(/No recorded listing/)).toBeVisible();
     a.options.once("dialog", (d) => d.accept());
-    await a.options
-      .getByRole("button", { name: "Erase synced listing history" })
-      .click();
-    await expect(
-      a.options.getByText(/Synced listing history erased/),
-    ).toBeVisible();
+    await a.options.getByRole("button", { name: "Erase synced listing history" }).click();
+    await expect(a.options.getByText(/Synced listing history erased/)).toBeVisible();
     expect(rows.size).toBe(0);
     await b.worker.evaluate(() => {
       (globalThis as any).historyFixture.offline = false;
@@ -348,9 +320,7 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     expect(rows.size).toBe(0);
   } finally {
     for (const ctx of contexts) await ctx.close();
-    await Promise.all(
-      profiles.map((p) => rm(p, { recursive: true, force: true })),
-    );
+    await Promise.all(profiles.map((p) => rm(p, { recursive: true, force: true })));
     server.closeAllConnections();
     server.close();
   }

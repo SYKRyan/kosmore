@@ -1,6 +1,12 @@
 import { namedColors } from "./highlight-colors";
 import { compile, isScriptTrivia, tokens } from "./expressions";
-import { clearOperations, functions, pricingVariables, highlightVariables, type Catalog } from "./expression-values";
+import {
+  clearOperations,
+  functions,
+  pricingVariables,
+  highlightVariables,
+  type Catalog,
+} from "./expression-values";
 import type { PricingPolicy } from "./pricing-policies";
 
 export interface PricingFunction {
@@ -11,8 +17,7 @@ export interface PricingFunction {
 }
 
 export function readFunctions(value: unknown): PricingFunction[] {
-  if (!Array.isArray(value))
-    throw new Error("Expected a list of pricing functions.");
+  if (!Array.isArray(value)) throw new Error("Expected a list of pricing functions.");
   const names = new Set<string>();
   return value.map((item) => {
     if (
@@ -23,11 +28,8 @@ export function readFunctions(value: unknown): PricingFunction[] {
       item.name in clearOperations ||
       /^(if|else|return|true|false|null|Card|CurrentPrice)$/.test(item.name)
     )
-      throw new Error(
-        "Use a callable function name distinct from built-in names and keywords.",
-      );
-    if (names.has(item.name))
-      throw new Error("Duplicate function name: " + item.name);
+      throw new Error("Use a callable function name distinct from built-in names and keywords.");
+    if (names.has(item.name)) throw new Error("Duplicate function name: " + item.name);
     names.add(item.name);
     if (
       !["boolean", "decimal", "text"].includes(item.returns) ||
@@ -47,18 +49,28 @@ export function readFunctions(value: unknown): PricingFunction[] {
 // Older libraries could use these names for their own zero-argument functions.
 export function readPortableFunctions(value: unknown) {
   const names = new Map<string, string>();
-  if (!Array.isArray(value)) return {definitions: readFunctions(value), names};
-  const reserved = new Set(value.map(item => item?.name));
+  if (!Array.isArray(value)) return { definitions: readFunctions(value), names };
+  const reserved = new Set(value.map((item) => item?.name));
   for (const name of ["Percentage", "ClearAll", ...Object.keys(namedColors)]) {
     if (!reserved.has(name)) continue;
     let suffix = 2;
     while (reserved.has(name + "_" + suffix)) suffix++;
     names.set(name, name + "_" + suffix);
   }
-  const definitions = readFunctions(names.size ? value.map(fn =>
-    typeof fn?.source === "string" ? {...fn, name: names.get(fn.name) ?? fn.name,
-      source: rewriteCalls(fn.source, names, true)} : fn) : value);
-  return {definitions, names};
+  const definitions = readFunctions(
+    names.size
+      ? value.map((fn) =>
+          typeof fn?.source === "string"
+            ? {
+                ...fn,
+                name: names.get(fn.name) ?? fn.name,
+                source: rewriteCalls(fn.source, names, true),
+              }
+            : fn,
+        )
+      : value,
+  );
+  return { definitions, names };
 }
 
 // Compile signatures first so that definition order never determines which calls resolve.
@@ -80,18 +92,18 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
   function visit(name: string) {
     if (dependencies.has(name)) return;
     if (visiting.has(name))
-      throw new Error(
-        "Circular function call: " + [...visiting, name].join(" → "),
-      );
+      throw new Error("Circular function call: " + [...visiting, name].join(" → "));
     visiting.add(name);
     const fn = byName.get(name)!;
     let compiled;
     try {
-      compiled = compile(fn.source, { ...catalog, fields: allFields, returns: fn.returns, scriptKind: "function" });
-      if (
-        !compiled.body.length ||
-        !tokens(fn.source).some((token) => token.text === "return")
-      )
+      compiled = compile(fn.source, {
+        ...catalog,
+        fields: allFields,
+        returns: fn.returns,
+        scriptKind: "function",
+      });
+      if (!compiled.body.length || !tokens(fn.source).some((token) => token.text === "return"))
         throw new Error("Add a return statement.");
     } catch (error) {
       throw new Error("Function “" + name + "” — " + (error as Error).message);
@@ -100,10 +112,12 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
     for (const call of calls) {
       visit(call);
       compiled.writesVariables ||= catalog.functions[call].script!.writesVariables;
-      for (const field of catalog.functions[call].script!.fields)
-        compiled.fields.add(field);
+      for (const field of catalog.functions[call].script!.fields) compiled.fields.add(field);
     }
-    if (compiled.fields.has("HighlightColor") && Object.keys(pricingVariables).some(key => compiled.fields.has(key)))
+    if (
+      compiled.fields.has("HighlightColor") &&
+      Object.keys(pricingVariables).some((key) => compiled.fields.has(key))
+    )
       throw new Error("Function “" + name + "” mixes pricing and highlight variables.");
     catalog.functions[name].script = compiled;
     visiting.delete(name);
@@ -114,7 +128,8 @@ export function functionLibrary(base: Catalog, definitions: PricingFunction[]) {
 
   for (const fn of ordered) {
     const used = catalog.functions[fn.name].script!.fields;
-    if ([...used].some(field => !Object.hasOwn(base.fields, field))) delete catalog.functions[fn.name];
+    if ([...used].some((field) => !Object.hasOwn(base.fields, field)))
+      delete catalog.functions[fn.name];
   }
 
   function bundle(roots: Iterable<string>) {
@@ -138,12 +153,14 @@ export function rewriteCalls(
 ) {
   if (!names.size) return source;
   const code = tokens(source);
-  let next = "", following = "";
+  let next = "",
+    following = "";
   for (let i = code.length - 1; i >= 0; i--) {
     const token = code[i];
     if (isScriptTrivia(token.text)) continue;
     const original = token.text;
-    if (next === "(" && (!zeroArgumentsOnly || following === ")")) token.text = names.get(original) ?? original;
+    if (next === "(" && (!zeroArgumentsOnly || following === ")"))
+      token.text = names.get(original) ?? original;
     following = next;
     next = original;
   }
@@ -192,18 +209,11 @@ export function mergeFunctions(
       // A previously imported copy can survive even if a lower suffix was deleted.
       const suffixPattern = new RegExp("^" + name + "_[0-9]+$");
       const previous = local.find(
-        (entry) =>
-          suffixPattern.test(entry.name) &&
-          !reserved.has(entry.name) &&
-          matches(entry),
+        (entry) => suffixPattern.test(entry.name) && !reserved.has(entry.name) && matches(entry),
       );
       if (previous) name = previous.name;
       else {
-        for (
-          let suffix = 2;
-          taken.has(name) || (name !== fn.name && reserved.has(name));
-          suffix++
-        )
+        for (let suffix = 2; taken.has(name) || (name !== fn.name && reserved.has(name)); suffix++)
           name = fn.name + "_" + suffix;
         const added = { ...fn, name, source };
         definitions.push(added);
@@ -215,17 +225,12 @@ export function mergeFunctions(
   return { definitions, names };
 }
 
-export function validatePolicyFunctions(
-  policy: PricingPolicy,
-  catalog: Catalog,
-) {
+export function validatePolicyFunctions(policy: PricingPolicy, catalog: Catalog) {
   for (const rule of policy.rules) {
     try {
       compile(rule.expression?.source ?? "", catalog);
     } catch (error) {
-      throw new Error(
-        policy.name + " / " + rule.name + " — " + (error as Error).message,
-      );
+      throw new Error(policy.name + " / " + rule.name + " — " + (error as Error).message);
     }
   }
 }

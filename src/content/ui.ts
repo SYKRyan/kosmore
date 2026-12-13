@@ -8,11 +8,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   if (text !== undefined) e.textContent = text;
   return e;
 }
-export function button(
-  text: string,
-  action: () => void,
-  className = "",
-): HTMLButtonElement {
+export function button(text: string, action: () => void, className = ""): HTMLButtonElement {
   const b = el("button", className, text);
   b.type = "button";
   b.addEventListener("click", action);

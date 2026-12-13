@@ -1,9 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  localSaleStatus,
-  updateSaleChanges,
-  type SaleChange,
-} from "../../src/shared/sale-status";
+import { localSaleStatus, updateSaleChanges, type SaleChange } from "../../src/shared/sale-status";
 import { auction } from "../fixtures/auctions";
 
 it("replays confirmed changes against the private snapshot and yields to a newer refresh", () => {
@@ -18,9 +14,7 @@ it("replays confirmed changes against the private snapshot and yields to a newer
   const cancel: SaleChange = { auctionId: id, at: now - 10, kind: "canceled" };
   const changes = updateSaleChanges({}, [cancel, list, list], []);
   expect(localSaleStatus(changes, "42", { at: now - 30, count: 1 })).toBe(true);
-  expect(localSaleStatus(changes, "42", { at: now - 15, count: 1 })).toBe(
-    false,
-  );
+  expect(localSaleStatus(changes, "42", { at: now - 15, count: 1 })).toBe(false);
   expect(localSaleStatus(changes, "42", { at: now - 15, count: 2 })).toBe(true);
   expect(localSaleStatus(changes, "42", { at: now, count: 2 })).toBeUndefined();
   expect(localSaleStatus(changes, "43")).toBeUndefined();

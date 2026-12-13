@@ -1,3 +1,4 @@
+import { retryDelay } from "./shared/retry-delay";
 import type { SaleChange } from "./shared/sale-status";
 import {
   validRecordedListing,
@@ -76,11 +77,7 @@ export class ListingHistorySync {
         return this.serial(async () => {
           const pull = this.queued.get(link.scope)!;
           this.queued.delete(link.scope);
-          if (
-            (this.retry.get(link.scope) ?? 0) > Date.now() ||
-            link.signal.aborted
-          )
-            return;
+          if ((this.retry.get(link.scope) ?? 0) > Date.now() || link.signal.aborted) return;
           await this.sync(link, pull);
         });
       })
@@ -92,9 +89,7 @@ export class ListingHistorySync {
   }
 
   async knownSubjects(handle: string, changes: SaleChange[]) {
-    const missing = changes.filter(
-      (row) => !row.subjectId && (row.copyId || row.relistOf),
-    );
+    const missing = changes.filter((row) => !row.subjectId && (row.copyId || row.relistOf));
     if (!missing.length) return [];
     const link = await this.link();
     const matches = link?.handle === handle;
@@ -110,22 +105,14 @@ export class ListingHistorySync {
   async latest(handle: string, subject: string) {
     const link = await this.link();
     const matches = link?.handle === handle;
-    const result = await this.store.latest(
-      handle,
-      matches ? link.scope : undefined,
-      subject,
-    );
+    const result = await this.store.latest(handle, matches ? link.scope : undefined, subject);
     if (matches) link.signal.throwIfAborted();
     if (!result) return;
     const { id, subjectId, startPrice, submittedAt, copyId } = result;
     return { id, subjectId, startPrice, submittedAt, copyId };
   }
 
-  async record(
-    handle: string,
-    records: RecordedListing[],
-    receipts: ListingReceipt[] = [],
-  ) {
+  async record(handle: string, records: RecordedListing[], receipts: ListingReceipt[] = []) {
     const link = await this.link().catch(() => undefined);
     await this.store.capture(
       handle,
@@ -142,29 +129,15 @@ export class ListingHistorySync {
     return resolved;
   }
 
-  private async checked(
-    link: HistoryLink,
-    route: string,
-    method?: string,
-    body?: unknown,
-  ) {
+  private async checked(link: HistoryLink, route: string, method?: string, body?: unknown) {
     link.signal.throwIfAborted();
     const response = await link.request(route, method, body);
     link.signal.throwIfAborted();
     if (!response.ok) {
-      const delay = Number(response.headers.get("Retry-After"));
-      if (
-        response.status === 429 ||
-        response.status === 503 ||
-        response.status === 404
-      )
-        this.retry.set(
-          link.scope,
-          Date.now() + Math.max(300, Number.isFinite(delay) ? delay : 0) * 1000,
-        );
-      throw new Error(
-        "Listing history is unavailable (HTTP " + response.status + ").",
-      );
+      const delay = retryDelay(response.headers.get("Retry-After"));
+      if (response.status === 429 || response.status === 503 || response.status === 404)
+        this.retry.set(link.scope, Date.now() + Math.max(300_000, delay));
+      throw new Error("Listing history is unavailable (HTTP " + response.status + ").");
     }
     return response;
   }
@@ -189,20 +162,17 @@ export class ListingHistorySync {
     let changed = false;
     do {
       const params = new URLSearchParams({ after: String(current.cursor) });
-      if (current.generation !== undefined)
-        params.set("generation", String(current.generation));
+      if (current.generation !== undefined) params.set("generation", String(current.generation));
       const response = await this.checked(link, path + "/changes?" + params);
       const page = parsePage(await response.json());
       if (
         page.hasMore &&
         (!page.records.length ||
-          (page.generation === current.generation &&
-            page.cursor <= current.cursor))
+          (page.generation === current.generation && page.cursor <= current.cursor))
       )
         throw new Error("Listing history cursor did not advance.");
       link.signal.throwIfAborted();
-      changed =
-        (await this.store.apply(link.scope, link.handle, page)) || changed;
+      changed = (await this.store.apply(link.scope, link.handle, page)) || changed;
       current = await this.store.state(link.scope);
       if (!page.hasMore) break;
     } while (!link.signal.aborted);
@@ -212,8 +182,7 @@ export class ListingHistorySync {
 
   private async sync(link: HistoryLink, pull: boolean) {
     let current = await this.store.state(link.scope);
-    if (pull || current.generation === undefined)
-      current = await this.pull(link);
+    if (pull || current.generation === undefined) current = await this.pull(link);
     while (!link.signal.aborted) {
       const pending = await this.store.pending(link.handle, current.uploaded);
       if (!pending.length) return;
@@ -247,18 +216,11 @@ export class ListingHistorySync {
   erase(expectedPlayer: string, expectedBase: string) {
     return this.serial(async () => {
       const link = await this.link();
-      if (
-        !link ||
-        link.scope !== JSON.stringify([expectedBase, expectedPlayer])
-      )
+      if (!link || link.scope !== JSON.stringify([expectedBase, expectedPlayer]))
         throw new Error("The linked Services account changed.");
       let info = await this.store.state(link.scope);
       if (info.generation === undefined) info = await this.pull(link);
-      const response = await this.checked(
-        link,
-        path + "?generation=" + info.generation,
-        "DELETE",
-      );
+      const response = await this.checked(link, path + "?generation=" + info.generation, "DELETE");
       const reset = await response.json();
       if (
         !integer(reset.generation) ||

@@ -38,9 +38,7 @@ export function snapshotOverlays(s: ViewOverlaySettings): ViewOverlaySettings {
     collectionWarningThreshold: s.collectionWarningThreshold,
   } as ViewOverlaySettings;
 }
-export function readOverlayOverride(
-  raw: unknown,
-): ViewOverlayOverride | undefined {
+export function readOverlayOverride(raw: unknown): ViewOverlayOverride | undefined {
   if (
     !raw ||
     typeof raw !== "object" ||
@@ -50,8 +48,12 @@ export function readOverlayOverride(
   )
     return;
   if (!raw.settings || typeof raw.settings !== "object") return;
-  const s = { showCustomHighlights: false, collectionShowHighlights: false, collectionHighlightPolicy: "",
-    ...raw.settings } as ViewOverlaySettings;
+  const s = {
+    showCustomHighlights: false,
+    collectionShowHighlights: false,
+    collectionHighlightPolicy: "",
+    ...raw.settings,
+  } as ViewOverlaySettings;
   if (
     typeof s.collectionHighlightPolicy !== "string" ||
     !overlayKeys.every((k) => typeof s[k] === "boolean") ||

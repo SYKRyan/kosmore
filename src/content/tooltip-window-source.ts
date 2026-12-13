@@ -78,7 +78,9 @@ export class TooltipWindowSource {
   get displayedContext() {
     return this.port ? this.selection?.context : null;
   }
-  get connected() { return !!this.port; }
+  get connected() {
+    return !!this.port;
+  }
   sendShortcut(key: string) {
     if (!this.port || (key !== "Escape" && !this.shortcutKeys.has(key))) return false;
     this.port.postMessage({ event: "shortcut", key });
@@ -93,8 +95,10 @@ export class TooltipWindowSource {
     if (!opening && context && this.displays(context)) return;
     this.invalidate();
     const token = crypto.randomUUID();
-    const instance = opening && this.settings(context).popOutMode === "pictureInPicture"
-      ? crypto.randomUUID() : undefined;
+    const instance =
+      opening && this.settings(context).popOutMode === "pictureInPicture"
+        ? crypto.randomUUID()
+        : undefined;
     const pip = instance && opening ? await this.pip.open(opening, instance) : undefined;
     const revision = this.revision;
     this.selection = { context, tab, manualCopy, token, url: location.href };
@@ -129,6 +133,11 @@ export class TooltipWindowSource {
     this.port?.postMessage({ event });
     if (event === "refreshCard" || event === "friends") this.refreshSignals?.();
   }
+  private pushValidation?: () => void;
+  validation(ids: ReadonlySet<string>) {
+    const card = this.selection?.context;
+    if (card && ids.has(card.subjectId)) this.pushValidation?.();
+  }
   private cleanup?: () => void;
   private connect(port: chrome.runtime.Port, selection: Selection) {
     this.port?.disconnect();
@@ -143,6 +152,7 @@ export class TooltipWindowSource {
       if (this.port === port) {
         this.shortcutKeys.clear();
         this.port = undefined;
+        this.pushValidation = undefined;
         this.refreshSignals = undefined;
         this.cleanup = undefined;
       }
@@ -167,6 +177,7 @@ export class TooltipWindowSource {
         }
       return { auctions, histories };
     }
+    this.pushValidation = () => send({ event: "validation", value: cachedMarket() });
     const snapshot: TooltipSelection = {
       card: context ? cardDetails(context) : null,
       settings: this.settings(context),
@@ -254,7 +265,11 @@ export class TooltipWindowSource {
           send({
             id: message.id,
             value,
-            ...(id && req.op === "history" && { stale: client.peekHistory(id, req.finish)?.stale }),
+            ...(id &&
+              req.op === "history" && {
+                history: client.peekHistory(id, req.finish),
+                stale: client.peekHistory(id, req.finish)?.stale,
+              }),
             ...(id &&
               (req.op === "activeAuctions" || req.op === "lowestListing") && {
                 auction: client.peekAuction(id, req.finish),

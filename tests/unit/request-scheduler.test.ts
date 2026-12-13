@@ -1,33 +1,21 @@
 import { expect, it } from "vitest";
-import {
-  RequestScheduler,
-  setRequestPriority,
-} from "../../src/shared/request-scheduler";
+import { RequestScheduler, setRequestPriority } from "../../src/shared/request-scheduler";
 
 it("reserves capacity for user interactions during background loading", async () => {
   const scheduler = new RequestScheduler(3);
-  const background = setRequestPriority(
-    new AbortController().signal,
-    "background",
-  );
+  const background = setRequestPriority(new AbortController().signal, "background");
   const releases: (() => void)[] = [];
   const starts: string[] = [];
   const load = (name: string) => async () => {
     starts.push(name);
     await new Promise<void>((resolve) => releases.push(resolve));
   };
-  const tasks = ["a", "b", "c"].map((key) =>
-    scheduler.run(key, background, load(key)),
-  );
+  const tasks = ["a", "b", "c"].map((key) => scheduler.run(key, background, load(key)));
   await Promise.resolve();
   expect(starts).toEqual(["a", "b"]);
-  const click = scheduler.run(
-    "click",
-    new AbortController().signal,
-    async () => {
-      starts.push("click");
-    },
-  );
+  const click = scheduler.run("click", new AbortController().signal, async () => {
+    starts.push("click");
+  });
   await click;
   expect(starts).toEqual(["a", "b", "click"]);
   releases.shift()!();
@@ -116,9 +104,7 @@ it("serves an expedited read next without adding one", async () => {
     starts.push(name);
     await new Promise<void>((resolve) => releases.push(resolve));
   };
-  const tasks = ["a", "b", "c", "d"].map((key) =>
-    scheduler.run(key, signal, load(key)),
-  );
+  const tasks = ["a", "b", "c", "d"].map((key) => scheduler.run(key, signal, load(key)));
   await Promise.resolve();
   expect(starts).toEqual(["a"]);
   scheduler.expedite("d");

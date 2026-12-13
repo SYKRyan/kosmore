@@ -1,7 +1,4 @@
-import {
-  readOverlayOverride,
-  type ViewOverlayOverride,
-} from "./collection-overlay-settings";
+import { readOverlayOverride, type ViewOverlayOverride } from "./collection-overlay-settings";
 import { readTooltipOverride, type ViewTooltipOverride } from "./collection-tooltip-settings";
 import { validShortcutCode, type Shortcut } from "./hotkeys";
 
@@ -31,14 +28,7 @@ export const collectionChoices: Record<string, Record<string, string>> = {
     median: "Median price",
   },
 };
-export const rarities = [
-  "Common",
-  "Uncommon",
-  "Rare",
-  "Epic",
-  "Legendary",
-  "Mythic",
-];
+export const rarities = ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"];
 export const collectionFields: Record<string, string> = {
   sort: "Sort by",
   rarity: "Rarity",
@@ -85,29 +75,22 @@ export interface ViewList {
 }
 export type CollectionAccounts = Record<string, ViewList>;
 export const emptyViews = (): ViewList => ({ views: [], last: null });
-export function accountViews(
-  accounts: CollectionAccounts,
-  key: string,
-): ViewList {
+export function accountViews(accounts: CollectionAccounts, key: string): ViewList {
   return Object.hasOwn(accounts, key) ? accounts[key] : emptyViews();
 }
 export function preferredView(list: ViewList) {
   return (
-    list.views.find((v) => v.enabled && v.id === list.last) ??
-    list.views.find((v) => v.enabled)
+    list.views.find((v) => v.enabled && v.id === list.last) ?? list.views.find((v) => v.enabled)
   );
 }
-export function filterValues(
-  input: Record<string, unknown>,
-): Record<string, string> {
+export function filterValues(input: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of Object.keys(collectionFields)) {
     const value = input[key];
     if (typeof value !== "string" || !value) continue;
     if (key === "rarity") {
       const values = rarities.filter((r) => value.split(",").includes(r));
-      if (values.length && values.length < rarities.length)
-        out[key] = values.join(",");
+      if (values.length && values.length < rarities.length) out[key] = values.join(",");
     } else if (
       key === "q" ||
       (["domain", "family"].includes(key) && /^[\w.:-]{1,80}$/.test(value)) ||
@@ -123,18 +106,14 @@ export function appliedFilters(search: string, account: string) {
     return filterValues(Object.fromEntries(url));
   try {
     const prefs = JSON.parse(
-      localStorage.getItem("kosmora.ui.u." + account + ".collection.filters") ??
-        "{}",
+      localStorage.getItem("kosmora.ui.u." + account + ".collection.filters") ?? "{}",
     );
     return filterValues({ ...prefs, q: "" });
   } catch {
     return {};
   }
 }
-export function viewPath(
-  view: Pick<CollectionView, "filters" | "includeSearch">,
-  expert: boolean,
-) {
+export function viewPath(view: Pick<CollectionView, "filters" | "includeSearch">, expert: boolean) {
   const values = filterValues(view.filters);
   if (!view.includeSearch) delete values.q;
   if (values.sort === "median" && !expert) delete values.sort;
@@ -154,16 +133,11 @@ export function matchesView(
   };
   return (
     normalize(
-      Object.fromEntries(
-        new URL(viewPath(view, expert), "https://kosmora.io").searchParams,
-      ),
+      Object.fromEntries(new URL(viewPath(view, expert), "https://kosmora.io").searchParams),
     ) === normalize(filters)
   );
 }
-export function readCollections(
-  raw: unknown,
-  strict = false,
-): CollectionAccounts {
+export function readCollections(raw: unknown, strict = false): CollectionAccounts {
   const result: CollectionAccounts = Object.create(null);
   if (raw === undefined) return result;
   const invalid = () => {
@@ -197,11 +171,7 @@ export function readCollections(
         continue;
       }
       const filters = filterValues(v.filters);
-      if (
-        strict &&
-        Object.keys(v.filters).some((k) => filters[k] !== v.filters[k])
-      )
-        invalid();
+      if (strict && Object.keys(v.filters).some((k) => filters[k] !== v.filters[k])) invalid();
       if (!v.includeSearch) delete filters.q;
       const view: CollectionView = {
         id: v.id,
@@ -211,8 +181,7 @@ export function readCollections(
         filters,
       };
       if (v.icon !== undefined) {
-        if (typeof v.icon === "string" && /^[a-z0-9_]{1,100}$/.test(v.icon))
-          view.icon = v.icon;
+        if (typeof v.icon === "string" && /^[a-z0-9_]{1,100}$/.test(v.icon)) view.icon = v.icon;
         else invalid();
       }
       if (v.tooltip !== undefined) {
@@ -262,8 +231,7 @@ export function hasExpertEye(
         rank.options?.some(
           (option) =>
             option.id === rank.owned &&
-            (option.power === "expert_eye" ||
-              (!option.power && option.id === "trader.4a")),
+            (option.power === "expert_eye" || (!option.power && option.id === "trader.4a")),
         ),
       ),
     )

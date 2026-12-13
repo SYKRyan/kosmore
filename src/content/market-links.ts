@@ -4,21 +4,11 @@ export function marketSearchPath(name: string): string {
 
 export function isolateMarketControl(link: HTMLElement): void {
   // These links can sit inside a card link or a native multi-select surface.
-  for (const type of [
-    "pointerdown",
-    "pointerup",
-    "mousedown",
-    "mouseup",
-    "dblclick",
-    "auxclick",
-  ])
+  for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "dblclick", "auxclick"])
     link.addEventListener(type, (event) => event.stopPropagation());
   for (const type of ["keydown", "keyup"])
     link.addEventListener(type, (event) => {
-      if (
-        (event as KeyboardEvent).key === "Enter" ||
-        (event as KeyboardEvent).key === " "
-      )
+      if ((event as KeyboardEvent).key === "Enter" || (event as KeyboardEvent).key === " ")
         event.stopPropagation();
     });
 }

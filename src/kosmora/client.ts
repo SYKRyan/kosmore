@@ -1,9 +1,16 @@
+import { transferReceipt } from "../shared/transfer-receipt";
+import { resolveMarket, mergeSample, type Sample } from "../shared/market-resolver";
+import { measure, type NativeFeature } from "../shared/diagnostics";
+import type { GridCount } from "../shared/collection-ownership";
+import type { FactMessage } from "../shared/game-observations";
+import { ALBUM_WRITE } from "../shared/game-observations";
+import { FAMILIES_TTL, FRIENDS_TTL, type NativeReadCache } from "../shared/native-read-cache";
 import {
-  FAMILIES_TTL,
-  FRIENDS_TTL,
-  type NativeReadCache,
-} from "../shared/native-read-cache";
-import { CardNotFoundError, validCardId, type CardView, type ServicesListing } from "../shared/services";
+  CardNotFoundError,
+  validCardId,
+  type CardView,
+  type ServicesListing,
+} from "../shared/services";
 import {
   localSaleStatus,
   mostBidListing,
@@ -22,24 +29,20 @@ import { validFinish } from "../shared/sale-status";
 import { validRecordedListing, type ListingReceipt, type RecordedListing } from "./listing-capture";
 import { ReadCache } from "../shared/cache";
 import { AlbumCache, membershipAge } from "../shared/album-cache";
-import {
-  RequestScheduler,
-  requestPriority,
-  setRequestPriority,
-} from "../shared/request-scheduler";
+import { requestPriority, setRequestPriority } from "../shared/request-scheduler";
 import { cachedFamilies, parseFamilyChoices } from "./families";
-import {
-  parseFamilyCounts,
-  parseFamilyCountsPage,
-  parseMilestones,
-} from "./fusion";
+import { parseFamilyCounts, parseFamilyCountsPage, parseMilestones } from "./fusion";
 import { parseFriends } from "./friends";
 import { openingCopy } from "../shared/observed-copies";
 import { availableCopy, newestCopies } from "../shared/owned-copies";
 import {
   parseInterestPage,
   interestCounts,
-  addInterestPage, completeInterestPages, interestQuery, wholeFamilyPages, type InterestPages,
+  addInterestPage,
+  completeInterestPages,
+  interestQuery,
+  wholeFamilyPages,
+  type InterestPages,
   type InterestEntry,
 } from "./trade-interest";
 import {
@@ -58,7 +61,8 @@ import type {
   Account,
   Album,
   AlbumAddResult,
-  CardContext, Settings,
+  CardContext,
+  Settings,
   CardInsights,
   KosmoraClient,
   OpeningCard,
@@ -78,24 +82,21 @@ import {
   subjectId,
   uuid,
 } from "./contracts";
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    public status = 0,
-    public retryAt = 0,
-    public rateLimitRequestStartedAt = 0,
-  ) {
-    super(message);
-  }
-}
+export { ApiError } from "./native-transport";
+import { ApiError, NativeTransport, documentTransport } from "./native-transport";
 export interface BatchSalePrices {
   prices: Map<Finish, { history?: MarketHistory; lowestListing?: AuctionPrice }>;
   stale: boolean;
   fetchedAt?: number;
 }
 function definitiveWriteFailure(error: unknown) {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500 &&
-    error.status !== 408 && error.status !== 409;
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 409
+  );
 }
 export class GameClient implements KosmoraClient {
   private reads = new ReadCache(40, 300_000);
@@ -103,10 +104,18 @@ export class GameClient implements KosmoraClient {
   private pendingViews = new Map<string, Promise<Record<string, CardView>>>();
   private cardViews = new Map<string, CardView>();
   private privateViews = new Map<string, CardView>();
-  private summaries = new WeakMap<CardView, Map<Finish, {
-    mine?: CardView; changes?: SaleChanges; native?: SaleBaseline;
-    value: NonNullable<ReturnType<typeof summarizeAuctions>>;
-  }>>();
+  private summaries = new WeakMap<
+    CardView,
+    Map<
+      Finish,
+      {
+        mine?: CardView;
+        changes?: SaleChanges;
+        native?: SaleBaseline;
+        value: NonNullable<ReturnType<typeof summarizeAuctions>>;
+      }
+    >
+  >();
   private observedAuctions = new Map<string, PersonalListing>();
   private observedOwners = new Map<string, string>();
   private observedCards = new Map<string, CardInsights>();
@@ -126,33 +135,36 @@ export class GameClient implements KosmoraClient {
     }
     for (const [id, copies] of Object.entries(cache?.copies ?? {}))
       this.observeSaleBaseline(id, nativeSaleBaseline(copies));
-    for (const id of this.saleChanges.keys())
-      this.shareListedCopies(id, cache?.copies[id]?.at);
+    for (const id of this.saleChanges.keys()) this.shareListedCopies(id, cache?.copies[id]?.at);
   }
   private shareListedCopies(id: string, savedAt = 0) {
     const baseline = this.nativeSaleBaselines.get(id);
-    if (!this.lastAccount || !baseline?.auctionIds || baseline.at < this.verifiedSince || baseline.at <= savedAt)
+    if (
+      !this.lastAccount ||
+      !baseline?.auctionIds ||
+      baseline.at < this.verifiedSince ||
+      baseline.at <= savedAt
+    )
       return;
-    void this.listingRequest(
-      "listingCopiesObserved",
-      this.lastAccount.key,
-      id,
-      undefined,
-      {
-        copies: { at: baseline.at, auctionIds: [...baseline.auctionIds], finishes: baseline.finishes },
+    void this.listingRequest("listingCopiesObserved", this.lastAccount.key, id, undefined, {
+      copies: {
+        at: baseline.at,
+        auctionIds: [...baseline.auctionIds],
+        finishes: baseline.finishes,
       },
-    ).catch(() => {});
+    }).catch(() => {});
   }
   saleStatus(id: string, finish?: Finish) {
     if (!this.lastAccount) return;
     const now = Date.now();
-    const stored = finish ? this.finishBaseline(this.privateViews.get(id), finish, now) : this.saleBaselines.get(id);
+    const stored = finish
+      ? this.finishBaseline(this.privateViews.get(id), finish, now)
+      : this.saleBaselines.get(id);
     const observed = this.nativeSaleBaselines.get(id);
     const scoped = finish ? this.finishBaseline(observed, finish, now) : observed;
     const service = stored && (stored.until ?? Infinity) > now ? stored : undefined;
     const native = scoped && (scoped.until ?? Infinity) > now ? scoped : undefined;
-    const baseline =
-      native && native.at >= (service?.at ?? 0) ? native : service;
+    const baseline = native && native.at >= (service?.at ?? 0) ? native : service;
     const changes = this.saleChanges.get(id);
     return (
       (changes && localSaleStatus(changes, id, baseline, now, native, finish)) ??
@@ -167,36 +179,43 @@ export class GameClient implements KosmoraClient {
     let baseline: SaleBaseline;
     if ("stale" in source) {
       if (!source.listings || (source.listingsUntil ?? 0) <= now) return;
-      const rows = source.listings.filter(row => row.finish === finish && Date.parse(row.endsAt) > now);
-      baseline = { at: source.listingsAsOf ?? 0, count: rows.length, topListing: mostBidListing(rows),
-        until: Math.min(source.listingsUntil!, ...rows.map(row => Date.parse(row.endsAt))) };
+      const rows = source.listings.filter(
+        (row) => row.finish === finish && Date.parse(row.endsAt) > now,
+      );
+      baseline = {
+        at: source.listingsAsOf ?? 0,
+        count: rows.length,
+        topListing: mostBidListing(rows),
+        until: Math.min(source.listingsUntil!, ...rows.map((row) => Date.parse(row.endsAt))),
+      };
     } else {
       if (!source.finishes || !source.auctionIds || (source.until ?? 0) <= now) return;
-      const ids = new Set([...source.auctionIds].filter(id => source.finishes?.[id] === finish));
-      if (!ids.size && [...source.auctionIds].some(id => !source.finishes?.[id])) return;
+      const ids = new Set([...source.auctionIds].filter((id) => source.finishes?.[id] === finish));
+      if (!ids.size && [...source.auctionIds].some((id) => !source.finishes?.[id])) return;
       baseline = { ...source, count: ids.size, auctionIds: ids };
     }
-    if (!finishes) this.finishBaselines.set(source, finishes = new Map());
+    if (!finishes) this.finishBaselines.set(source, (finishes = new Map()));
     finishes.set(finish, baseline);
     return baseline;
   }
   private observeSaleBaseline(id: string, baseline: SaleBaseline) {
-    const baselines = baseline.auctionIds
-      ? this.nativeSaleBaselines
-      : this.saleBaselines;
-    if (baseline.at >= (baselines.get(id)?.at ?? 0))
-      this.remember(baselines, id, baseline);
+    const baselines = baseline.auctionIds ? this.nativeSaleBaselines : this.saleBaselines;
+    if (baseline.at >= (baselines.get(id)?.at ?? 0)) this.remember(baselines, id, baseline);
   }
-  private observedHistory = new Map<string, MarketHistory>();
+  private observedHistory = new Map<string, { history: MarketHistory; at: number }>();
   private observedInterest = new Map<string, InterestPages[]>();
   private ownedReads = new ReadCache(80, 30_000);
   private openingReads = new ReadCache(60);
   private packReads = new ReadCache(1, 0);
-  private nativeOpenings = new Map<string, OpeningCard[]>();
+  private nativeOpenings = new Map<string, { at: number; cards: OpeningCard[] }>();
+  private privateResetAt = 0;
   private accountReads = new ReadCache(1, 2_000);
   private listingListenersChanged = new Set<(ids?: ReadonlySet<string>) => void>();
   private familyCountReads = new ReadCache(40, 300_000);
-  private scheduler = new RequestScheduler(3);
+  private transport: NativeTransport;
+  private get scheduler() {
+    return this.transport.scheduler;
+  }
   private accountVersion = 0;
   onVerifiedAccount?: (account: Account) => void;
   onUnauthenticated?: () => void;
@@ -208,13 +227,22 @@ export class GameClient implements KosmoraClient {
   private verifiedSince = 0;
   private accountObservedAt = 0;
   private identityHint?: string;
+  private lastIdentityAt = 0;
   private inventory?: { key: string; at: number; ids: string[] };
 
   get displayAccount() {
     return this.lastAccount;
   }
 
-  observeIdentity(raw: unknown) {
+  observeIdentity(raw: unknown, at = Date.now()) {
+    if (
+      !Number.isSafeInteger(at) ||
+      at > Date.now() ||
+      at < this.lastIdentityAt ||
+      at < this.verifiedSince
+    )
+      return this.identityHint;
+    this.lastIdentityAt = at;
     let next: Account | undefined;
     try {
       next = parseAccount(raw);
@@ -234,15 +262,20 @@ export class GameClient implements KosmoraClient {
     }
     this.identityHint = next?.key;
     // Page messages can invalidate identity. Only an isolated-world check unlocks private data.
-    if (next && next.key === this.lastAccount?.key) {
-      this.lastAccount = next;
-      this.accountObservedAt = Date.now();
-    }
+
     return next?.key;
   }
 
-  observeInventory(raw: unknown, href: string) {
-    if (href !== location.href) return;
+  observeInventory(raw: unknown, href: string, at = Date.now()) {
+    if (
+      href !== location.href ||
+      !Number.isSafeInteger(at) ||
+      at > Date.now() ||
+      at < this.privateResetAt ||
+      at < this.lastIdentityAt ||
+      at < (this.inventory?.at ?? 0)
+    )
+      return;
     const data = object(raw);
     if (
       data.next ||
@@ -252,53 +285,88 @@ export class GameClient implements KosmoraClient {
       (typeof data.total === "number" && data.total !== data.packs.length)
     )
       return;
-    this.inventory = { key: href, at: Date.now(), ids: parseReadyPackIds(raw) };
+    this.inventory = { key: href, at, ids: parseReadyPackIds(raw) };
     return this.inventory.ids;
   }
 
-  async verifiedCopy(subject: string, copyId: string, expectedAccount: string, signal?: AbortSignal) {
+  async verifiedCopy(
+    subject: string,
+    copyId: string,
+    expectedAccount: string,
+    signal?: AbortSignal,
+  ) {
     const copies = await this.verifiedCopies(subject, expectedAccount, signal);
     const copy = copies.find((item) => item.id === copyId);
     if (!copy) throw new Error("You no longer own this copy.");
     return copy;
   }
-  private async verifiedCopies(subject: string, expectedAccount: string, signal?: AbortSignal) {
-    if ((await this.account(signal, true)).key !== expectedAccount)
+  private async verifiedCopies(
+    subject: string,
+    expectedAccount: string,
+    signal?: AbortSignal,
+    feature: NativeFeature = "copy verification",
+  ) {
+    if ((await this.account(signal, true, feature)).key !== expectedAccount)
       throw new Error("Your Kosmora account changed. Reopen the tooltip.");
     const version = this.accountVersion;
-    const card = parseInsights(
-      await this.read("/collection/" + subjectId(subject), signal),
-    );
+    const at = Date.now();
+    const raw = await this.read("/collection/" + subjectId(subject), signal, true, feature);
+    const card = parseInsights(raw);
     if (card.subjectId !== subject || version !== this.accountVersion)
       throw new Error("Could not verify this card for the current account.");
+    void this.cachePricingCollection(raw, true, at).catch(() => {});
+    void this.observeCardDetails(raw, at);
     return card.copies;
   }
 
-  async ownAuctionFor(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: ServicesListing) {
+  async ownAuctionFor(
+    id: string,
+    finish: Finish,
+    expectedAccount: string,
+    signal: AbortSignal,
+    displayed?: ServicesListing,
+  ) {
     if ((await this.account(signal, true)).key !== expectedAccount)
       throw new Error("Your Kosmora account changed. Try the badge again.");
     const version = this.accountVersion;
     if (!displayed) {
-      const details = parseInsights(await this.read("/collection/" + subjectId(id), signal));
+      const details = parseInsights(await this.read("/collection/" + subjectId(id), signal, true));
       if (details.subjectId !== id || version !== this.accountVersion)
         throw new Error("Could not verify this card for the current account.");
-      const listed = details.copies.filter(copy => copy.auctionId && copy.finishKnown !== false && finishOf(copy.variant) === finish);
+      const listed = details.copies.filter(
+        (copy) => copy.auctionId && copy.finishKnown !== false && finishOf(copy.variant) === finish,
+      );
       if (listed.length === 1) return listed[0].auctionId!;
     }
 
     // Services listing IDs are opaque. Only native owned auctions have game-page URLs.
     let limits = { selling: 50, sold: 1, unsold: 1 };
     for (;;) {
-      const batch = parseListingBatch(await this.read(listingPath(limits), signal), expectedAccount, limits);
+      const batch = parseListingBatch(
+        await this.read(listingPath(limits), signal, true),
+        expectedAccount,
+        limits,
+      );
       if (version !== this.accountVersion) throw new Error("Your Kosmora account changed.");
-      const matches = batch.listings.filter(row => row.subjectId === id && row.finish === finish &&
-        row.group === "selling" && row.state === "open" && Date.parse(row.endsAt) > Date.now());
+      const matches = batch.listings.filter(
+        (row) =>
+          row.subjectId === id &&
+          row.finish === finish &&
+          row.group === "selling" &&
+          row.state === "open" &&
+          Date.parse(row.endsAt) > Date.now(),
+      );
       if (batch.counts.selling >= batch.totals.selling) {
-        const candidates = displayed ? matches.filter(row =>
-          row.startPrice === displayed.startPrice && Date.parse(row.endsAt) === Date.parse(displayed.endsAt)) : matches;
+        const candidates = displayed
+          ? matches.filter(
+              (row) =>
+                row.startPrice === displayed.startPrice &&
+                Date.parse(row.endsAt) === Date.parse(displayed.endsAt),
+            )
+          : matches;
         // A fresh bid can change the count after the badge was drawn. Use the
         // displayed count to disambiguate otherwise identical listings.
-        const sameBids = displayed && candidates.filter(row => row.bids === displayed.bids);
+        const sameBids = displayed && candidates.filter((row) => row.bids === displayed.bids);
         const selected = mostBidListing(sameBids?.length ? sameBids : candidates);
         if (!selected) throw new Error("The displayed auction is no longer available.");
         return selected.id;
@@ -306,31 +374,28 @@ export class GameClient implements KosmoraClient {
       limits = nextListingLimits(batch, ["selling"]);
     }
   }
-  private blockedUntil = 0;
-  private rateLimitRequestStartedAt = 0;
+
   private writes = new Set<string>();
   constructor(
-    private fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
+    fetcher?: typeof fetch,
     private nativeReads?: NativeReadCache,
     private albumCache = new AlbumCache(),
-  ) {}
+  ) {
+    this.transport = fetcher ? new NativeTransport(fetcher) : documentTransport();
+  }
   onAccountChange(listener: () => void) {
     this.accountListeners.add(listener);
   }
   /** Price histories as they arrive from the network (not cache hits), with fetch time. */
-  onHistoryLoaded(
-    listener: (
-      subjectId: string,
-      history: MarketHistory,
-      loadedAt: number,
-    ) => void,
-  ) {
+  onHistoryLoaded(listener: (subjectId: string, history: MarketHistory, loadedAt: number) => void) {
     this.historyListeners.add(listener);
     return () => this.historyListeners.delete(listener);
   }
   private clearPrivateReads() {
     this.accountVersion++;
+    this.transport.invalidate();
     this.inventory = undefined;
+    this.privateResetAt = Date.now();
     this.nativeOpenings.clear();
     this.clearServiceViews();
     this.observedCards.clear();
@@ -338,7 +403,9 @@ export class GameClient implements KosmoraClient {
     this.saleChanges.clear();
     this.observedOwners.clear();
     this.observedAuctions.clear();
+    this.stageNearby?.([]);
     this.observedInterest.clear();
+    this.observedCounts.clear();
     for (const cache of [
       this.reads,
       this.ownedReads,
@@ -364,6 +431,8 @@ export class GameClient implements KosmoraClient {
         setRequestPriority(pending, priority);
       for (const path of paths) this.scheduler.promote(path, priority);
     }
+    if (!fresh && (cache.hasPending(scopedKey) || cache.peek(scopedKey)?.stale === false))
+      measure("Display cache hits");
     const version = this.accountVersion;
     return cache.get(
       scopedKey,
@@ -371,88 +440,47 @@ export class GameClient implements KosmoraClient {
         setRequestPriority(shared, requestPriority(signal));
         const result = await load(shared);
         if (version !== this.accountVersion)
-          throw new DOMException(
-            "Your Kosmora account changed. Reopen the popup.",
-            "AbortError",
-          );
+          throw new DOMException("Your Kosmora account changed. Reopen the popup.", "AbortError");
         return result;
       },
       fresh,
       signal,
     );
   }
-  private async read(path: string, signal?: AbortSignal) {
-    const shared = signal ?? new AbortController().signal;
-    return this.scheduler.run(path, shared, () =>
-      this.send(path, "GET", undefined, shared),
-    );
+  private read(path: string, signal?: AbortSignal, independent = false, feature?: NativeFeature) {
+    return this.send(path, "GET", undefined, signal, independent, feature);
   }
   private async send(
     path: string,
     method: "GET" | "POST" | "DELETE",
     body?: unknown,
     signal?: AbortSignal,
-  ): Promise<unknown> {
-    const startedAt = Date.now(), version = this.accountVersion;
-    if (startedAt < this.blockedUntil)
-      throw new ApiError(
-        "Kosmora is rate limiting requests. Try again shortly.",
-        429,
-        this.blockedUntil,
-        this.rateLimitRequestStartedAt,
-      );
-    const timeout = AbortSignal.timeout(15_000),
-      combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const r = await this.fetcher(`/api${path}`, {
-      method,
-      credentials: "same-origin",
-      cache: "no-store",
-      redirect: "error",
-      signal: combined,
-      headers:
-        method !== "GET"
-          ? {
-              Accept: "application/json",
-              "Content-Type": "application/json",
-              "x-kosmora": "1",
-            }
-          : { Accept: "application/json" },
-      // The native transport sends valid JSON for every write, including DELETE.
-      body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
-    });
-    const data: unknown = await r.json().catch(() => null);
-    if (r.status === 429) {
-      this.rateLimitRequestStartedAt = startedAt;
-      const retry = Number(r.headers.get("Retry-After"));
-      this.blockedUntil =
-        Date.now() +
-        (Number.isFinite(retry) && retry > 0 ? Math.min(retry, 300) : 30) *
-          1000;
-    }
-    if (!r.ok) {
-      if (r.status === 401 && version === this.accountVersion && startedAt >= this.verifiedSince) {
-        const hadAccount = !!this.lastAccount;
-        this.lastAccount = undefined;
-        this.accountReads.clear();
-        this.clearPrivateReads();
-        if (hadAccount || path === "/me") this.onUnauthenticated?.();
-        if (hadAccount)
-          for (const listener of this.accountListeners) listener();
+    independent = false,
+    feature?: NativeFeature,
+  ) {
+    const startedAt = Date.now(),
+      version = this.accountVersion;
+    try {
+      return await (method === "GET"
+        ? this.transport.read(path, signal, independent, this.lastAccount?.key, feature)
+        : this.transport.send(path, method, body, signal));
+    } catch (r) {
+      if (r instanceof ApiError) {
+        if (
+          r.status === 401 &&
+          version === this.accountVersion &&
+          startedAt >= this.verifiedSince
+        ) {
+          const hadAccount = !!this.lastAccount;
+          this.lastAccount = undefined;
+          this.accountReads.clear();
+          this.clearPrivateReads();
+          if (hadAccount || path === "/me") this.onUnauthenticated?.();
+          if (hadAccount) for (const listener of this.accountListeners) listener();
+        }
       }
-      throw new ApiError(
-        r.status === 401
-          ? "Sign in to Kosmora to continue."
-          : r.status === 429
-            ? "Kosmora is rate limiting requests. Try again shortly."
-            : r.status === 404
-              ? "This card or album is no longer available."
-              : `Kosmora could not complete the request (${r.status}).`,
-        r.status,
-        r.status === 429 ? this.blockedUntil : 0,
-        r.status === 429 ? startedAt : 0,
-      );
+      throw r;
     }
-    return data;
   }
   private acceptVerifiedAccount(next: Account) {
     const firstVerification = !this.lastAccount;
@@ -470,19 +498,31 @@ export class GameClient implements KosmoraClient {
   observeCollectionVerification(check: Promise<Account>) {
     const version = this.accountVersion;
     const hint = this.identityHint;
-    void check.then(next => {
-      if (version === this.accountVersion && (this.identityHint === hint || this.identityHint === next.key))
-        this.acceptVerifiedAccount(next);
-    }).catch(() => {});
+    void check
+      .then((next) => {
+        if (
+          version === this.accountVersion &&
+          (this.identityHint === hint || this.identityHint === next.key)
+        )
+          this.acceptVerifiedAccount(next);
+      })
+      .catch(() => {});
   }
-  async account(signal?: AbortSignal, fresh = true): Promise<Account> {
+
+  async account(signal?: AbortSignal, fresh = true, feature?: NativeFeature): Promise<Account> {
+    if (fresh) {
+      const version = this.accountVersion;
+      const next = parseAccount(await this.read("/me", signal, true, feature));
+      if (version !== this.accountVersion)
+        throw new DOMException("The account session changed while it was loading.", "AbortError");
+      this.accountReads.clear();
+      return this.acceptVerifiedAccount(next);
+    }
     signal?.throwIfAborted();
-    if (
-      !fresh &&
-      this.lastAccount &&
-      Date.now() - this.accountObservedAt < 30_000
-    )
+    if (this.lastAccount && Date.now() - this.accountObservedAt < 30_000) {
+      measure("Display cache hits");
       return this.lastAccount;
+    }
     const priority = requestPriority(signal);
     if (priority !== "background") {
       const pending = this.accountReads.pendingSignal("account");
@@ -495,15 +535,12 @@ export class GameClient implements KosmoraClient {
       async (shared) => {
         setRequestPriority(shared, requestPriority(signal));
         const version = this.accountVersion;
-        const next = parseAccount(await this.read("/me", shared));
+        const next = parseAccount(await this.read("/me", shared, false, feature));
         if (version !== this.accountVersion)
-          throw new DOMException(
-            "The account session changed while it was loading.",
-            "AbortError",
-          );
+          throw new DOMException("The account session changed while it was loading.", "AbortError");
         return this.acceptVerifiedAccount(next);
       },
-      fresh && !this.accountReads.hasPending("account"),
+      false,
       signal,
     );
   }
@@ -514,6 +551,48 @@ export class GameClient implements KosmoraClient {
     this.pendingViews.clear();
     this.saleBaselines.clear();
     this.nativeSaleBaselines.clear();
+  }
+  async syncPriceTiming(ids: string[]) {
+    // Avoid waking tabs that have no local market view. A delayed public read
+    // can still be in flight when the worker commits the revalidation.
+    const account = this.lastAccount?.key,
+      version = this.accountVersion;
+    const interested = ids.filter(
+      (id) =>
+        this.cardViews.has(id) ||
+        this.pendingViews.has(id) ||
+        this.pendingViews.has(id + ":mine") ||
+        this.reviewPeeks.has(id),
+    );
+    const applied = new Set<string>();
+    if (!interested.length) return applied;
+    const views = await request<Record<string, CardView>>({
+      op: "servicesPeek",
+      ids: interested,
+      account,
+    });
+    if (version !== this.accountVersion) return applied;
+    for (const id of interested) {
+      const view = views[id],
+        old = this.cardViews.get(id);
+      if (!view?.card || this.preferCached(old, view)) continue;
+      this.remember(this.cardViews, id, { ...view, listings: undefined });
+      if (
+        account &&
+        view.listings &&
+        (this.privateViews.get(id)?.listingsAsOf ?? 0) <= (view.listingsAsOf ?? 0)
+      )
+        this.remember(this.privateViews, id, view);
+      applied.add(id);
+    }
+    return applied;
+  }
+  private preferCached(old: CardView | undefined, next: CardView) {
+    if (!old || next.accessBlocked) return false;
+    if (old.fetchedAt !== next.fetchedAt) return (old.fetchedAt ?? 0) > (next.fetchedAt ?? 0);
+    if (old.until !== next.until && Math.max(old.until, next.until) > Date.now())
+      return old.until > next.until;
+    return (old.sampledAt ?? 0) > (next.sampledAt ?? 0);
   }
   serviceCardChanged(id: string, fetchedAt?: number) {
     this.reviewPeeks.delete(id);
@@ -536,9 +615,12 @@ export class GameClient implements KosmoraClient {
   async observeCardIds(ids: string[], prefetch = false) {
     const batches = [];
     for (let i = 0; i < ids.length; i += 500)
-      batches.push(request({ op: prefetch ? "servicesPrefetch" : "servicesObserve", ids: ids.slice(i, i + 500) }).catch(
-        () => {},
-      ));
+      batches.push(
+        request({
+          op: prefetch ? "servicesPrefetch" : "servicesObserve",
+          ids: ids.slice(i, i + 500),
+        }).catch(() => {}),
+      );
     await Promise.all(batches);
   }
   private reviewPeeks = new Map<string, Promise<void>>();
@@ -547,11 +629,11 @@ export class GameClient implements KosmoraClient {
     if (view && !view.stale && view.until > Date.now()) return view.card;
   }
   async prepareReviewCards(ids: string[], signal: AbortSignal) {
-    const needed = [...new Set(ids)].filter(id => !this.peekReviewCard(id));
+    const needed = [...new Set(ids)].filter((id) => !this.peekReviewCard(id));
     const version = this.accountVersion;
     const account = this.lastAccount?.key;
     const waiting = new Set<Promise<void>>();
-    const missing = needed.filter(id => {
+    const missing = needed.filter((id) => {
       const pending = this.reviewPeeks.get(id);
       if (pending) waiting.add(pending);
       return !pending;
@@ -559,18 +641,27 @@ export class GameClient implements KosmoraClient {
     for (let start = 0; start < missing.length; start += 100) {
       const batch = missing.slice(start, start + 100);
       const pending = request<Record<string, CardView>>({ op: "servicesPeek", ids: batch, account })
-        .then(views => {
+        .then((views) => {
           if (signal.aborted || this.accountVersion !== version) return;
           for (const id of batch) {
             const view = views[id];
-            if (!view?.card || this.reviewPeeks.get(id) !== pending ||
-                (this.cardViews.get(id)?.fetchedAt ?? -1) > (view.fetchedAt ?? 0)) continue;
+            if (
+              !view?.card ||
+              this.reviewPeeks.get(id) !== pending ||
+              this.preferCached(this.cardViews.get(id), view)
+            )
+              continue;
             this.remember(this.cardViews, id, { ...view, listings: undefined });
-            if (account && this.lastAccount?.key === account && view.listings &&
-                (this.privateViews.get(id)?.listingsAsOf ?? -1) <= (view.listingsAsOf ?? 0))
+            if (
+              account &&
+              this.lastAccount?.key === account &&
+              view.listings &&
+              (this.privateViews.get(id)?.listingsAsOf ?? -1) <= (view.listingsAsOf ?? 0)
+            )
               this.remember(this.privateViews, id, view);
           }
-        }).finally(() => {
+        })
+        .finally(() => {
           for (const id of batch)
             if (this.reviewPeeks.get(id) === pending) this.reviewPeeks.delete(id);
         });
@@ -579,8 +670,13 @@ export class GameClient implements KosmoraClient {
     }
     await Promise.all(waiting);
   }
+  stageNearby?: (ids: string[]) => void;
   collectionCards(ids: string[], ahead: boolean) {
-    return request<string[]>({ op: ahead ? "servicesCollectionAhead" : "servicesCollectionVisible", ids }).catch(() => []);
+    if (!ahead) this.stageNearby?.(ids);
+    return request<string[]>({
+      op: ahead ? "servicesCollectionAhead" : "servicesCollectionVisible",
+      ids,
+    }).catch(() => []);
   }
   async observeCardDetails(raw: unknown, startedAt = Date.now()) {
     try {
@@ -592,15 +688,21 @@ export class GameClient implements KosmoraClient {
       if (owner) {
         const copies = {
           at: startedAt,
-          finishes: Object.fromEntries(card.copies.flatMap(copy => copy.auctionId && copy.finishKnown !== false
-            ? [[copy.auctionId.toLowerCase(), finishOf(copy.variant)]] : [])),
+          finishes: Object.fromEntries(
+            card.copies.flatMap((copy) =>
+              copy.auctionId && copy.finishKnown !== false
+                ? [[copy.auctionId.toLowerCase(), finishOf(copy.variant)]]
+                : [],
+            ),
+          ),
           auctionIds: card.copies.flatMap((copy) =>
             copy.auctionId ? [copy.auctionId.toLowerCase()] : [],
           ),
         };
         const previouslyListed = this.nativeSaleBaselines.get(card.subjectId)?.count;
         this.observeSaleBaseline(card.subjectId, nativeSaleBaseline(copies));
-        if (previouslyListed || copies.auctionIds.length || this.saleChanges.has(card.subjectId)) this.shareListedCopies(card.subjectId);
+        if (previouslyListed || copies.auctionIds.length || this.saleChanges.has(card.subjectId))
+          this.shareListedCopies(card.subjectId);
       }
       this.remember(this.observedCards, card.subjectId, card);
       if (owner) this.remember(this.observedOwners, card.subjectId, owner);
@@ -608,111 +710,310 @@ export class GameClient implements KosmoraClient {
     } catch {}
   }
 
-  async cachePricingCollection(raw: unknown, detail: boolean, at: number, displayed = false) {
+  async observeFacts({ path, startedAt: at, data }: FactMessage) {
+    if (typeof path !== "string" || !Number.isSafeInteger(at) || at <= 0 || at > Date.now()) return;
+    const url = new URL(path, "https://kosmora.io");
+    if (url.origin !== "https://kosmora.io") return;
+    if (path === "/api/atlas/families")
+      return this.nativeReads?.observe("families.v2", FAMILIES_TTL, parseFamilyChoices(data), at);
+    if (path === "/api/families")
+      return this.nativeReads?.observe("milestones", 300_000, parseMilestones(data), at);
+    const account = this.lastAccount?.key;
+    if (!account || at < this.verifiedSince) return;
+    if (path === "/api/transfer-receipt") {
+      const receipt = transferReceipt(data);
+      if (receipt?.handle === account) await this.cacheCardObservation("transfer", receipt, at);
+      return;
+    }
+    if (path === "/api/friends")
+      return this.nativeReads?.observe("friends." + account, FRIENDS_TTL, parseFriends(data), at);
+    if (path === "/api/talents3") {
+      const expert = object(data).expert;
+      if (typeof expert === "boolean")
+        return this.nativeReads?.observe("talents." + account, 30_000, expert, at);
+    }
+    if (url.pathname === "/api/me/families") {
+      const counts = parseFamilyCounts(data);
+      const key = canonicalFamilyQuery(url.searchParams);
+      if ((this.observedCounts.get(key)?.at ?? 0) < at)
+        this.remember(this.observedCounts, key, { at, counts, total: object(data).total });
+    }
+    if (path === "/api/fusion/copies") return this.cachePricingCollection(data, false, at);
+    const album = ALBUM_WRITE.exec(path);
+    if (album) {
+      const id = uuid(album[1]),
+        row = object(data),
+        subject = album[2] ?? row.subject;
+      if (
+        validCardId(subject) &&
+        (album[2] ? row.removed === true : row.added === 0 || row.added === 1)
+      )
+        return this.albumCache.confirm(account, subject, { [id]: !album[2] }, at, at);
+      return this.albumCache.invalidate(account, id, at);
+    }
+  }
+  private observedCounts = new Map<
+    string,
+    { at: number; counts: Map<string, number>; total: unknown }
+  >();
+  private observedFamilyPage(path: string) {
+    const found = this.observedCounts.get(
+      canonicalFamilyQuery(new URL(path, "https://kosmora.io").searchParams),
+    );
+    return found && Date.now() - found.at < 300_000 ? found : undefined;
+  }
+  // While the first verified session is pending, only the current grid may use
+  // its own counts. They are never credentials or a source of actionable copy IDs.
+  visibleOwnership?: (id: string) => GridCount | undefined;
+  canCacheCollection(at: number) {
+    return (
+      !!this.lastAccount && Number.isSafeInteger(at) && at >= this.verifiedSince && at <= Date.now()
+    );
+  }
+  async cachePricingCollection(
+    raw: unknown,
+    detail: boolean,
+    at: number,
+    displayed = false,
+    counts?: GridCount[],
+  ) {
     if (!Number.isSafeInteger(at) || at > Date.now()) return;
     const owner = this.lastAccount;
     if (!owner || at < this.verifiedSince) return;
-    await chrome.runtime.sendMessage({ op: "pricingCollectionObserved", account: owner.key, at, detail, raw, displayed });
+    await chrome.runtime.sendMessage({
+      op: "pricingCollectionObserved",
+      account: owner.key,
+      at,
+      detail,
+      raw,
+      displayed,
+      counts,
+    });
   }
-  async cacheCardObservation(source: "album" | "fusion", raw: unknown, at: number, album?: string) {
+  async cacheCardObservation(
+    source: "album" | "fusion" | "transfer" | "sale",
+    raw: unknown,
+    at: number,
+    album?: string,
+  ) {
     const owner = this.lastAccount;
     if (!owner || !Number.isSafeInteger(at) || at < this.verifiedSince || at > Date.now()) return;
-    await chrome.runtime.sendMessage({ op: "cardResponseObserved", source, account: owner.key, at, raw, album });
+    await chrome.runtime.sendMessage({
+      op: "cardResponseObserved",
+      source,
+      account: owner.key,
+      at,
+      raw,
+      album,
+    });
   }
 
-  private pendingHighlightReads = new Map<Set<string>, {
-    target: PolicyTarget; accountVersion: number; signal: AbortSignal;
-    resolve: (data: PricingData) => void; reject: (error: unknown) => void;
-  }[]>();
+  private pendingHighlightReads = new Map<
+    Set<string>,
+    {
+      target: PolicyTarget;
+      accountVersion: number;
+      signal: AbortSignal;
+      resolve: (data: PricingData) => void;
+      reject: (error: unknown) => void;
+    }[]
+  >();
 
-  private highlightSnapshot(target: PolicyTarget, fields: Set<string>, threshold: number, signal: AbortSignal) {
+  private highlightSnapshot(
+    target: PolicyTarget,
+    fields: Set<string>,
+    threshold: number,
+    signal: AbortSignal,
+  ) {
     signal.throwIfAborted();
     const needs = policyInputs(target, fields, false);
-    if (!needs.market && !needs.sales && !(this.lastAccount && (needs.native || needs.latest || needs.discount)))
+    if (
+      !needs.market &&
+      !needs.sales &&
+      !(this.lastAccount && (needs.native || needs.latest || needs.discount))
+    )
       return Promise.resolve<PricingData>({});
     return new Promise<PricingData>((resolve, reject) => {
-      const entry = {target, signal, resolve, reject, accountVersion: this.accountVersion};
+      const entry = { target, signal, resolve, reject, accountVersion: this.accountVersion };
       const pending = this.pendingHighlightReads.get(fields);
-      if (pending) { pending.push(entry); return; }
+      if (pending) {
+        pending.push(entry);
+        return;
+      }
       const batch = [entry];
       this.pendingHighlightReads.set(fields, batch);
       queueMicrotask(async () => {
         this.pendingHighlightReads.delete(fields);
-        const active = batch.filter(item => {
+        const active = batch.filter((item) => {
           if (!item.signal.aborted && item.accountVersion === this.accountVersion) return true;
           item.reject(new DOMException("Card changed.", "AbortError"));
           return false;
         });
         try {
-          const rows = await this.pricingBatch(active.map(item => item.target), fields, threshold, new AbortController().signal, false);
-          active.forEach((item, index) => item.signal.aborted ? item.reject(item.signal.reason) : item.resolve(rows[index]));
+          const rows = await this.pricingBatch(
+            active.map((item) => item.target),
+            fields,
+            threshold,
+            new AbortController().signal,
+            false,
+          );
+          active.forEach((item, index) =>
+            item.signal.aborted ? item.reject(item.signal.reason) : item.resolve(rows[index]),
+          );
         } catch (error) {
-          active.forEach(item => item.reject(error));
+          active.forEach((item) => item.reject(error));
         }
       });
     });
   }
 
-  async highlightValues(context: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal, onExpiry?: (at: number) => void) {
-    const target: PolicyTarget = { subjectId: context.subjectId, name: context.name, rarity: context.rarity,
+  async highlightValues(
+    context: CardContext,
+    fields: Set<string>,
+    settings: Settings,
+    signal: AbortSignal,
+    onExpiry?: (at: number) => void,
+  ) {
+    const target: PolicyTarget = {
+      subjectId: context.subjectId,
+      name: context.name,
+      rarity: context.rarity,
       displayedOwnedMinimum: context.displayedOwnedMinimum,
-      variant: context.variant, numberOne: context.numberOne, copyId: context.copyId,
-      albumId: /^\/albums\/([a-f0-9-]{36})$/i.exec(location.pathname)?.[1]?.toLowerCase() };
+      variant: context.variant,
+      numberOne: context.numberOne,
+      copyId: context.copyId,
+      albumId: /^\/albums\/([a-f0-9-]{36})$/i.exec(location.pathname)?.[1]?.toLowerCase(),
+    };
     if (!target.copyId && context.surface === "summary") {
-      target.openingIds = context.openingIds.length ? context.openingIds :
-        this.lastAccount?.currentOpeningId ? [this.lastAccount.currentOpeningId] : [];
+      target.openingIds = context.openingIds.length
+        ? context.openingIds
+        : this.lastAccount?.currentOpeningId
+          ? [this.lastAccount.currentOpeningId]
+          : [];
       target.entryIndex = context.entryIndex;
     }
-    const data = await this.highlightSnapshot(target, fields, settings.salesDiscountThreshold, signal);
-    if (onExpiry && [...auctionFields, "DiscountPrice", "IsEligibleForDiscount"].some(field => fields.has("Card." + field))) {
-      const finish = finishOf(context.variant), asOf = data.asOf ?? Date.now();
+    const data = await this.highlightSnapshot(
+      target,
+      fields,
+      settings.salesDiscountThreshold,
+      signal,
+    );
+    if (
+      onExpiry &&
+      [...auctionFields, "DiscountPrice", "IsEligibleForDiscount"].some((field) =>
+        fields.has("Card." + field),
+      )
+    ) {
+      const finish = finishOf(context.variant),
+        asOf = data.asOf ?? Date.now();
       let expires = Infinity;
-      for (const row of [...data.view?.card?.auctions ?? [], ...data.view?.listings ?? []]) {
+      for (const row of [...(data.view?.card?.auctions ?? []), ...(data.view?.listings ?? [])]) {
         const end = Date.parse(row.endsAt);
-        if (end > asOf && (row.finish === finish || fields.has("Card.DiscountPrice") || fields.has("Card.IsEligibleForDiscount")))
+        if (
+          end > asOf &&
+          (row.finish === finish ||
+            fields.has("Card.DiscountPrice") ||
+            fields.has("Card.IsEligibleForDiscount"))
+        )
           expires = Math.min(expires, end);
       }
       if (Number.isFinite(expires)) onExpiry(expires);
     }
+    if (fields.has("Card.OwnedCopyCount")) {
+      if (!this.lastAccount) data.ownedStacks = this.visibleOwnership?.(context.subjectId)?.stacks;
+      // A stale badge in another tab cannot override a newer exact observation.
+      if (data.ownedStacks?.[finishOf(context.variant)]?.exact)
+        target.displayedOwnedMinimum = undefined;
+    }
     return pricingValues(target, data, settings, context.variant);
   }
 
-  async pricingBatch(targets: PolicyTarget[], fields: Set<string>, threshold: number, signal: AbortSignal, minimums = true): Promise<PricingData[]> {
+  async pricingBatch(
+    targets: PolicyTarget[],
+    fields: Set<string>,
+    threshold: number,
+    signal: AbortSignal,
+    minimums = true,
+  ): Promise<PricingData[]> {
     signal.throwIfAborted();
-    const version = this.accountVersion, account = this.lastAccount?.key;
+    const version = this.accountVersion,
+      account = this.lastAccount?.key;
     const result: PricingData[] = targets.map(() => ({}));
     const needed = targets.flatMap((target, index) => {
       const inputs = policyInputs(target, fields, minimums);
-      return inputs.market || inputs.sales || (account && (inputs.latest || inputs.discount || inputs.native)) ? [index] : [];
+      return inputs.market ||
+        inputs.sales ||
+        (account && (inputs.latest || inputs.discount || inputs.native))
+        ? [index]
+        : [];
     });
     for (let i = 0; i < needed.length; i += 100) {
       const indices = needed.slice(i, i + 100);
-      const snapshots: PricingData[] | null = await chrome.runtime.sendMessage({ op: "policySnapshots",
-        targets: indices.map(index => targets[index]), fields: [...fields], threshold, minimums, account });
+      const snapshots: PricingData[] | null = await chrome.runtime.sendMessage({
+        op: "policySnapshots",
+        targets: indices.map((index) => targets[index]),
+        fields: [...fields],
+        threshold,
+        minimums,
+        account,
+      });
       signal.throwIfAborted();
-      if (version !== this.accountVersion || account !== this.lastAccount?.key) throw new Error("The Kosmora account changed.");
-      if (snapshots?.length !== indices.length) throw new Error("The local policy cache is unavailable.");
-      indices.forEach((index, j) => { result[index] = snapshots[j]; });
+      if (version !== this.accountVersion || account !== this.lastAccount?.key)
+        throw new Error("The Kosmora account changed.");
+      if (snapshots?.length !== indices.length)
+        throw new Error("The local policy cache is unavailable.");
+      indices.forEach((index, j) => {
+        result[index] = snapshots[j];
+      });
     }
     return result;
   }
-  async pricingData(target: PolicyTarget, fields: Set<string>, threshold: number, signal: AbortSignal, minimums = true) {
+  async pricingData(
+    target: PolicyTarget,
+    fields: Set<string>,
+    threshold: number,
+    signal: AbortSignal,
+    minimums = true,
+  ) {
     return (await this.pricingBatch([target], fields, threshold, signal, minimums))[0];
   }
 
   hasObservedCopies(id: string) {
-    return (
-      !!this.observedOwners.get(id) &&
-      !!this.observedCards.get(id)?.copies.length
+    return !!this.observedOwners.get(id) && !!this.observedCards.get(id)?.copies.length;
+  }
+  async syncMarket(id: string) {
+    const samples = (await chrome.runtime.sendMessage({ op: "marketSamples", id })) as Sample[];
+    for (const sample of samples ?? []) this.acceptMarket(id, sample);
+  }
+  private acceptMarket(id: string, sample: Sample) {
+    const key = id + ":" + sample.history.finish;
+    this.remember(this.observedHistory, key, mergeSample(sample, this.observedHistory.get(key)));
+  }
+  private resolved(id: string, finish: Finish, view?: CardView) {
+    const local = this.observedHistory.get(id + ":" + finish);
+    const saved = view?.samples?.find((s) => s.history.finish === finish);
+    return resolveMarket(
+      finish,
+      view?.card?.markets[finish],
+      view?.fetchedAt,
+      local && saved ? mergeSample(local, saved) : (local ?? saved),
     );
   }
   observeMarketHistory(id: string, finish: Finish, raw: unknown, at = Date.now()) {
     try {
       const history = parseHistory(raw, finish);
-      this.remember(this.observedHistory, `${id}:${finish}`, history);
-      if (globalThis.chrome?.runtime) void chrome.runtime.sendMessage({ op: "marketSalesObserved", id, finish, raw, at }).catch(() => {});
-      for (const listener of this.historyListeners) listener(id, history, Date.now());
-    } catch {}
+      if (!Number.isSafeInteger(at) || at <= 0 || at > Date.now()) return;
+      const previous = this.observedHistory.get(id + ":" + finish);
+      this.acceptMarket(id, { history, at });
+      if (globalThis.chrome?.runtime)
+        void chrome.runtime
+          .sendMessage({ op: "marketSalesObserved", id, finish, raw, at })
+          .catch(() => {});
+      if (!previous || previous.at < at)
+        for (const listener of this.historyListeners) listener(id, history, at);
+    } catch {
+      measure("Invalid observations");
+    }
   }
   async observeCollection(path: string, raw: unknown, at = Date.now()) {
     const account = this.lastAccount?.key;
@@ -726,12 +1027,15 @@ export class GameClient implements KosmoraClient {
       const version = this.accountVersion;
       const storage = globalThis.chrome?.storage?.local;
       const write = async () => {
-        const scopes: InterestPages[] = (storage ? (await storage.get(key))[key] as InterestPages[] | undefined : this.observedInterest.get(family)) ?? [];
-        const previous = scopes.find(scope => scope.query === query);
+        const scopes: InterestPages[] =
+          (storage
+            ? ((await storage.get(key))[key] as InterestPages[] | undefined)
+            : this.observedInterest.get(family)) ?? [];
+        const previous = scopes.find((scope) => scope.query === query);
         if (version !== this.accountVersion) return;
         const next = addInterestPage(previous, query, cursor, { at, page });
         if (!next || next === previous) return;
-        const updated = [next, ...scopes.filter(scope => scope.query !== query)];
+        const updated = [next, ...scopes.filter((scope) => scope.query !== query)].slice(0, 20);
         this.remember(this.observedInterest, family, updated);
         if (storage) await storage.set({ [key]: updated });
       };
@@ -744,35 +1048,32 @@ export class GameClient implements KosmoraClient {
     values.set(key, value);
     if (values.size > 500) values.delete(values.keys().next().value!);
   }
-  private async serviceView(
-    id: string,
-    signal?: AbortSignal,
-    includeMyListings = false,
-  ) {
+  private async serviceView(id: string, signal?: AbortSignal, includeMyListings = false) {
     id = subjectId(id);
     signal?.throwIfAborted();
     const cached = this.cardViews.get(id);
     // Private snapshots are installed only after the worker checks the game account.
     const mine = this.privateViews.get(id);
-    if (includeMyListings && this.lastAccount && mine && (mine.listingsUntil ?? 0) > Date.now()
-        && cached && !cached.stale && cached.until > Date.now())
-      return mine.card === cached.card ? mine : { ...cached, listings: mine.listings, listingsUntil: mine.listingsUntil, listingsAsOf: mine.listingsAsOf };
     if (
-      !includeMyListings &&
+      includeMyListings &&
+      this.lastAccount &&
+      mine &&
+      (mine.listingsUntil ?? 0) > Date.now() &&
       cached &&
       !cached.stale &&
       cached.until > Date.now()
     )
-      return cached;
-    const view = await this.readServiceView(
-      id,
-      includeMyListings ? "mine" : "public",
-      signal,
-    );
-    if (!view)
-      throw new Error(
-        "Connect KosMore Services in Settings to load card data.",
-      );
+      return mine.card === cached.card
+        ? mine
+        : {
+            ...cached,
+            listings: mine.listings,
+            listingsUntil: mine.listingsUntil,
+            listingsAsOf: mine.listingsAsOf,
+          };
+    if (!includeMyListings && cached && !cached.stale && cached.until > Date.now()) return cached;
+    const view = await this.readServiceView(id, includeMyListings ? "mine" : "public", signal);
+    if (!view) throw new Error("Connect KosMore Services in Settings to load card data.");
     return view;
   }
   private async readServiceView(
@@ -782,6 +1083,7 @@ export class GameClient implements KosmoraClient {
   ) {
     signal?.throwIfAborted();
     const version = this.accountVersion;
+    if (mode === "public") this.stageNearby?.([id]);
     const pendingKey = mode === "public" ? id : id + ":" + mode;
     let pending = this.pendingViews.get(pendingKey);
     if (!pending) {
@@ -792,20 +1094,55 @@ export class GameClient implements KosmoraClient {
         collection: /^\/collection\/?$/.test(location.pathname),
         account: mode === "public" ? undefined : account,
         includeMyListings: mode === "mine",
+        interactive: requestPriority(signal) === "interactive",
       })
         .then((result) => {
-          const view = result[id];
-          if (this.pendingViews.get(pendingKey) === read && view && version === this.accountVersion) {
+          let view = result[id];
+          const latest = this.cardViews.get(id);
+          if (
+            latest &&
+            view &&
+            (this.preferCached(latest, view) ||
+              (latest.card &&
+                !view.card &&
+                !view.missing &&
+                !view.accessBlocked &&
+                !latest.stale &&
+                latest.until > Date.now()))
+          )
+            view = result[id] = {
+              ...latest,
+              listings: view.listings,
+              listingsUntil: view.listingsUntil,
+              listingsAsOf: view.listingsAsOf,
+            };
+          if (view?.fetchedAt) measure("Market age ms", Date.now() - view.fetchedAt);
+          else measure("Market missing");
+          if (mode === "mine" && account) {
+            if (view?.listingsAsOf)
+              measure("Private listings age ms", Date.now() - view.listingsAsOf);
+            else measure("Private listings missing");
+          }
+          if (
+            this.pendingViews.get(pendingKey) === read &&
+            view &&
+            version === this.accountVersion
+          ) {
             this.remember(this.cardViews, id, { ...view, listings: undefined });
-            if (account && this.lastAccount?.key === account && view.listings && mode !== "public") {
+            if (
+              account &&
+              this.lastAccount?.key === account &&
+              view.listings &&
+              (this.privateViews.get(id)?.listingsAsOf ?? 0) <= (view.listingsAsOf ?? 0) &&
+              mode !== "public"
+            ) {
               this.remember(this.privateViews, id, view);
             }
           }
           return result;
         })
         .finally(() => {
-          if (this.pendingViews.get(pendingKey) === read)
-            this.pendingViews.delete(pendingKey);
+          if (this.pendingViews.get(pendingKey) === read) this.pendingViews.delete(pendingKey);
         });
       this.pendingViews.set(pendingKey, (pending = read));
     }
@@ -818,28 +1155,50 @@ export class GameClient implements KosmoraClient {
   async refreshCachedCard(id: string, signal?: AbortSignal) {
     return this.readServiceView(id, "peek", signal);
   }
-  async readBatchSalePrices(ids: string[], includeAuctions: boolean, signal: AbortSignal,
-    receive: (id: string, prices: BatchSalePrices | Error) => void) {
+  async readBatchSalePrices(
+    ids: string[],
+    includeAuctions: boolean,
+    signal: AbortSignal,
+    receive: (id: string, prices: BatchSalePrices | Error) => void,
+  ) {
     if (includeAuctions && this.identityHint && !this.lastAccount)
-      await this.account(signal).catch(() => {});
+      await this.account(signal, false).catch(() => {});
     signal.throwIfAborted();
     const version = this.accountVersion;
     const account = includeAuctions ? this.lastAccount?.key : undefined;
     const load = async (batch: string[]) => {
-      const cached = await request<Record<string, CardView>>({ op: "servicesPeek", ids: batch, account });
+      const cached = await request<Record<string, CardView>>({
+        op: "servicesPeek",
+        ids: batch,
+        account,
+      });
       const refresh: string[] = [];
       const fresh = new Set<string>();
       const deliver = (id: string, view?: CardView) => {
         signal.throwIfAborted();
         if (version !== this.accountVersion) throw new Error("Your Kosmora account changed.");
-        if (!view?.card && !(view?.missing && !view.stale && !view.accessBlocked)) {
+        if (
+          !view?.card &&
+          !view?.samples?.length &&
+          !(view?.missing && !view.stale && !view.accessBlocked)
+        ) {
           receive(id, new Error("Could not load market prices."));
           return;
         }
         const newer = this.cardViews.get(id);
-        if (newer && (newer.fetchedAt ?? 0) > (view.fetchedAt ?? 0)) view = newer;
+        if (newer && this.preferCached(newer, view))
+          view = {
+            ...newer,
+            listings: view.listings,
+            listingsAsOf: view.listingsAsOf,
+            listingsUntil: view.listingsUntil,
+          };
         else this.remember(this.cardViews, id, { ...view, listings: undefined });
-        if (account && view.listings && (this.privateViews.get(id)?.listingsAsOf ?? 0) <= (view.listingsAsOf ?? 0))
+        if (
+          account &&
+          view.listings &&
+          (this.privateViews.get(id)?.listingsAsOf ?? 0) <= (view.listingsAsOf ?? 0)
+        )
           this.remember(this.privateViews, id, view);
         receive(id, this.salePricesFromView(id, view, includeAuctions));
       };
@@ -856,8 +1215,14 @@ export class GameClient implements KosmoraClient {
       signal.throwIfAborted();
       let refreshed: Record<string, CardView> = {};
       try {
-        refreshed = await request({ op: "servicesRead", ids: refresh, account,
-          includeMyListings: !!account, waitForRefresh: true });
+        this.stageNearby?.(refresh);
+        refreshed = await request({
+          op: "servicesRead",
+          ids: refresh,
+          account,
+          includeMyListings: !!account,
+          waitForRefresh: true,
+        });
       } finally {
         for (const id of refresh) {
           if (!fresh.has(id) || refreshed[id]?.listings) deliver(id, refreshed[id] ?? cached[id]);
@@ -868,15 +1233,25 @@ export class GameClient implements KosmoraClient {
     for (let i = 0; i < ids.length; i += 100) batches.push(load(ids.slice(i, i + 100)));
     await Promise.all(batches);
   }
-  private salePricesFromView(id: string, view: CardView, includeAuctions: boolean): BatchSalePrices {
-    const prices = new Map(FINISHES.map(finish => {
-      const history = view.card?.markets[finish];
-      const observed = this.observedHistory.get(`${id}:${finish}`);
-      return [finish, {
-        history: history && observed ? { ...history, sales: observed.sales } : history,
-        lowestListing: includeAuctions ? this.auctionStats(view, finish)?.lowestListing : undefined,
-      }] as const;
-    }));
+  private salePricesFromView(
+    id: string,
+    view: CardView,
+    includeAuctions: boolean,
+  ): BatchSalePrices {
+    const prices = new Map(
+      FINISHES.map((finish) => {
+        const history = this.resolved(id, finish, view);
+        return [
+          finish,
+          {
+            history,
+            lowestListing: includeAuctions
+              ? this.auctionStats(view, finish)?.lowestListing
+              : undefined,
+          },
+        ] as const;
+      }),
+    );
     return { prices, stale: view.stale, fetchedAt: view.fetchedAt };
   }
   async insights(
@@ -897,9 +1272,7 @@ export class GameClient implements KosmoraClient {
       });
     const native = this.observedCards.get(id);
     const copiesKnown =
-      !!native &&
-      !!this.lastAccount &&
-      this.observedOwners.get(id) === this.lastAccount.key;
+      !!native && !!this.lastAccount && this.observedOwners.get(id) === this.lastAccount.key;
     const card = view.card;
     if (!card && view.missing && !view.accessBlocked)
       throw new CardNotFoundError("This card is unavailable.");
@@ -914,9 +1287,7 @@ export class GameClient implements KosmoraClient {
       name: card.name,
       rarity: card.rarity,
       families: card.families.map((family) =>
-        native?.families?.some(
-          (value) => value.id === family.id && value.economic === false,
-        )
+        native?.families?.some((value) => value.id === family.id && value.economic === false)
           ? { ...family, economic: false as const }
           : family,
       ),
@@ -952,11 +1323,8 @@ export class GameClient implements KosmoraClient {
     signal?: AbortSignal,
     cacheOnly = false,
   ): Promise<TrackedListingHistory> {
-    const account = cacheOnly
-      ? this.lastAccount
-      : await this.account(signal, false);
-    if (!account)
-      throw new Error("Your cached Kosmora account is unavailable.");
+    const account = cacheOnly ? this.lastAccount : await this.account(signal, false);
+    if (!account) throw new Error("Your cached Kosmora account is unavailable.");
     const [saved, view] = await Promise.all([
       this.listingRequest<TrackedListingHistory>(
         "listingCache",
@@ -964,17 +1332,18 @@ export class GameClient implements KosmoraClient {
         subjectId(id),
         signal,
       ),
-      (cacheOnly
-        ? this.refreshCachedCard(id, signal)
-        : this.serviceView(id, signal, true)
-      ).catch(() => undefined),
+      (cacheOnly ? this.refreshCachedCard(id, signal) : this.serviceView(id, signal, true)).catch(
+        () => undefined,
+      ),
     ]);
     signal?.throwIfAborted();
-    const open = (view?.listings ?? []).map((row): TrackedListing => ({
-      ...row,
-      group: "selling",
-      state: "open",
-    }));
+    const open = (view?.listings ?? [])
+      .filter((row) => Date.parse(row.endsAt) > Date.now())
+      .map((row): TrackedListing => ({
+        ...row,
+        group: "selling",
+        state: "open",
+      }));
     const listings = saved.listings.filter(
       (local) =>
         !open.some(
@@ -993,10 +1362,7 @@ export class GameClient implements KosmoraClient {
       openListingsKnown: view?.listings !== undefined,
     };
   }
-  async latestListing(
-    id: string,
-    signal?: AbortSignal,
-  ): Promise<TrackedListing | undefined> {
+  async latestListing(id: string, signal?: AbortSignal): Promise<TrackedListing | undefined> {
     const account = this.displayAccount;
     if (!account) return;
     return this.listingRequest<TrackedListing | undefined>(
@@ -1026,23 +1392,38 @@ export class GameClient implements KosmoraClient {
         items: [{ ...row, group: outcome.group }],
         groups: { selling: 0, sold: 0, unsold: 0, [outcome.group]: 1 },
       },
-      saveHistory, startedAt,
+      saveHistory,
+      startedAt,
     );
   }
   async observeOwnListings(raw: unknown, saveHistory = true, startedAt?: number) {
     const account = this.displayAccount;
-    if (!account || startedAt === undefined || !Number.isSafeInteger(startedAt) || startedAt < this.verifiedSince || startedAt > Date.now()) return;
+    if (
+      !account ||
+      startedAt === undefined ||
+      !Number.isSafeInteger(startedAt) ||
+      startedAt < this.verifiedSince ||
+      startedAt > Date.now()
+    )
+      return;
     const batch = parseListingBatch(raw, account.key, initialListingLimits());
+    for (const row of batch.listings) {
+      if (
+        row.group === "sold" &&
+        row.state === "sold" &&
+        row.copyId &&
+        Date.parse(row.endsAt) <= startedAt
+      ) {
+        void this.cacheCardObservation("sale", row, startedAt).catch(() => {});
+      }
+    }
     for (const row of batch.listings)
       this.remember(this.observedAuctions, row.id.toLowerCase(), row);
     if (batch.listings.length)
-      await this.listingRequest(
-        "listingObserved",
-        account.key,
-        "0",
-        undefined,
-        { rows: batch.listings.slice(0, 500), saveHistory },
-      );
+      await this.listingRequest("listingObserved", account.key, "0", undefined, {
+        rows: batch.listings.slice(0, 500),
+        saveHistory,
+      });
   }
   async captureListings(
     confirmations: unknown,
@@ -1057,14 +1438,13 @@ export class GameClient implements KosmoraClient {
     } = {},
   ) {
     const account = this.lastAccount;
-    if (!account || !confirmedAt || confirmedAt < this.verifiedSince || confirmedAt > Date.now()) return;
+    if (!account || !confirmedAt || confirmedAt < this.verifiedSince || confirmedAt > Date.now())
+      return;
     const seen = new Set<string>();
     const records: RecordedListing[] = [];
     const changes: SaleChange[] = [];
     const receipts: ListingReceipt[] = [];
-    for (const raw of Array.isArray(confirmations)
-      ? confirmations.slice(0, 500)
-      : []) {
+    for (const raw of Array.isArray(confirmations) ? confirmations.slice(0, 500) : []) {
       try {
         const row = object(raw);
         const id = uuid(row.auctionId).toLowerCase();
@@ -1085,15 +1465,21 @@ export class GameClient implements KosmoraClient {
           observed?.subjectId ??
           row.subjectId ??
           (relistOf && this.observedAuctions.get(relistOf)?.subjectId);
-        const copy = validCardId(subject) && this.observedOwners.get(subject) === account.key
-          ? this.observedCards.get(subject)?.copies.find(item => item.id === copyId) : undefined;
-        const finish = observed?.finish ?? (validFinish(row.finish) ? row.finish : undefined)
-          ?? (copy && copy.finishKnown !== false ? finishOf(copy.variant) : undefined)
-          ?? (relistOf ? this.observedAuctions.get(relistOf)?.finish : undefined);
+        const copy =
+          validCardId(subject) && this.observedOwners.get(subject) === account.key
+            ? this.observedCards.get(subject)?.copies.find((item) => item.id === copyId)
+            : undefined;
+        const finish =
+          observed?.finish ??
+          (validFinish(row.finish) ? row.finish : undefined) ??
+          (copy && copy.finishKnown !== false ? finishOf(copy.variant) : undefined) ??
+          (relistOf ? this.observedAuctions.get(relistOf)?.finish : undefined);
         const startPrice = observed?.startPrice ?? row.startPrice;
         changes.push({
           finish,
-          ...(!canceled && typeof startPrice === "string" && /^\d+$/.test(startPrice) && { startPrice }),
+          ...(!canceled &&
+            typeof startPrice === "string" &&
+            /^\d+$/.test(startPrice) && { startPrice }),
           auctionId: id,
           copyId,
           relistOf,
@@ -1123,8 +1509,7 @@ export class GameClient implements KosmoraClient {
             submittedAt: row.submittedAt,
             copyId,
             startPrice:
-              typeof record.startPrice === "string" &&
-              /^\d+$/.test(record.startPrice)
+              typeof record.startPrice === "string" && /^\d+$/.test(record.startPrice)
                 ? record.startPrice
                 : undefined,
           });
@@ -1149,33 +1534,24 @@ export class GameClient implements KosmoraClient {
     const version = this.accountVersion,
       requestId = crypto.randomUUID();
     // An unloaded extension can throw before sendMessage returns a promise.
-    const send = async (message: Record<string, unknown>) =>
-      chrome.runtime.sendMessage(message);
+    const send = async (message: Record<string, unknown>) => chrome.runtime.sendMessage(message);
     return new Promise((resolve, reject) => {
       const cancel = () => {
-        reject(
-          signal?.reason ??
-            new DOMException("Listing lookup canceled.", "AbortError"),
-        );
+        reject(signal?.reason ?? new DOMException("Listing lookup canceled.", "AbortError"));
       };
       signal?.addEventListener("abort", cancel, { once: true });
       void send({ requestId, op, accountKey, subjectId: id, ...extra })
         .then((raw: unknown) => {
           if (signal?.aborted) return;
           if (version !== this.accountVersion)
-            throw new DOMException(
-              "Your Kosmora account changed. Reopen the popup.",
-              "AbortError",
-            );
+            throw new DOMException("Your Kosmora account changed. Reopen the popup.", "AbortError");
           const result = raw as Result<T> & {
             status?: number;
             retryAt?: number;
           };
           if (!result || result.requestId !== requestId || !result.ok)
             throw new ApiError(
-              result && !result.ok
-                ? result.error
-                : "Your listing history is unavailable.",
+              result && !result.ok ? result.error : "Your listing history is unavailable.",
               result?.status,
               result?.retryAt,
             );
@@ -1185,20 +1561,10 @@ export class GameClient implements KosmoraClient {
         .finally(() => signal?.removeEventListener("abort", cancel));
     });
   }
-  async lowestListing(
-    id: string,
-    finish: Finish,
-    signal?: AbortSignal,
-    _fresh = false,
-  ) {
+  async lowestListing(id: string, finish: Finish, signal?: AbortSignal, _fresh = false) {
     return (await this.auctionSummary(id, finish, signal)).lowestListing;
   }
-  async hasActiveAuctions(
-    id: string,
-    finish: Finish,
-    signal?: AbortSignal,
-    onMatch?: () => void,
-  ) {
+  async hasActiveAuctions(id: string, finish: Finish, signal?: AbortSignal, onMatch?: () => void) {
     return (await this.activeAuctions(id, finish, signal, false, onMatch)) > 0;
   }
   private currentPersonalView(id: string | undefined, finish: Finish) {
@@ -1208,9 +1574,16 @@ export class GameClient implements KosmoraClient {
     // The game and Services use different auction IDs. A cancellation makes this
     // finish's older private prices ambiguous until the next listing snapshot.
     const changes = this.saleChanges.get(id);
-    if (changes && Object.values(changes).some(row =>
-      row.finish === finish && (row.canceled ?? 0) > (mine.listingsAsOf ?? 0) &&
-      (row.listed ?? 0) <= (mine.listingsAsOf ?? 0))) return;
+    if (
+      changes &&
+      Object.values(changes).some(
+        (row) =>
+          row.finish === finish &&
+          (row.canceled ?? 0) > (mine.listingsAsOf ?? 0) &&
+          (row.listed ?? 0) <= (mine.listingsAsOf ?? 0),
+      )
+    )
+      return;
     return mine;
   }
   private auctionStats(view: CardView, finish: Finish) {
@@ -1220,11 +1593,19 @@ export class GameClient implements KosmoraClient {
     const changes = id && this.lastAccount ? this.saleChanges.get(id) : undefined;
     const native = id && changes ? this.nativeSaleBaselines.get(id) : undefined;
     let byFinish = this.summaries.get(view);
-    if (!byFinish) this.summaries.set(view, byFinish = new Map());
+    if (!byFinish) this.summaries.set(view, (byFinish = new Map()));
     const cached = byFinish.get(finish);
-    if (cached && cached.mine === mine && cached.changes === changes && cached.native === native &&
-        cached.value.until > now) return cached.value;
-    const pending = changes && pendingListingPrice(changes, finish, now, native, mine?.listingsAsOf, mine?.listings);
+    if (
+      cached &&
+      cached.mine === mine &&
+      cached.changes === changes &&
+      cached.native === native &&
+      cached.value.until > now
+    )
+      return cached.value;
+    const pending =
+      changes &&
+      pendingListingPrice(changes, finish, now, native, mine?.listingsAsOf, mine?.listings);
     const value = summarizeAuctions(view, mine, finish, now, pending);
     if (value) byFinish.set(finish, { mine, changes, native, value });
     return value;
@@ -1245,19 +1626,21 @@ export class GameClient implements KosmoraClient {
   ) {
     // A native identity hint can start verification, but cannot authorize a private read.
     if (this.identityHint && !this.lastAccount) {
-      try { await this.account(signal, false); } catch { signal?.throwIfAborted(); }
+      try {
+        await this.account(signal, false);
+      } catch {
+        signal?.throwIfAborted();
+      }
     }
     const view = await this.serviceView(id, signal, !!this.lastAccount);
     if (!view.card) throw new Error("Auction data is unavailable.");
     const value = this.auctionStats(view, finish);
-    if (!value)
-      throw new Error("Auction finishes are unavailable in the cached snapshot.");
+    if (!value) throw new Error("Auction finishes are unavailable in the cached snapshot.");
     if (value.count) onMatch?.();
     return value;
   }
   families(signal?: AbortSignal, _fresh = false) {
-    const load = async () =>
-      parseFamilyChoices(await this.read("/atlas/families"));
+    const load = async () => parseFamilyChoices(await this.read("/atlas/families"));
     return this.nativeReads
       ? cachedFamilies(this.nativeReads, load, signal)
       : this.familyCatalog.get("families", load, false, signal);
@@ -1267,6 +1650,7 @@ export class GameClient implements KosmoraClient {
   }
   invalidateFamilyCounts() {
     this.familyCountReads.clear();
+    this.observedCounts.clear();
   }
 
   /** Cards collected per family, for fusion family impact. */
@@ -1280,9 +1664,11 @@ export class GameClient implements KosmoraClient {
         // Kosmora returns at most 1000 families per read; page through the rest.
         const counts = new Map<string, number>();
         for (let offset = 0; offset < 20_000; offset += 1000) {
-          const next = parseFamilyCountsPage(
-            await this.read(page(offset), shared),
-          );
+          const hit = !fresh ? this.observedFamilyPage(page(offset)) : undefined;
+          const next =
+            hit && typeof hit.total === "number"
+              ? { counts: hit.counts, total: hit.total }
+              : parseFamilyCountsPage(await this.read(page(offset), shared));
           for (const [id, n] of next.counts) counts.set(id, n);
           if (next.counts.size < 1000 || counts.size >= next.total) break;
         }
@@ -1307,25 +1693,25 @@ export class GameClient implements KosmoraClient {
         });
       let scoped: Map<string, number>;
       try {
-        scoped = await this.cached(
-          this.familyCountReads,
-          path,
-          async (shared) => parseFamilyCounts(await this.read(path, shared)),
-          signal,
-          fresh,
-          [path],
-        );
+        scoped =
+          (!fresh ? this.observedFamilyPage(path)?.counts : undefined) ??
+          (await this.cached(
+            this.familyCountReads,
+            path,
+            async (shared) => parseFamilyCounts(await this.read(path, shared)),
+            signal,
+            fresh,
+            [path],
+          ));
       } catch (error) {
         if (
           signal?.aborted ||
-          (error instanceof ApiError &&
-            (error.status === 401 || error.status === 429))
+          (error instanceof ApiError && (error.status === 401 || error.status === 429))
         )
           throw error;
         return this.familyCounts(signal, fresh);
       }
-      if (!batch.every((id) => scoped.has(id)))
-        return this.familyCounts(signal, fresh);
+      if (!batch.every((id) => scoped.has(id))) return this.familyCounts(signal, fresh);
       for (const id of batch) counts.set(id, scoped.get(id)!);
     }
     return counts;
@@ -1333,6 +1719,14 @@ export class GameClient implements KosmoraClient {
 
   /** Family tier thresholds, when the relay has not passed on the game's own read. */
   familyMilestones(signal?: AbortSignal) {
+    if (this.nativeReads)
+      return this.nativeReads.get(
+        "milestones",
+        300_000,
+        async () => parseMilestones(await this.read("/families")),
+        signal,
+        false,
+      );
     return this.cached(
       this.reads,
       "family-milestones",
@@ -1342,23 +1736,25 @@ export class GameClient implements KosmoraClient {
       ["/families"],
     );
   }
-  async possibleInterest(
-    familyIds: string[],
-    signal?: AbortSignal,
-    _fresh = false,
-  ) {
+  async possibleInterest(familyIds: string[], signal?: AbortSignal, _fresh = false) {
     signal?.throwIfAborted();
     const entries: InterestEntry[] = [];
-    const account = this.lastAccount?.key, version = this.accountVersion;
+    const account = this.lastAccount?.key,
+      version = this.accountVersion;
     const storage = globalThis.chrome?.storage?.local;
-    for (const family of new Set(familyIds)) {
-      const key = "kosmore.interestPages." + account + "." + family;
-      const scopes = account && storage ? (await storage.get(key))[key] as InterestPages[] | undefined : this.observedInterest.get(family);
+    const families = [...new Set(familyIds)];
+    const prefix = "kosmore.interestPages." + account + ".";
+    const saved =
+      account && storage ? await storage.get(families.map((id) => prefix + id)) : undefined;
+    for (const family of families) {
+      const key = prefix + family;
+      const scopes = saved
+        ? (saved[key] as InterestPages[] | undefined)
+        : this.observedInterest.get(family);
       signal?.throwIfAborted();
       if (version !== this.accountVersion) throw new Error("The Kosmora account changed.");
       const observed = completeInterestPages(wholeFamilyPages(scopes ?? []));
-      if (!observed)
-        throw new Error("Sendable collection data is unavailable.");
+      if (!observed) throw new Error("Sendable collection data is unavailable.");
       entries.push(...observed);
     }
     return interestCounts(entries);
@@ -1389,12 +1785,15 @@ export class GameClient implements KosmoraClient {
 
   peekHistory(id: string, finish: Finish) {
     const view = this.cardViews.get(id);
-    const value = view?.card?.markets[finish];
+    const value = this.resolved(id, finish, view);
     if (value)
       return {
         value,
-        stale: view.stale || view.until <= Date.now(),
-        until: view.until,
+        fetchedAt: view?.fetchedAt,
+        status: view?.status,
+        retryAt: view?.retryAt,
+        stale: !view || view.stale || view.until <= Date.now(),
+        until: view?.until ?? 0,
       };
   }
   peekAuction(id: string, finish: Finish) {
@@ -1404,6 +1803,8 @@ export class GameClient implements KosmoraClient {
       return {
         fetchedAt: view.fetchedAt,
         value,
+        status: view.status,
+        retryAt: view.retryAt,
         stale: view.stale || view.until <= Date.now(),
         until: view.until,
       };
@@ -1412,42 +1813,74 @@ export class GameClient implements KosmoraClient {
     const history = await this.history(id, finish, signal);
     return history.count > 0 || !!history.lastSale;
   }
-  async history(
-    id: string,
-    finish: Finish,
-    signal?: AbortSignal,
-    _fresh = false,
-  ) {
-    const view = await this.serviceView(id, signal);
-    const history = view.card?.markets[finish];
-    if (!history && view.missing && !view.accessBlocked)
+  async history(id: string, finish: Finish, signal?: AbortSignal, _fresh = false) {
+    const view = await this.serviceView(id, signal).catch((error) => {
+      if (!signal?.aborted && this.observedHistory.has(id + ":" + finish)) return undefined;
+      throw error;
+    });
+    const history = this.resolved(id, finish, view);
+    if (!history && view?.missing && !view.accessBlocked)
       throw new CardNotFoundError("Market history is unavailable.");
     if (!history) throw new Error("Market history is unavailable.");
-    const observed = this.observedHistory.get(`${id}:${finish}`);
-    return observed ? { ...history, sales: observed.sales } : history;
+    return history;
   }
   async receivePackData(value: unknown, savePolicy = false) {
     const data = object(value);
     if (data.kind !== "opening") return;
     const cards = parseOpening(data.data);
     if (!cards.length) return;
+    const at = data.startedAt ?? Date.now(),
+      id = cards[0].openingId.toLowerCase();
+    if (
+      typeof at !== "number" ||
+      !Number.isSafeInteger(at) ||
+      at > Date.now() ||
+      at < this.privateResetAt ||
+      at < (this.nativeOpenings.get(id)?.at ?? 0)
+    )
+      return;
+    const inventory = this.inventory;
+    const completed = object(data.data).state === "presentation_complete";
+    const acquired = !!(
+      completed &&
+      inventory &&
+      inventory.at >= this.verifiedSince &&
+      inventory.at <= at &&
+      inventory.ids.includes(id)
+    );
+    if (completed && inventory && inventory.ids.includes(id) && inventory.at <= at) {
+      inventory.ids = inventory.ids.filter((item) => item !== id);
+      inventory.key = location.href;
+    }
     this.invalidateMissingPackCopies(cards);
-    this.nativeOpenings.set(cards[0].openingId.toLowerCase(), cards);
+    this.nativeOpenings.set(id, { at, cards });
     if (this.nativeOpenings.size > 60)
       this.nativeOpenings.delete(this.nativeOpenings.keys().next().value!);
-    if (savePolicy && this.lastAccount && typeof data.startedAt === "number" && data.startedAt >= this.verifiedSince && data.startedAt <= Date.now())
-      await chrome.runtime.sendMessage({ op: "pricingOpeningObserved", account: this.lastAccount.key, raw: data.data, at: data.startedAt }).catch(() => {});
+    if (
+      savePolicy &&
+      this.lastAccount &&
+      typeof data.startedAt === "number" &&
+      data.startedAt >= this.verifiedSince &&
+      data.startedAt <= Date.now()
+    )
+      await chrome.runtime
+        .sendMessage({
+          op: "pricingOpeningObserved",
+          account: this.lastAccount.key,
+          raw: data.data,
+          acquired,
+          at: data.startedAt,
+        })
+        .catch(() => {});
+    return completed && inventory?.key === location.href && at - inventory.at < 30000
+      ? inventory.ids
+      : undefined;
   }
   private invalidateMissingPackCopies(cards: OpeningCard[]) {
     for (const card of cards) {
       const key = this.lastAccount?.key + ":" + card.subjectId;
       const hit = this.ownedReads.peek<OwnedCopy[]>(key);
-      if (
-        hit &&
-        !hit.value.some(
-          (copy) => copy.id.toLowerCase() === card.instanceId.toLowerCase(),
-        )
-      )
+      if (hit && !hit.value.some((copy) => copy.id.toLowerCase() === card.instanceId.toLowerCase()))
         this.ownedReads.delete(key);
     }
   }
@@ -1462,8 +1895,12 @@ export class GameClient implements KosmoraClient {
       return this.inventory.ids;
     const ids = await this.packReads.get(
       "ready-packs",
-      async (shared) =>
-        parseReadyPackIds(await this.read("/packs/inventory", shared)),
+      async (shared) => {
+        const href = location.href,
+          at = Date.now();
+        const data = await this.read("/packs/inventory", shared, fresh, "pack inventory");
+        return this.observeInventory(data, href, at) ?? parseReadyPackIds(data);
+      },
       fresh,
       signal,
     );
@@ -1472,13 +1909,27 @@ export class GameClient implements KosmoraClient {
 
   private albumPageWrite: Promise<void> = Promise.resolve();
   async observeAlbumDetail(album: string, raw: unknown, at: number) {
-    if (!this.lastAccount || !Number.isSafeInteger(at) || at < this.verifiedSince || at > Date.now() ||
-        !Array.isArray(raw)) return;
+    if (
+      !this.lastAccount ||
+      !Number.isSafeInteger(at) ||
+      at < this.verifiedSince ||
+      at > Date.now() ||
+      !Array.isArray(raw)
+    )
+      return;
     const ids = [...new Set(raw.map(subjectId))];
-    if (ids.length) await this.observeAlbumPage(uuid(album), ids, at, () => location.pathname === "/albums/" + album);
+    if (this.lastAccount && at >= this.verifiedSince && ids.length)
+      await this.observeAlbumPage(
+        uuid(album),
+        ids,
+        at,
+        () => location.pathname === "/albums/" + album,
+      );
   }
   observeAlbumPage(album: string, subjects: string[], at: number, current: () => boolean) {
-    const account = this.lastAccount ? Promise.resolve(this.lastAccount) : this.account(undefined, false);
+    const account = this.lastAccount
+      ? Promise.resolve(this.lastAccount)
+      : this.account(undefined, false);
     const write = Promise.all([account, this.albumPageWrite]).then(async ([owner]) => {
       if (current() && this.lastAccount?.key === owner.key)
         await this.albumCache.confirmPage(owner.key, album, subjects, at);
@@ -1486,11 +1937,8 @@ export class GameClient implements KosmoraClient {
     this.albumPageWrite = write.catch(() => {});
     return write;
   }
-  async albums(
-    id?: string,
-    signal?: AbortSignal,
-  ): Promise<Album[]> {
-    const account = (this.lastAccount ?? await this.account(signal, false)).key;
+  async albums(id?: string, signal?: AbortSignal): Promise<Album[]> {
+    const account = (this.lastAccount ?? (await this.account(signal, false))).key;
     const version = this.accountVersion;
     const catalog = await this.albumCache.catalog(account, async () => {
       // Other tabs and subsequent tooltips can use this request even if its opener closes.
@@ -1502,7 +1950,7 @@ export class GameClient implements KosmoraClient {
     const evidence = id ? await this.albumCache.forSubject(account, subjectId(id)) : {};
     signal?.throwIfAborted();
     this.checkAlbumAccount(account, version);
-    return catalog.map(album => ({ ...album, ...evidence[album.id] }));
+    return catalog.map((album) => ({ ...album, ...evidence[album.id] }));
   }
   private checkAlbumAccount(account: string, version: number) {
     if (this.lastAccount?.key !== account || this.accountVersion !== version)
@@ -1511,26 +1959,46 @@ export class GameClient implements KosmoraClient {
   private async checkMembership(account: string, version: number, album: string, id: string) {
     this.checkAlbumAccount(account, version);
     const started = Date.now();
-    const rows = parseAlbums(await this.read("/albums?contains=" + id));
+    const rows = parseAlbums(await this.read("/albums?contains=" + id, undefined, true));
     this.checkAlbumAccount(account, version);
     await this.cacheAlbumResponse(account, rows, started, id, Date.now());
     this.checkAlbumAccount(account, version);
-    const present = rows.find(row => row.id === album)?.contains;
+    const present = rows.find((row) => row.id === album)?.contains;
     if (present === undefined) throw new Error("Album membership could not be verified.");
     return present;
   }
   async observeAlbums(raw: unknown, observedAt: number, id?: string, confirmedAt = observedAt) {
     const account = this.lastAccount;
-    if (!account || !Number.isSafeInteger(observedAt) || !Number.isSafeInteger(confirmedAt) ||
-        observedAt < this.verifiedSince || observedAt > confirmedAt || confirmedAt > Date.now()) return;
-    await this.cacheAlbumResponse(account.key, parseAlbums(raw), observedAt, id && subjectId(id), confirmedAt);
+    if (
+      !account ||
+      !Number.isSafeInteger(observedAt) ||
+      !Number.isSafeInteger(confirmedAt) ||
+      observedAt < this.verifiedSince ||
+      observedAt > confirmedAt ||
+      confirmedAt > Date.now()
+    )
+      return;
+    await this.cacheAlbumResponse(
+      account.key,
+      parseAlbums(raw),
+      observedAt,
+      id && subjectId(id),
+      confirmedAt,
+    );
   }
-  private async cacheAlbumResponse(account: string, rows: Album[], at: number, id: string | undefined, confirmedAt: number) {
+  private async cacheAlbumResponse(
+    account: string,
+    rows: Album[],
+    at: number,
+    id: string | undefined,
+    confirmedAt: number,
+  ) {
     await this.albumCache.observeCatalog(account, rows, at);
     if (id) {
       const facts: Record<string, boolean> = {};
       for (const row of rows) if (row.contains !== undefined) facts[row.id] = row.contains;
-      if (Object.keys(facts).length) await this.albumCache.confirm(account, id, facts, confirmedAt, at);
+      if (Object.keys(facts).length)
+        await this.albumCache.confirm(account, id, facts, confirmedAt, at);
     }
   }
   async tooltipCopies(
@@ -1541,13 +2009,11 @@ export class GameClient implements KosmoraClient {
     verified?: OwnedCopy[],
   ) {
     const version = this.accountVersion;
-    if (account !== this.lastAccount?.key)
-      throw new Error("Your Kosmora account changed.");
+    if (account !== this.lastAccount?.key) throw new Error("Your Kosmora account changed.");
     const id = context.subjectId;
     let copies =
-      verified ?? (this.observedOwners.get(id) === account
-        ? this.observedCards.get(id)?.copies
-        : undefined);
+      verified ??
+      (this.observedOwners.get(id) === account ? this.observedCards.get(id)?.copies : undefined);
     if (!copies) {
       const cached = this.ownedReads.peek<OwnedCopy[]>(account + ":" + id);
       if (cached && !cached.stale) copies = cached.value;
@@ -1555,17 +2021,48 @@ export class GameClient implements KosmoraClient {
     let complete = copies !== undefined;
     let target = context.copyId;
     const albumId = /^\/albums\/([a-f0-9-]{36})$/i.exec(location.pathname)?.[1]?.toLowerCase();
-    const openIds = context.surface === "page" ? [] : context.openingIds.length ? context.openingIds :
-      this.lastAccount?.currentOpeningId ? [this.lastAccount.currentOpeningId] : [];
-    let shared: { copies: OwnedCopy[]; id?: string; at: number; complete: boolean; openingKnown: boolean } | undefined;
+    const openIds =
+      context.surface === "page"
+        ? []
+        : context.openingIds.length
+          ? context.openingIds
+          : this.lastAccount?.currentOpeningId
+            ? [this.lastAccount.currentOpeningId]
+            : [];
+    let shared:
+      | {
+          copies: OwnedCopy[];
+          id?: string;
+          at: number;
+          complete: boolean;
+          openingKnown: boolean;
+          superseded?: boolean;
+        }
+      | undefined;
     if (globalThis.chrome?.runtime) {
-      shared = await Promise.resolve(chrome.runtime.sendMessage({ op: "tooltipObservation", account,
-        target: { subjectId: id, variant: context.variant, copyId: target, openingIds: openIds, entryIndex: context.entryIndex,
-          reveal: context.surface === "reveal", albumId } })).catch(() => undefined);
+      shared = await Promise.resolve(
+        chrome.runtime.sendMessage({
+          op: "tooltipObservation",
+          account,
+          target: {
+            subjectId: id,
+            variant: context.variant,
+            copyId: target,
+            openingIds: openIds,
+            entryIndex: context.entryIndex,
+            reveal: context.surface === "reveal",
+            albumId,
+          },
+        }),
+      ).catch(() => undefined);
       signal?.throwIfAborted();
       this.checkAlbumAccount(account, version);
-      if (!verified && shared && (shared.copies?.length || shared.complete) &&
-          (!copies || shared.at >= (this.observedCardTimes.get(id) ?? 0))) {
+      if (
+        !verified &&
+        shared &&
+        (shared.copies?.length || shared.complete || shared.superseded) &&
+        (!copies || shared.at >= (this.observedCardTimes.get(id) ?? 0))
+      ) {
         copies = shared.copies;
         complete = shared.complete;
       }
@@ -1574,7 +2071,11 @@ export class GameClient implements KosmoraClient {
     if (!pinnedAlbums && !copies?.length) return { copies };
     if (!target && !shared?.openingKnown && context.surface !== "page") {
       try {
-        target = await this.packCopyId(context, pinnedAlbums && !(complete && copies?.length === 1), signal);
+        target = await this.packCopyId(
+          context,
+          pinnedAlbums && !(complete && copies?.length === 1),
+          signal,
+        );
       } catch {
         // An unavailable opening still allows manual selection of an owned copy.
         signal?.throwIfAborted();
@@ -1587,7 +2088,8 @@ export class GameClient implements KosmoraClient {
         (copy.variant.veil === context.variant.veil &&
           copy.variant.fullArt === context.variant.fullArt));
     if (
-      pinnedAlbums && !shared?.complete &&
+      pinnedAlbums &&
+      !shared?.complete &&
       (!copies ||
         (!complete && !target && copies.length === 1) ||
         (!copies.length && context.surface !== "page") ||
@@ -1598,9 +2100,13 @@ export class GameClient implements KosmoraClient {
         this.ownedReads,
         id,
         async (shared) => {
-          const details = parseInsights(await this.read(path, shared));
+          const at = Date.now(),
+            raw = await this.read(path, shared);
+          const details = parseInsights(raw);
           if (details.subjectId !== id)
             throw new Error("Kosmora returned copies for a different card.");
+          if (version === this.accountVersion)
+            void this.cachePricingCollection(raw, true, at).catch(() => {});
           return details.copies;
         },
         signal,
@@ -1610,11 +2116,16 @@ export class GameClient implements KosmoraClient {
       complete = true;
     }
     signal?.throwIfAborted();
-    if (version !== this.accountVersion)
-      throw new Error("Your Kosmora account changed.");
-    const soleOwnedCopy = complete && copies?.length === 1 && copies[0].subjectId === id ? copies[0] : undefined;
-    const chosen = copies?.find(matches) ?? (!target && soleOwnedCopy &&
-      (context.surface === "page" || finishOf(soleOwnedCopy.variant) === finishOf(context.variant)) ? soleOwnedCopy : undefined);
+    if (version !== this.accountVersion) throw new Error("Your Kosmora account changed.");
+    const soleOwnedCopy =
+      complete && copies?.length === 1 && copies[0].subjectId === id ? copies[0] : undefined;
+    const chosen =
+      copies?.find(matches) ??
+      (!target &&
+      soleOwnedCopy &&
+      (context.surface === "page" || finishOf(soleOwnedCopy.variant) === finishOf(context.variant))
+        ? soleOwnedCopy
+        : undefined);
     const problem =
       copies?.length &&
       !chosen &&
@@ -1623,11 +2134,7 @@ export class GameClient implements KosmoraClient {
         : undefined;
     return { copies, chosen, problem };
   }
-  private async packCopyId(
-    context: CardContext,
-    readMissing: boolean,
-    signal?: AbortSignal,
-  ) {
+  private async packCopyId(context: CardContext, readMissing: boolean, signal?: AbortSignal) {
     const ids = context.openingIds.length
       ? context.openingIds
       : this.lastAccount?.currentOpeningId
@@ -1635,17 +2142,44 @@ export class GameClient implements KosmoraClient {
         : [];
     const opening = async (id: string) => {
       id = uuid(id).toLowerCase();
-      const observed = this.nativeOpenings.get(id) ?? this.openingReads.peek<OpeningCard[]>(this.lastAccount?.key + ":" + id)?.value;
+      const observed =
+        this.nativeOpenings.get(id)?.cards ??
+        this.openingReads.peek<OpeningCard[]>(this.lastAccount?.key + ":" + id)?.value;
       if (observed) return observed;
       if (!readMissing) return [];
+      const account = this.lastAccount?.key;
+      if (account && globalThis.chrome?.runtime) {
+        const stored = await Promise.resolve(
+          chrome.runtime.sendMessage({ op: "cachedOpening", account, id }),
+        ).catch(() => undefined);
+        signal?.throwIfAborted();
+        if (account !== this.lastAccount?.key)
+          throw new DOMException("Session changed", "AbortError");
+        if (stored?.cards?.length) {
+          this.remember(this.nativeOpenings, id, stored);
+          return stored.cards as OpeningCard[];
+        }
+      }
       const path = "/openings/" + id;
       return this.cached(
         this.openingReads,
         id,
         async (shared) => {
-          const cards = parseOpening(await this.read(path, shared));
+          const at = Date.now(),
+            owner = this.lastAccount?.key;
+          const raw = await this.read(path, shared);
+          const cards = parseOpening(raw);
           if (!cards.length || cards[0].openingId.toLowerCase() !== id)
             throw new Error("The pack opening could not be identified.");
+          if (
+            owner &&
+            owner === this.lastAccount?.key &&
+            at >= this.verifiedSince &&
+            globalThis.chrome?.runtime
+          )
+            void chrome.runtime
+              .sendMessage({ op: "pricingOpeningObserved", account: owner, at, raw })
+              .catch(() => {});
           this.invalidateMissingPackCopies(cards);
           return cards;
         },
@@ -1664,23 +2198,34 @@ export class GameClient implements KosmoraClient {
       batches.push({ cards, at: 0 });
       if (context.surface !== "reveal" && remaining !== undefined) {
         if (remaining < cards.length) {
-          const slot = cards.filter(card => card.slot === remaining);
-          if (slot.length === 1 && slot[0].finishKnown !== false &&
-              slot[0].subjectId === context.subjectId && finishOf(slot[0].variant) === finishOf(context.variant)) return slot[0].instanceId;
+          const slot = cards.filter((card) => card.slot === remaining);
+          if (
+            slot.length === 1 &&
+            slot[0].finishKnown !== false &&
+            slot[0].subjectId === context.subjectId &&
+            finishOf(slot[0].variant) === finishOf(context.variant)
+          )
+            return slot[0].instanceId;
           remaining = undefined;
         } else remaining -= cards.length;
       }
     }
-    return openingCopy({ ...context, reveal: context.surface === "reveal" }, batches)?.card.instanceId;
+    return openingCopy({ ...context, reveal: context.surface === "reveal" }, batches)?.card
+      .instanceId;
   }
-  private async albumAction<T>(account: string, album: string, subject: string, action: () => Promise<T>) {
+  private async albumAction<T>(
+    account: string,
+    album: string,
+    subject: string,
+    action: () => Promise<T>,
+  ) {
     const key = `kosmore.albumAction.${account}.${album}.${subject}`;
     const busy = () => new Error("An album update is already in progress.");
     if (this.writes.has(key)) throw busy();
     this.writes.add(key);
     try {
       if (!globalThis.navigator?.locks) return await action();
-      return await navigator.locks.request(key, { ifAvailable: true }, lock => {
+      return await navigator.locks.request(key, { ifAvailable: true }, (lock) => {
         if (!lock) throw busy();
         return action();
       });
@@ -1692,12 +2237,14 @@ export class GameClient implements KosmoraClient {
     uuid(albumId);
     id = subjectId(id);
     await this.albumAction(expectedAccount, albumId, id, async () => {
-      await this.account();
+      await this.account(undefined, true, "albums");
       const version = this.accountVersion;
       this.checkAlbumAccount(expectedAccount, version);
       const hit = (await this.albumCache.forSubject(expectedAccount, id))[albumId];
-      const present = membershipAge(hit?.confirmedAt) === "fresh" ? hit.contains :
-        await this.checkMembership(expectedAccount, version, albumId, id);
+      const present =
+        membershipAge(hit?.confirmedAt) === "fresh"
+          ? hit.contains
+          : await this.checkMembership(expectedAccount, version, albumId, id);
       if (!present) return;
       this.checkAlbumAccount(expectedAccount, version);
       let failure: unknown;
@@ -1712,16 +2259,23 @@ export class GameClient implements KosmoraClient {
       if (stillPresent) throw failure ?? new Error("The removal could not be confirmed.");
     });
   }
-  async add(albumId: string, context: CardContext, expectedAccount: string, manualCopyId?: string, signal?: AbortSignal): Promise<AlbumAddResult> {
+  async add(
+    albumId: string,
+    context: CardContext,
+    expectedAccount: string,
+    manualCopyId?: string,
+    signal?: AbortSignal,
+  ): Promise<AlbumAddResult> {
     uuid(albumId);
     const id = subjectId(context.subjectId);
     return this.albumAction(expectedAccount, albumId, id, async () => {
-      const copies = await this.verifiedCopies(id, expectedAccount, signal);
+      const copies = await this.verifiedCopies(id, expectedAccount, signal, "albums");
       const version = this.accountVersion;
       // Resolve the inspected card from local observations against the same list used to verify ownership.
       const selection = await this.tooltipCopies(context, expectedAccount, false, signal, copies);
-      const copy = manualCopyId ? copies.find(item => item.id === manualCopyId) :
-        selection.chosen ?? newestCopies(copies).find(availableCopy);
+      const copy = manualCopyId
+        ? copies.find((item) => item.id === manualCopyId)
+        : (selection.chosen ?? newestCopies(copies).find(availableCopy));
       if (!copy) {
         if (manualCopyId) throw new Error("You no longer own this copy.");
         return { outcome: "unavailable", selection };
@@ -1729,11 +2283,13 @@ export class GameClient implements KosmoraClient {
       const hit = (await this.albumCache.forSubject(expectedAccount, id))[albumId];
       signal?.throwIfAborted();
       this.checkAlbumAccount(expectedAccount, version);
-      if (hit?.contains && membershipAge(hit.confirmedAt) === "fresh") return { outcome: "present", selection };
+      if (hit?.contains && membershipAge(hit.confirmedAt) === "fresh")
+        return { outcome: "present", selection };
       let added: unknown, failure: unknown;
       try {
         const reply = await this.send(`/albums/${albumId}/items`, "POST", {
-          subjectIds: [id], copyId: copy.id,
+          subjectIds: [id],
+          copyId: copy.id,
         });
         added = object(reply).added;
       } catch (error) {
@@ -1746,7 +2302,8 @@ export class GameClient implements KosmoraClient {
         return { outcome: added === 1 ? "added" : "present", selection };
       }
       // Only an ambiguous outcome needs the native membership endpoint.
-      if (await this.checkMembership(expectedAccount, version, albumId, id)) return { outcome: "present", selection };
+      if (await this.checkMembership(expectedAccount, version, albumId, id))
+        return { outcome: "present", selection };
       if (failure instanceof ApiError && failure.status === 409)
         throw new ApiError("This album may be full (409).", 409);
       throw failure ?? new Error("The addition could not be confirmed.");
@@ -1754,4 +2311,14 @@ export class GameClient implements KosmoraClient {
   }
 }
 import { policyInputs, type PolicyTarget } from "../shared/policy-inputs";
-import { auctionFields, pricingValues, discountBase, type PricingData } from "../shared/pricing-card";
+import {
+  auctionFields,
+  pricingValues,
+  discountBase,
+  type PricingData,
+} from "../shared/pricing-card";
+
+function canonicalFamilyQuery(params: URLSearchParams) {
+  params.sort();
+  return params.toString();
+}

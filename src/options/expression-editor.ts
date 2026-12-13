@@ -18,7 +18,12 @@ export interface FunctionActions {
   importFile(file: File): Promise<void>;
 }
 let editorSequence = 0;
-export function expressionEditor(initial: string, initialCatalog: Catalog, actions?: FunctionActions, label = "Rule script") {
+export function expressionEditor(
+  initial: string,
+  initialCatalog: Catalog,
+  actions?: FunctionActions,
+  label = "Rule script",
+) {
   const catalog = { ...initialCatalog };
   const id = "expression-" + ++editorSequence;
   const builder = el("div"),
@@ -72,10 +77,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
       event.stopPropagation();
       close();
       showDiscovery(false);
-    } else if (
-      event.target === search &&
-      ["ArrowDown", "ArrowUp", "Enter"].includes(event.key)
-    ) {
+    } else if (event.target === search && ["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
       event.preventDefault();
       if (!offered.length) return;
       if (event.key === "Enter") accept(selection < 0 ? 0 : selection);
@@ -95,14 +97,25 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
     ...Object.entries(catalog.functions).map(([key, f]) => ({
       key,
       signature:
-        key + "(" + f.args.join(", ") + (f.variadic ? ", …" : "") + ")" + (f.script ? " · " + f.result : ""),
+        key +
+        "(" +
+        f.args.join(", ") +
+        (f.variadic ? ", …" : "") +
+        ")" +
+        (f.script ? " · " + f.result : ""),
       detail: f.description,
       insert: key + (!f.args.length ? "()" : "("),
       group: f.script ? "My Functions" : "Functions",
     })),
     ...clearableOperations(catalog).map((key) => ({
-      key, signature: key + "()", detail: "Set " + clearOperations[key].filter(name => Object.hasOwn(catalog.fields, name)).join(", ") + " to null.",
-      insert: key + "()", group: "Functions",
+      key,
+      signature: key + "()",
+      detail:
+        "Set " +
+        clearOperations[key].filter((name) => Object.hasOwn(catalog.fields, name)).join(", ") +
+        " to null.",
+      insert: key + "()",
+      group: "Functions",
     })),
   ];
   let catalogItems = getItems();
@@ -114,15 +127,21 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
   const fileError = el("p", "error");
   fileError.setAttribute("role", "alert");
   if (actions) {
-    functionTools.append(button("Import Function", () => file.click()), button("New Function", () => actions.edit()));
+    functionTools.append(
+      button("Import Function", () => file.click()),
+      button("New Function", () => actions.edit()),
+    );
     discovery.append(file, fileError);
     file.onchange = async () => {
       const selected = file.files?.[0];
       file.value = "";
       fileError.textContent = "";
       if (!selected) return;
-      try { await actions.importFile(selected); }
-      catch (error) { fileError.textContent = (error as Error).message; }
+      try {
+        await actions.importFile(selected);
+      } catch (error) {
+        fileError.textContent = (error as Error).message;
+      }
     };
   }
   let tree: Statement[] = [],
@@ -131,9 +150,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
     selection = -1,
     offered: typeof catalogItems = [];
   let manualQuery = "";
-  let completion:
-    | { start: number; end: number; caret: number; anchorEnd: number }
-    | undefined;
+  let completion: { start: number; end: number; caret: number; anchorEnd: number } | undefined;
   items.id = id + "-options";
   items.setAttribute("role", "listbox");
   items.setAttribute("aria-label", paneTitle);
@@ -144,9 +161,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
   function selectItem(index: number) {
     selection = index;
     const rows = items.querySelectorAll<HTMLElement>('[role="option"]');
-    rows.forEach((row, i) =>
-      row.setAttribute("aria-selected", String(i === index)),
-    );
+    rows.forEach((row, i) => row.setAttribute("aria-selected", String(i === index)));
     const current = rows[index];
     for (const control of [input, search]) {
       if (current) control.setAttribute("aria-activedescendant", current.id);
@@ -162,11 +177,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
     const count = offered.length;
     if (count)
       selectItem(
-        selection < 0
-          ? direction > 0
-            ? 0
-            : count - 1
-          : (selection + direction + count) % count,
+        selection < 0 ? (direction > 0 ? 0 : count - 1) : (selection + direction + count) % count,
       );
   }
   function showItems(query: string, fromCode: boolean) {
@@ -181,7 +192,9 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
     const library = actions && !fromCode ? el("div") : undefined;
     if (library) {
       // Keep keyboard option order aligned with the library at the top of the sidebar.
-      offered.sort((a, b) => Number(b.group === "My Functions") - Number(a.group === "My Functions"));
+      offered.sort(
+        (a, b) => Number(b.group === "My Functions") - Number(a.group === "My Functions"),
+      );
       library.append(el("strong", "expr-group", "My Functions"));
       items.append(library);
     }
@@ -198,10 +211,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
       row.setAttribute("aria-label", item.signature);
       row.setAttribute("aria-description", item.detail);
       row.onmousedown = (e) => e.preventDefault();
-      row.append(
-        el("span", "expr-signature", item.signature),
-        el("small", "", item.detail),
-      );
+      row.append(el("span", "expr-signature", item.signature), el("small", "", item.detail));
       if (library && actions && group === "My Functions") {
         const entry = el("div", "expr-function-entry");
         const edit = button("", () => actions.edit(item.key), "icon-edit");
@@ -213,18 +223,14 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
       } else items.append(row);
     });
     library?.append(functionTools);
-    if (!offered.length)
-      items.append(el("p", "hint", "No matching fields or functions."));
+    if (!offered.length) items.append(el("p", "hint", "No matching fields or functions."));
     items.scrollTop = 0;
     selectItem(offered.length && (fromCode || query) ? 0 : -1);
   }
   function close() {
     completion = undefined;
     workspace.classList.remove("completing");
-    toggle.setAttribute(
-      "aria-expanded",
-      String(workspace.classList.contains("pane-open")),
-    );
+    toggle.setAttribute("aria-expanded", String(workspace.classList.contains("pane-open")));
     search.value = manualQuery;
     showItems(manualQuery, false);
   }
@@ -255,17 +261,13 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
       return;
     }
     const prefix =
-      caret === anchorEnd
-        ? (input.value.slice(0, caret).match(/[A-Za-z_][\w.]*$/)?.[0] ?? "")
-        : "";
+      caret === anchorEnd ? (input.value.slice(0, caret).match(/[A-Za-z_][\w.]*$/)?.[0] ?? "") : "";
     if (!prefix && !all) {
       if (completion) close();
       return;
     }
     const suffix =
-      caret === anchorEnd
-        ? (input.value.slice(caret).match(/^[\w.]*/)?.[0] ?? "")
-        : "";
+      caret === anchorEnd ? (input.value.slice(caret).match(/^[\w.]*/)?.[0] ?? "") : "";
     completion = {
       start: caret - prefix.length,
       end: anchorEnd + suffix.length,
@@ -280,8 +282,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
   function trackCaret() {
     if (
       completion &&
-      (completion.caret !== input.selectionStart ||
-        completion.anchorEnd !== input.selectionEnd)
+      (completion.caret !== input.selectionStart || completion.anchorEnd !== input.selectionEnd)
     )
       close();
   }
@@ -331,9 +332,14 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
     update();
     suggest();
   };
-  input.addEventListener("beforeinput", event => {
-    if (!event.cancelable || event.isComposing || input.selectionStart !== input.selectionEnd ||
-        !["insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
+  input.addEventListener("beforeinput", (event) => {
+    if (
+      !event.cancelable ||
+      event.isComposing ||
+      input.selectionStart !== input.selectionEnd ||
+      !["insertLineBreak", "insertParagraph"].includes(event.inputType)
+    )
+      return;
     const edit = surface.branchNewline(input.selectionStart);
     if (!edit) return;
     event.preventDefault();
@@ -374,8 +380,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
         end = input.selectionEnd,
         text = input.value,
         direction = input.selectionDirection;
-      if (!e.shiftKey && start === end)
-        input.setRangeText(SCRIPT_INDENT, start, end, "end");
+      if (!e.shiftKey && start === end) input.setRangeText(SCRIPT_INDENT, start, end, "end");
       else {
         const from = text.slice(0, start).lastIndexOf("\n") + 1;
         const last = end > start && text[end - 1] === "\n" ? end - 1 : end;
@@ -393,9 +398,7 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
         const left = Math.max(from, start + delta(lines[0]));
         input.setSelectionRange(
           left,
-          start === end
-            ? left
-            : Math.max(left, end + adjusted.length - (to - from)),
+          start === end ? left : Math.max(left, end + adjusted.length - (to - from)),
           direction,
         );
       }
@@ -442,19 +445,27 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
     builder,
     script,
     raw: () => input.value,
-    refresh(next: Catalog, names: ReadonlyMap<string,string> = new Map()) {
+    refresh(next: Catalog, names: ReadonlyMap<string, string> = new Map()) {
       Object.assign(catalog, next);
-      const start = input.selectionStart, end = input.selectionEnd;
+      const start = input.selectionStart,
+        end = input.selectionEnd;
       const source = rewriteCalls(input.value, names);
       if (source !== input.value) {
         // Apply individual token edits backwards so the selection follows renamed calls.
-        const before = tokens(input.value), after = tokens(source);
-        let left = start, right = end;
+        const before = tokens(input.value),
+          after = tokens(source);
+        let left = start,
+          right = end;
         for (let i = before.length - 1; i >= 0; i--) {
           const { at, text } = before[i];
           if (text === after[i].text) continue;
           const delta = after[i].text.length - text.length;
-          const shift = (pos: number) => pos <= at ? pos : pos >= at + text.length ? pos + delta : at + Math.min(pos - at, after[i].text.length);
+          const shift = (pos: number) =>
+            pos <= at
+              ? pos
+              : pos >= at + text.length
+                ? pos + delta
+                : at + Math.min(pos - at, after[i].text.length);
           left = shift(left);
           right = shift(right);
         }
@@ -462,7 +473,12 @@ export function expressionEditor(initial: string, initialCatalog: Catalog, actio
         input.setSelectionRange(left, right);
       }
       lastValid = rewriteCalls(lastValid, names);
-      try { tree = compile(lastValid, catalog).body; } catch { lastValid = ""; tree = []; }
+      try {
+        tree = compile(lastValid, catalog).body;
+      } catch {
+        lastValid = "";
+        tree = [];
+      }
       catalogItems = getItems();
       update();
       close();

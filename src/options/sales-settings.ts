@@ -14,30 +14,7 @@ import {
 
 const RARITIES = Object.keys(SALE_MINIMUMS) as SaleRarity[];
 
-export const SALES_SETTINGS_KEYS = [
-  "salesOverlaysEnabled",
-  "showSalesLastSale",
-  "salesLastSaleSetsPrice",
-  "salesLastSaleAdjustment",
-  "showSalesMedian",
-  "salesMedianSetsPrice",
-  "salesMedianAdjustment",
-  "showSalesLowestListing",
-  "salesLowestListingSetsPrice",
-  "salesLowestListingAdjustment",
-  "showSalesMyLastListing",
-  "salesMyLastListingSetsPrice",
-  "salesMyLastListingAdjustment",
-  "salesDiscountEnabled",
-  "salesDiscountAmount",
-  "salesDiscountMode",
-  "salesDiscountThreshold",
-  "salesCustomPricingEnabled",
-  "salesCustomMinimumsEnabled",
-  "salesCustomMinimums",
-  "salesQuickPricesEnabled",
-  "salesQuickPrices",
-] as const;
+export { SALES_SETTINGS_KEYS } from "../shared/sales-settings";
 const OPTIONS = [
   {
     name: "Last Sale",
@@ -81,7 +58,10 @@ export class SalesSettings {
   private discountMode = segmentedControl(
     "salesDiscountMode",
     "Discount type",
-    [["flat", "Flat"], ["percent", "Percent"]],
+    [
+      ["flat", "Flat"],
+      ["percent", "Percent"],
+    ],
     (salesDiscountMode) => this.change({ salesDiscountMode }),
   );
   private discountThreshold: HTMLInputElement;
@@ -101,7 +81,10 @@ export class SalesSettings {
     click: HTMLInputElement;
     adjustment: HTMLInputElement;
   }[] = [];
-  constructor(private change: (update: Partial<Settings>) => void, private policies: ExpressionPolicySettings) {
+  constructor(
+    private change: (update: Partial<Settings>) => void,
+    private policies: ExpressionPolicySettings,
+  ) {
     this.host.append(
       el("h2", "", "Sales Overlay"),
       el(
@@ -112,11 +95,7 @@ export class SalesSettings {
     );
     for (const option of OPTIONS) {
       this.host.append(el("div", "rule"));
-      const show = this.toggle(
-        option.show,
-        `Show ${option.name} price`,
-        option.help,
-      );
+      const show = this.toggle(option.show, `Show ${option.name} price`, option.help);
       const click = this.toggle(
         option.click,
         `Set price when ${option.name} is clicked`,
@@ -146,7 +125,10 @@ export class SalesSettings {
       (value) => change({ salesDiscountAmount: value }),
       { min: 1 },
     );
-    const modeRow = el("div", "row settings-subsetting settings-subsetting-text sales-discount-mode");
+    const modeRow = el(
+      "div",
+      "row settings-subsetting settings-subsetting-text sales-discount-mode",
+    );
     modeRow.append(el("span", "", "Discount type"), this.discountMode.group);
     discount.append(modeRow);
     this.discountThreshold = this.numberSetting(
@@ -201,18 +183,14 @@ export class SalesSettings {
     const add = () => {
       const price = this.quickInput.valueAsNumber;
       this.quickInput.setCustomValidity(
-        validSalePrice(price)
-          ? ""
-          : "Enter a positive price with up to six decimal places.",
+        validSalePrice(price) ? "" : "Enter a positive price with up to six decimal places.",
       );
       if (!this.quickInput.reportValidity()) return;
       this.setQuickPrices([...this.prices, price]);
       this.quickInput.value = "";
       this.quickInput.focus();
     };
-    this.quickInput.addEventListener("input", () =>
-      this.quickInput.setCustomValidity(""),
-    );
+    this.quickInput.addEventListener("input", () => this.quickInput.setCustomValidity(""));
     this.quickInput.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       event.preventDefault();
@@ -254,11 +232,7 @@ export class SalesSettings {
     this.host.append(fields);
     return fields;
   }
-  private settingRow(
-    name: string,
-    control: HTMLInputElement | HTMLSelectElement,
-    hint?: string,
-  ) {
+  private settingRow(name: string, control: HTMLInputElement | HTMLSelectElement, hint?: string) {
     const row = el("div", "row settings-subsetting settings-subsetting-text"),
       info = el("div"),
       label = el("label", "", name);
@@ -273,11 +247,7 @@ export class SalesSettings {
     name: string,
     id: string,
     change: (value: number) => void,
-    {
-      min,
-      step = "any",
-      hint,
-    }: { min?: number; step?: string; hint?: string } = {},
+    { min, step = "any", hint }: { min?: number; step?: string; hint?: string } = {},
   ) {
     const input = el("input");
     input.id = id;
@@ -298,23 +268,31 @@ export class SalesSettings {
     for (const [index, price] of this.prices.entries()) {
       const row = el("li", "quick-price-choice"),
         actions = el("div", "album-actions");
-      const remove = button("", () => {
-        this.setQuickPrices(this.prices.filter((_, i) => i !== index));
-        this.quickInput.focus();
-      }, "icon-remove");
+      const remove = button(
+        "",
+        () => {
+          this.setQuickPrices(this.prices.filter((_, i) => i !== index));
+          this.quickInput.focus();
+        },
+        "icon-remove",
+      );
       remove.append(headerIcon("trash"));
       remove.title = `Remove price ${price}`;
       remove.setAttribute("aria-label", `Remove price ${index + 1}`);
       actions.append(remove);
-      actions.append(...reorderButtons(this.prices, index,
-        (prices, _, destination) => {
-          this.setQuickPrices(prices);
-          this.quickList.children[destination]
-            ?.querySelector<HTMLButtonElement>("[data-move]:not(:disabled)")
-            ?.focus();
-        },
-        direction => `Move price ${index + 1} ${direction}`,
-      ));
+      actions.append(
+        ...reorderButtons(
+          this.prices,
+          index,
+          (prices, _, destination) => {
+            this.setQuickPrices(prices);
+            this.quickList.children[destination]
+              ?.querySelector<HTMLButtonElement>("[data-move]:not(:disabled)")
+              ?.focus();
+          },
+          (direction) => `Move price ${index + 1} ${direction}`,
+        ),
+      );
       row.append(el("strong", "quick-price-value", String(price)), actions);
       this.quickList.append(row);
     }
@@ -324,8 +302,7 @@ export class SalesSettings {
       click.disabled = !show.checked;
       adjustment.disabled = !show.checked || !click.checked;
     }
-    for (const { toggle, fields } of this.subgroups)
-      fields.disabled = !toggle.checked;
+    for (const { toggle, fields } of this.subgroups) fields.disabled = !toggle.checked;
   }
   render(settings: Settings) {
     for (const { option, show, click, adjustment } of this.controls) {
@@ -333,15 +310,13 @@ export class SalesSettings {
       click.checked = settings[option.click];
       adjustment.value = String(settings[option.adjustment]);
     }
-    for (const { key, toggle } of this.subgroups)
-      toggle.checked = settings[key];
+    for (const { key, toggle } of this.subgroups) toggle.checked = settings[key];
     this.discountAmount.value = String(settings.salesDiscountAmount);
     this.discountMode.select(settings.salesDiscountMode);
     this.discountThreshold.value = String(settings.salesDiscountThreshold);
     this.policies.render(settings.salesPricingPolicies);
     this.minimumValues = settings.salesCustomMinimums;
-    for (const [rarity, input] of this.minimums)
-      input.value = String(this.minimumValues[rarity]);
+    for (const [rarity, input] of this.minimums) input.value = String(this.minimumValues[rarity]);
     this.prices = settings.salesQuickPrices;
     this.quickInput.value = "";
     this.quickInput.setCustomValidity("");
@@ -371,12 +346,7 @@ export class SalesSettings {
     }
     if (settings.salesCustomMinimumsEnabled)
       for (const [rarity, input] of this.minimums)
-        if (
-          !validSalePrice(
-            settings.salesCustomMinimums[rarity],
-            SALE_MINIMUMS[rarity],
-          )
-        ) {
+        if (!validSalePrice(settings.salesCustomMinimums[rarity], SALE_MINIMUMS[rarity])) {
           input.focus();
           return `Enter a ${rarity} minimum of at least ${SALE_MINIMUMS[rarity]} with up to six decimal places.`;
         }

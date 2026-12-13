@@ -20,9 +20,10 @@ it("validates stored positions, session pinning and layout messages", () => {
     { left: 100001, top: 10 },
   ])
     expect(parsePopupPosition(value)).toBeNull();
-  expect(
-    parsePopupState({ pinned: "true", position: { left: 20, top: 30 } }),
-  ).toEqual({ pinned: false, position: { left: 20, top: 30 } });
+  expect(parsePopupState({ pinned: "true", position: { left: 20, top: 30 } })).toEqual({
+    pinned: false,
+    position: { left: 20, top: 30 },
+  });
   expect(parsePopupState({ tab: "notes" })).toEqual({
     pinned: false,
     position: null,
@@ -49,12 +50,8 @@ it("validates stored positions, session pinning and layout messages", () => {
     { tab: 1 },
   ])
     expect(isPopupLayoutChange(change)).toBe(false);
-  expect(
-    isRequest({ requestId: "a", op: "popupLayout", change: { pinned: false } }),
-  ).toBe(true);
-  expect(
-    isRequest({ requestId: "a", op: "popupLayout", change: { width: "500" } }),
-  ).toBe(false);
+  expect(isRequest({ requestId: "a", op: "popupLayout", change: { pinned: false } })).toBe(true);
+  expect(isRequest({ requestId: "a", op: "popupLayout", change: { width: "500" } })).toBe(false);
   expect(parseSettings({ schemaVersion: 1 }).popupPosition).toBeNull();
 });
 it("resizes all edges while keeping opposite edges anchored", () => {
@@ -62,16 +59,10 @@ it("resizes all edges while keeping opposite edges anchored", () => {
     viewport = { width: 1600, height: 1200 };
   for (const edge of ["n", "s", "e", "w", "ne", "se", "nw", "sw"]) {
     const next = resizedBounds(start, edge, 20, 30, viewport);
-    expect(next.width).toBe(
-      edge.includes("w") ? 480 : edge.includes("e") ? 520 : 500,
-    );
-    expect(next.height).toBe(
-      edge.includes("n") ? 570 : edge.includes("s") ? 630 : 600,
-    );
-    if (edge.includes("w"))
-      expect(next.left + next.width).toBe(start.left + start.width);
-    if (edge.includes("n"))
-      expect(next.top + next.height).toBe(start.top + start.height);
+    expect(next.width).toBe(edge.includes("w") ? 480 : edge.includes("e") ? 520 : 500);
+    expect(next.height).toBe(edge.includes("n") ? 570 : edge.includes("s") ? 630 : 600);
+    if (edge.includes("w")) expect(next.left + next.width).toBe(start.left + start.width);
+    if (edge.includes("n")) expect(next.top + next.height).toBe(start.top + start.height);
   }
 });
 it("bounds resizing to the screen and usable minimum dimensions", () => {

@@ -22,9 +22,13 @@ function symbol(icon: Parameters<typeof cardIcon>[0], label: string, title = lab
 
 function row(copy: OwnedCopy) {
   const id = el("small", "copy-id", copy.id.slice(copy.id.lastIndexOf("-") + 1));
-  const finish = copy.variant.fullArt ? symbol("art", "Full art")
-    : copy.variant.veil ? symbol("quest", "Shiny")
-    : copy.finishKnown === false ? symbol("unknown", "Unknown", "Unknown finish") : symbol("card", "Standard");
+  const finish = copy.variant.fullArt
+    ? symbol("art", "Full art")
+    : copy.variant.veil
+      ? symbol("quest", "Shiny")
+      : copy.finishKnown === false
+        ? symbol("unknown", "Unknown", "Unknown finish")
+        : symbol("card", "Standard");
   const content = el("span", "copy-row");
   if (copy.numberOne || copy.serial === 1) finish.append(el("span", "copy-first", "#1"));
   else if (copy.serial) finish.append(el("small", "copy-serial", "#" + copy.serial));
@@ -34,7 +38,11 @@ function row(copy: OwnedCopy) {
 
 export class CopyPicker {
   readonly element = el("div", "copy-picker");
-  private trigger = button("Load owned copies", () => this.list.hidden ? this.requestOpen() : this.close(), "copy-trigger");
+  private trigger = button(
+    "Load owned copies",
+    () => (this.list.hidden ? this.requestOpen() : this.close()),
+    "copy-trigger",
+  );
   private list = el("div", "copy-options");
   private copies?: OwnedCopy[];
   private selected?: OwnedCopy;
@@ -43,7 +51,10 @@ export class CopyPicker {
     if (!event.composedPath().includes(this.element)) this.close();
   };
 
-  constructor(private choose: (copy: OwnedCopy) => void, private load: () => Promise<void>) {
+  constructor(
+    private choose: (copy: OwnedCopy) => void,
+    private load: () => Promise<void>,
+  ) {
     this.list.id = "kosmore-copy-options";
     this.list.hidden = true;
     this.list.setAttribute("role", "listbox");
@@ -53,21 +64,23 @@ export class CopyPicker {
     this.trigger.setAttribute("aria-controls", this.list.id);
     this.trigger.setAttribute("aria-expanded", "false");
     this.element.append(this.trigger, this.list);
-    this.trigger.addEventListener("keydown", event => {
+    this.trigger.addEventListener("keydown", (event) => {
       const last = this.list.childElementCount - 1;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         if (this.list.hidden) void this.requestOpen();
         else this.highlight(this.active + (event.key === "ArrowDown" ? 1 : -1));
       } else if (this.list.hidden) return;
-      else if (event.key === "Home" || event.key === "End") this.highlight(event.key === "Home" ? 0 : last);
+      else if (event.key === "Home" || event.key === "End")
+        this.highlight(event.key === "Home" ? 0 : last);
       else if (event.key === "Enter" || event.key === " ") this.pick(this.active);
       else if (event.key === "Escape") this.close();
       else return;
       event.preventDefault();
       event.stopPropagation();
     });
-    this.element.addEventListener("focusout", event => {
-      if (!(event.relatedTarget instanceof Node && this.element.contains(event.relatedTarget))) this.close();
+    this.element.addEventListener("focusout", (event) => {
+      if (!(event.relatedTarget instanceof Node && this.element.contains(event.relatedTarget)))
+        this.close();
     });
   }
 
@@ -79,29 +92,43 @@ export class CopyPicker {
     this.selected = selected;
     this.trigger.dataset.copyId = selected?.id ?? "";
     this.trigger.disabled = copies?.length === 0;
-    const summary = selected ? row(selected) : el("span", "",
-      copies === undefined ? "Load owned copies" : copies.length ? "View owned copies" : "No owned copies");
+    const summary = selected
+      ? row(selected)
+      : el(
+          "span",
+          "",
+          copies === undefined
+            ? "Load owned copies"
+            : copies.length
+              ? "View owned copies"
+              : "No owned copies",
+        );
     summary.id = "kosmore-selected-copy";
     this.trigger.replaceChildren(summary);
     this.trigger.setAttribute("aria-describedby", summary.id);
     for (const option of this.list.children)
-      option.setAttribute("aria-selected", String(option.getAttribute("data-copy-id") === selected?.id));
+      option.setAttribute(
+        "aria-selected",
+        String(option.getAttribute("data-copy-id") === selected?.id),
+      );
     if (!this.list.hidden) this.open();
   }
 
   private renderOptions() {
     if (this.list.childElementCount) return;
-    this.list.replaceChildren(...(this.copies ?? []).map((copy, i) => {
-      const option = el("div", "copy-option");
-      option.id = "kosmore-copy-" + copy.id;
-      option.dataset.copyId = copy.id;
-      option.setAttribute("role", "option");
-      option.setAttribute("aria-selected", String(copy.id === this.selected?.id));
-      option.append(row(copy));
-      option.addEventListener("mousedown", event => event.preventDefault());
-      option.addEventListener("click", () => this.pick(i));
-      return option;
-    }));
+    this.list.replaceChildren(
+      ...(this.copies ?? []).map((copy, i) => {
+        const option = el("div", "copy-option");
+        option.id = "kosmore-copy-" + copy.id;
+        option.dataset.copyId = copy.id;
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", String(copy.id === this.selected?.id));
+        option.append(row(copy));
+        option.addEventListener("mousedown", (event) => event.preventDefault());
+        option.addEventListener("click", () => this.pick(i));
+        return option;
+      }),
+    );
   }
 
   private pick(index: number) {
@@ -137,7 +164,9 @@ export class CopyPicker {
     return true;
   }
 
-  focus() { this.trigger.focus({ preventScroll: true }); }
+  focus() {
+    this.trigger.focus({ preventScroll: true });
+  }
 
   private highlight(index: number) {
     this.active = Math.max(0, Math.min(index, this.list.childElementCount - 1));

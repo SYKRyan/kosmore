@@ -6,6 +6,7 @@
 export const RELAY_DATA = "kosmore.pageData";
 export const RELAY_READY = "kosmore.relayReady";
 export interface RelayPreferences {
+  diagnostics?: boolean;
   servicesCards?: boolean;
   pricingCollection?: boolean;
   packOpenings: boolean;
@@ -72,10 +73,7 @@ export function isRelayMessage(value: unknown): value is RelayMessage {
   if (!value || typeof value !== "object") return false;
   const m = value as Partial<RelayMessage>;
   return (
-    m.type === RELAY_DATA &&
-    typeof m.path === "string" &&
-    RELAY_PATH.test(m.path) &&
-    "data" in m
+    m.type === RELAY_DATA && typeof m.path === "string" && RELAY_PATH.test(m.path) && "data" in m
   );
 }
 

@@ -29,8 +29,7 @@ export class SaleObservationStore {
   private dirty = new Set<string>();
   private lastPrune = 0;
   constructor(
-    private storage: chrome.storage.StorageArea | undefined = globalThis.chrome
-      ?.storage?.local,
+    private storage: chrome.storage.StorageArea | undefined = globalThis.chrome?.storage?.local,
   ) {}
   load(): Promise<void> {
     this.loaded ??= (async () => {
@@ -40,8 +39,7 @@ export class SaleObservationStore {
         const changed = new Set<string>();
         for (const [key, value] of Object.entries(all))
           if (isBucketKey(key))
-            for (const id of this.mergeIn(parseObservations(value)))
-              changed.add(id);
+            for (const id of this.mergeIn(parseObservations(value))) changed.add(id);
         if (changed.size) this.notify(this.subjectsOf(changed));
       } catch {
         // Unavailable storage only disables persistence; observations still work in this tab.
@@ -86,14 +84,12 @@ export class SaleObservationStore {
     const changed = new Set<string>();
     for (const [key, change] of Object.entries(changes))
       if (isBucketKey(key) && change.newValue !== undefined)
-        for (const id of this.mergeIn(parseObservations(change.newValue)))
-          changed.add(id);
+        for (const id of this.mergeIn(parseObservations(change.newValue))) changed.add(id);
     if (changed.size) this.notify(this.subjectsOf(changed));
   }
   private mergeIn(from: Observations): string[] {
     const changed: string[] = [];
-    for (const [id, o] of from)
-      if (recordObservation(this.observations, id, o)) changed.push(id);
+    for (const [id, o] of from) if (recordObservation(this.observations, id, o)) changed.push(id);
     return changed;
   }
   private subjectsOf(ids: Iterable<string>) {
@@ -126,17 +122,14 @@ export class SaleObservationStore {
       await this.load();
       // Another tab may have written these days since; never drop its entries.
       const stored = await this.storage.get(keys);
-      for (const key of keys)
-        mergeObservations(this.observations, parseObservations(stored[key]));
+      for (const key of keys) mergeObservations(this.observations, parseObservations(stored[key]));
       // Days emptied or trimmed by pruning are rewritten (or removed) too.
       if (Date.now() - this.lastPrune >= PRUNE_EVERY_MS) {
         this.lastPrune = Date.now();
         for (const key of pruneObservations(this.observations))
           if (!keys.includes(key)) keys.push(key);
       }
-      const byKey = new Map<string, Observations>(
-        keys.map((k) => [k, new Map()]),
-      );
+      const byKey = new Map<string, Observations>(keys.map((k) => [k, new Map()]));
       for (const [id, o] of this.observations) {
         const day = byKey.get(bucketKey(o.endsAt));
         day?.set(id, o);

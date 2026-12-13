@@ -1,11 +1,7 @@
 import { el } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
 import { statBox } from "../content/stat-box";
-import {
-  STAT_CATALOG,
-  visibleStats,
-  type StatPreference,
-} from "../shared/stat-catalog";
+import { STAT_CATALOG, visibleStats, type StatPreference } from "../shared/stat-catalog";
 
 export class StatSettings {
   readonly host = el("section", "panel stat-settings");
@@ -29,11 +25,8 @@ export class StatSettings {
   }
   render(preferences: StatPreference[]) {
     const definitions = visibleStats(preferences);
-    this.preview.replaceChildren(
-      ...definitions.map((d) => statBox(d, d.preview)),
-    );
-    if (!definitions.length)
-      this.preview.append(el("p", "empty", "No stat boxes selected."));
+    this.preview.replaceChildren(...definitions.map((d) => statBox(d, d.preview)));
+    if (!definitions.length) this.preview.append(el("p", "empty", "No stat boxes selected."));
     this.choices.replaceChildren(
       ...preferences.map((preference, index) => {
         const definition = STAT_CATALOG.find((d) => d.id === preference.id)!;
@@ -50,17 +43,20 @@ export class StatSettings {
         label.append(check, info);
         check.addEventListener("change", () => {
           this.change(
-            preferences.map((p) =>
-              p.id === preference.id ? { ...p, enabled: check.checked } : p,
-            ),
+            preferences.map((p) => (p.id === preference.id ? { ...p, enabled: check.checked } : p)),
           );
           this.restoreFocus(check.dataset.control!);
         });
         const actions = el("div", "album-actions");
-        const moves = reorderButtons(preferences, index, (next, direction) => {
-          this.change(next);
-          this.restoreFocus(`${direction}-${definition.id}`, `show-${definition.id}`);
-        }, definition.label + " stat");
+        const moves = reorderButtons(
+          preferences,
+          index,
+          (next, direction) => {
+            this.change(next);
+            this.restoreFocus(`${direction}-${definition.id}`, `show-${definition.id}`);
+          },
+          definition.label + " stat",
+        );
         for (const move of moves) {
           move.dataset.control = `${move.dataset.move}-${definition.id}`;
           actions.append(move);
@@ -72,9 +68,7 @@ export class StatSettings {
   }
   private restoreFocus(control: string, fallback?: string) {
     const controls = [
-      ...this.host.querySelectorAll<HTMLInputElement | HTMLButtonElement>(
-        "[data-control]",
-      ),
+      ...this.host.querySelectorAll<HTMLInputElement | HTMLButtonElement>("[data-control]"),
     ];
     const target =
       controls.find((e) => e.dataset.control === control && !e.disabled) ??

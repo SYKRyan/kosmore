@@ -11,22 +11,16 @@ export function installCollectionGate(win: Window & typeof globalThis) {
   win.fetch = function (...args: Parameters<typeof fetch>) {
     if (/^\/collection\/?$/.test(win.location.pathname)) {
       const [input, init] = args;
-      const url = new URL(
-        input instanceof Request ? input.url : String(input),
-        win.location.href,
-      );
+      const url = new URL(input instanceof Request ? input.url : String(input), win.location.href);
       if (
-        (
-          init?.method ?? (input instanceof Request ? input.method : "GET")
-        ).toUpperCase() === "GET" &&
+        (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase() ===
+          "GET" &&
         url.origin === win.location.origin &&
         url.pathname === "/api/collection" &&
         url.searchParams.get("split") === "1" &&
         !url.searchParams.has("cursor")
       ) {
-        win.document.dispatchEvent(
-          new CustomEvent(GRID_FILTERS, { detail: url.search }),
-        );
+        win.document.dispatchEvent(new CustomEvent(GRID_FILTERS, { detail: url.search }));
         if (win.location.search) return native.apply(this, args);
         const probe = new Event(CHECK_ENTRY, { cancelable: true });
         if (!win.document.dispatchEvent(probe))
@@ -36,9 +30,7 @@ export function installCollectionGate(win: Window & typeof globalThis) {
               win.document.removeEventListener(USE_ENTRY, release);
               win.document.removeEventListener(REPLACE_ENTRY, release);
               if (event?.type === REPLACE_ENTRY)
-                reject(
-                  new DOMException("Restoring Collection View", "AbortError"),
-                );
+                reject(new DOMException("Restoring Collection View", "AbortError"));
               else resolve(native.apply(this, args));
             };
             const timer = setTimeout(release, 1500);

@@ -2,16 +2,10 @@ import type { ListingHistorySync } from "./listing-history-sync";
 import { isRequest } from "./shared/messages";
 import { ListingCacheService } from "./shared/listing-cache";
 import { messageOf } from "./shared/types";
-import {
-  validRecordedListing,
-  type ListingReceipt,
-} from "./kosmora/listing-capture";
+import { validRecordedListing, type ListingReceipt } from "./kosmora/listing-capture";
 
 export function installListingBackground(history: ListingHistorySync) {
-  const service = new ListingCacheService(
-    chrome.storage.local,
-    chrome.storage.session,
-  );
+  const service = new ListingCacheService(chrome.storage.local, chrome.storage.session);
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (
       sender.id !== chrome.runtime.id ||
@@ -38,29 +32,19 @@ export function installListingBackground(history: ListingHistorySync) {
         });
         return null;
       }
-      if (message.op === "listingAccountVerified")
-        return history.importVerified(accountKey);
-      if (message.op === "listingSavedPrice")
-        return history.latest(accountKey, subjectId);
-      if (message.op === "listingCache")
-        return service.tracked(accountKey, subjectId);
+      if (message.op === "listingAccountVerified") return history.importVerified(accountKey);
+      if (message.op === "listingSavedPrice") return history.latest(accountKey, subjectId);
+      if (message.op === "listingCache") return service.tracked(accountKey, subjectId);
       const subjects = new Set<string>();
       if (message.op === "listingRecord") {
         const changes = message.changes ?? [];
-        const identities = await history
-          .knownSubjects(accountKey, changes)
-          .catch(() => []);
+        const identities = await history.knownSubjects(accountKey, changes).catch(() => []);
         const auctions = changes.length
           ? await service.updateSaleStatus(accountKey, changes, identities)
           : undefined;
         const records = [...message.records];
         const receipts: ListingReceipt[] = [];
-        for (const {
-          auctionId,
-          submittedAt,
-          copyId,
-          startPrice,
-        } of message.receipts ?? []) {
+        for (const { auctionId, submittedAt, copyId, startPrice } of message.receipts ?? []) {
           const row = {
             id: auctionId,
             subjectId: auctions?.[auctionId]?.subjectId,

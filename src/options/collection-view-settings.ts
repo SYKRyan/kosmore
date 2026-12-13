@@ -8,10 +8,7 @@ import { sameView, viewConflict } from "../shared/collection-write";
 import type { Settings } from "../shared/types";
 import { button, el } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
-import {
-  installViewStyles,
-  openViewEditor,
-} from "../content/collection-editor";
+import { installViewStyles, openViewEditor } from "../content/collection-editor";
 import { materialIcon } from "../content/material-icon";
 import { cachedFamilies } from "../kosmora/families";
 import { NativeReadCache } from "../shared/native-read-cache";
@@ -97,14 +94,8 @@ export class CollectionViewSettings {
       "collectionViewsHotkeys",
       "Open a saved view with the shortcut assigned in its editor.",
     );
-    const scopeRow = el(
-      "div",
-      "row settings-subsetting settings-subsetting-text",
-    );
-    scopeRow.append(
-      el("span", "setting-name", "Hotkey scope"),
-      this.scope.group,
-    );
+    const scopeRow = el("div", "row settings-subsetting settings-subsetting-text");
+    scopeRow.append(el("span", "setting-name", "Hotkey scope"), this.scope.group);
     const panel = el("fieldset", "settings-subgroup");
     const toolbar = el("div", "section-top");
     toolbar.append(
@@ -112,12 +103,7 @@ export class CollectionViewSettings {
       this.create,
     );
     this.list.setAttribute("aria-label", "Saved views in display order");
-    panel.append(
-      el("legend", "", "Saved views"),
-      toolbar,
-      this.list,
-      this.empty,
-    );
+    panel.append(el("legend", "", "Saved views"), toolbar, this.list, this.empty);
     this.host.append(scopeRow, el("div", "rule"), panel);
   }
   get account() {
@@ -126,23 +112,18 @@ export class CollectionViewSettings {
   setLinkedAccount(key: string) {
     if (key === this.linkedAccount) return;
     this.editor?.close();
-    this.draft().collectionViews = structuredClone(
-      this.saved().collectionViews,
-    );
+    this.draft().collectionViews = structuredClone(this.saved().collectionViews);
     this.linkedAccount = key;
     this.render();
   }
   private async sessionFor(key: string) {
-    const sessions = await request<Session[]>({ op: "sessions" }).catch(
-      () => [],
-    );
+    const sessions = await request<Session[]>({ op: "sessions", accountKey: key }).catch(() => []);
     const match = sessions.find((session) => session.account.key === key);
     if (!match) return;
     const live = await chrome.tabs
       .sendMessage(match.tabId, { op: "collectionViewSession" })
       .catch(() => null);
-    if (live?.account === key)
-      return { tab: match.tabId, expert: live.expert === true };
+    if (live?.account === key) return { tab: match.tabId, expert: live.expert === true };
   }
   private syncPreferences() {
     const draft = this.draft();
@@ -156,9 +137,7 @@ export class CollectionViewSettings {
           "collectionViewsEdit",
         ].includes(key) && !draft.collectionViewsControls;
     }
-    this.scope.select(
-      draft.collectionViewsAnywhere ? "anywhere" : "collection",
-    );
+    this.scope.select(draft.collectionViewsAnywhere ? "anywhere" : "collection");
     this.scope.group.disabled = !draft.collectionViewsHotkeys;
   }
   render() {
@@ -181,8 +160,7 @@ export class CollectionViewSettings {
         name = el("span", "album-name"),
         actions = el("div", "album-actions");
       name.append(materialIcon(v.icon), el("span", "", v.name));
-      if (v.shortcut)
-        name.append(" ", el("em", "album-count", shortcutLabel(v.shortcut)));
+      if (v.shortcut) name.append(" ", el("em", "album-count", shortcutLabel(v.shortcut)));
       const enabled = el("input", "section-switch");
       enabled.type = "checkbox";
       enabled.setAttribute("role", "switch");
@@ -203,7 +181,12 @@ export class CollectionViewSettings {
       edit.setAttribute("aria-label", edit.title);
       edit.dataset.control = "edit-" + v.id;
       actions.append(edit);
-      for (const move of reorderButtons(current.views, index, views => this.set(key, { ...current, views }), v.name)) {
+      for (const move of reorderButtons(
+        current.views,
+        index,
+        (views) => this.set(key, { ...current, views }),
+        v.name,
+      )) {
         move.dataset.control = move.dataset.move + "-" + v.id;
         actions.append(move);
       }
@@ -217,9 +200,8 @@ export class CollectionViewSettings {
         `[data-view-id="${focused.closest("li")?.dataset.viewId}"]`,
       );
       const next =
-        row?.querySelector<HTMLElement>(
-          `[data-control="${focused.dataset.control}"]:enabled`,
-        ) ?? row?.querySelector("input");
+        row?.querySelector<HTMLElement>(`[data-control="${focused.dataset.control}"]:enabled`) ??
+        row?.querySelector("input");
       next?.focus({ preventScroll: true });
     }
   }
@@ -267,14 +249,9 @@ export class CollectionViewSettings {
               account: key,
             })
         : () =>
-            cachedFamilies(
-              new NativeReadCache(chrome.storage.local),
-              async () => {
-                throw new Error(
-                  "Open Kosmora to load the domain and family list.",
-                );
-              },
-            ),
+            cachedFamilies(new NativeReadCache(chrome.storage.local), async () => {
+              throw new Error("Open Kosmora to load the domain and family list.");
+            }),
       returnFocus: () => this.create.focus(),
       save: async (next) => {
         const current = latest(),

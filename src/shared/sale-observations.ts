@@ -35,11 +35,9 @@ export interface Observation {
 export type Observations = Map<string, Observation>;
 
 const OUTCOMES: Outcome[] = ["open", "sold", "unsold"];
-const AUCTION_ID =
-  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const AUCTION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const SUBJECT_ID = /^(0|[1-9]\d{0,17})$/;
-const isFinish = (value: unknown): value is Finish =>
-  FINISHES.includes(value as Finish);
+const isFinish = (value: unknown): value is Finish => FINISHES.includes(value as Finish);
 
 /** Compact stored form: { v: 2, a: { auctionId: [subjectId, finish, outcomeCode, endsAt] } }. */
 export function parseObservations(value: unknown): Observations {
@@ -48,8 +46,7 @@ export function parseObservations(value: unknown): Observations {
   const { v, a } = value as { v?: unknown; a?: unknown };
   if (v !== 2 || !a || typeof a !== "object") return result;
   for (const [id, entry] of Object.entries(a)) {
-    if (!AUCTION_ID.test(id) || !Array.isArray(entry) || entry.length !== 4)
-      continue;
+    if (!AUCTION_ID.test(id) || !Array.isArray(entry) || entry.length !== 4) continue;
     const [subjectId, finish, code, endsAt] = entry as unknown[];
     if (
       typeof subjectId !== "string" ||
@@ -93,8 +90,7 @@ export function recordObservation(
   )
     return false;
   const previous = observations.get(id);
-  const keepPrevious =
-    !!previous && previous.outcome !== "open" && next.outcome === "open";
+  const keepPrevious = !!previous && previous.outcome !== "open" && next.outcome === "open";
   const merged: Observation = keepPrevious ? previous! : { ...next };
   if (
     previous &&
@@ -111,16 +107,12 @@ export function recordObservation(
 /** Combines two logs (e.g. another tab's write), keeping resolved outcomes. */
 export function mergeObservations(into: Observations, from: Observations) {
   let changed = false;
-  for (const [id, o] of from)
-    changed = recordObservation(into, id, o) || changed;
+  for (const [id, o] of from) changed = recordObservation(into, id, o) || changed;
   return changed;
 }
 
 /** Drops expired listings and enforces the size cap; returns the day keys it touched. */
-export function pruneObservations(
-  observations: Observations,
-  now = Date.now(),
-): Set<string> {
+export function pruneObservations(observations: Observations, now = Date.now()): Set<string> {
   const touched = new Set<string>();
   const cutoff = now - KEEP_DAYS * DAY;
   for (const [id, o] of observations)
@@ -157,11 +149,7 @@ export function resolveWithHistory(
   for (const [id, o] of observations) {
     if (o.subjectId !== subjectId || o.outcome !== "open") continue;
     if (sold.has(id)) o.outcome = "sold";
-    else if (
-      o.finish === history.finish &&
-      history.complete &&
-      o.endsAt + SETTLE_MS < loadedAt
-    )
+    else if (o.finish === history.finish && history.complete && o.endsAt + SETTLE_MS < loadedAt)
       o.outcome = "unsold";
     else continue;
     changed.push(id);
@@ -196,18 +184,10 @@ export function saleRates(
   cached: Partial<Record<Finish, CachedMarketSample>> = {},
 ): SaleRates {
   const today = new Date(now).toISOString().slice(0, 10);
-  const firstDay = new Date(now - (SALE_RATE_DAYS - 1) * DAY)
-    .toISOString()
-    .slice(0, 10);
+  const firstDay = new Date(now - (SALE_RATE_DAYS - 1) * DAY).toISOString().slice(0, 10);
   const counts = Object.fromEntries(
-    FINISHES.map((f) => [
-      f,
-      { soldByDay: new Map<string, number>(), open: 0, unsold: 0 },
-    ]),
-  ) as Record<
-    Finish,
-    { soldByDay: Map<string, number>; open: number; unsold: number }
-  >;
+    FINISHES.map((f) => [f, { soldByDay: new Map<string, number>(), open: 0, unsold: 0 }]),
+  ) as Record<Finish, { soldByDay: Map<string, number>; open: number; unsold: number }>;
   for (const o of observations.values()) {
     if (o.subjectId !== subjectId) continue;
     const count = counts[o.finish];
@@ -238,17 +218,11 @@ export function saleRates(
       }
       for (const [day, ids] of individual) mergeDay(day, ids.size);
       if (history?.lastSale)
-        mergeDay(
-          new Date(history.lastSale.soldAt).toISOString().slice(0, 10),
-          1,
-        );
+        mergeDay(new Date(history.lastSale.soldAt).toISOString().slice(0, 10), 1);
       // Public daily totals and active snapshots have no listing IDs. Overlapping
       // sources describe the same market, so use the larger count rather than adding them.
       const sold = [...soldByDay.values()].reduce((sum, n) => sum + n, 0);
-      return [
-        f,
-        rate(sold, sold + unsold + Math.max(open, cached[f]?.open ?? 0)),
-      ];
+      return [f, rate(sold, sold + unsold + Math.max(open, cached[f]?.open ?? 0))];
     }),
   ) as SaleRates;
 }

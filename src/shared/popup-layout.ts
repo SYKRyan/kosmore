@@ -28,16 +28,14 @@ export function parsePopupPosition(value: unknown): PopupPosition | null {
   const position = value as PopupPosition;
   if (
     ![position.left, position.top].every(
-      (n) =>
-        typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100000,
+      (n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100000,
     )
   )
     return null;
   return { left: Math.round(position.left), top: Math.round(position.top) };
 }
 export function parsePopupState(value: unknown): PopupState {
-  if (!value || typeof value !== "object")
-    return { pinned: false, position: null };
+  if (!value || typeof value !== "object") return { pinned: false, position: null };
   const state = value as PopupState;
   return {
     pinned: state.pinned === true,
@@ -57,12 +55,9 @@ export function isPopupLayoutChange(
     ) &&
     (change.tab === undefined || isPopupTab(change.tab)) &&
     (change.pinned === undefined || typeof change.pinned === "boolean") &&
-    (change.position === undefined ||
-      parsePopupPosition(change.position) !== null) &&
+    (change.position === undefined || parsePopupPosition(change.position) !== null) &&
     (change.width === undefined ||
-      (Number.isFinite(change.width) &&
-        change.width >= limits.minWidth &&
-        change.width <= 1200)) &&
+      (Number.isFinite(change.width) && change.width >= limits.minWidth && change.width <= 1200)) &&
     (change.height === undefined ||
       (Number.isFinite(change.height) &&
         change.height >= limits.minHeight &&
@@ -88,12 +83,13 @@ export function resizedBounds(
   const bounds = { ...start },
     right = start.left + start.width,
     bottom = start.top + start.height;
-  const clamp = (n: number, min: number, max: number) =>
-    Math.max(min, Math.min(n, max));
+  const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
   const scale = viewport.scale ?? 1;
   const gap = 12 * scale;
-  const minWidth = limits.minWidth * scale, maxWidth = 1200 * scale;
-  const minHeight = limits.minHeight * scale, maxHeight = 1600 * scale;
+  const minWidth = limits.minWidth * scale,
+    maxWidth = 1200 * scale;
+  const minHeight = limits.minHeight * scale,
+    maxHeight = 1600 * scale;
   if (edge.includes("e"))
     bounds.width = clamp(
       start.width + dx,
@@ -123,4 +119,27 @@ export function resizedBounds(
     bounds.height = bottom - bounds.top;
   }
   return bounds;
+}
+
+/** Keyboard equivalent of dragging a resize handle. */
+export function keyboardResize(
+  event: KeyboardEvent,
+  host: HTMLElement,
+  edge: string,
+  scale: number,
+  limits?: Parameters<typeof resizedBounds>[5],
+) {
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const rect = host.getBoundingClientRect(),
+    step = event.shiftKey ? 50 : 10;
+  return resizedBounds(
+    { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+    edge,
+    event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0,
+    event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0,
+    { width: innerWidth, height: innerHeight, scale },
+    limits,
+  );
 }

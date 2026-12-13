@@ -1,3 +1,10 @@
+import { diagnostics } from "./diagnostics";
+import {
+  changedAlbumAccounts,
+  setAlbumShortcut,
+  validateAlbumShortcuts,
+  ALBUM_ACCOUNT_SETTINGS,
+} from "./album-settings";
 import "./options.css";
 import { CARD_TOOLTIP_MIN } from "../shared/popup-layout";
 import { settingsReleaseControls } from "./release-footer";
@@ -18,23 +25,18 @@ import { SalesSettings, SALES_SETTINGS_KEYS } from "./sales-settings";
 import { ExpressionPolicySettings } from "./expression-policy-settings";
 import { renderHighlightChoices } from "../content/highlight-policy-select";
 import { pricingCatalog, highlightCatalog } from "../shared/pricing-evaluator";
-import { functionLibrary, rewritePolicy, validatePolicyFunctions } from "../shared/pricing-functions";
+import {
+  functionLibrary,
+  rewritePolicy,
+  validatePolicyFunctions,
+} from "../shared/pricing-functions";
 import { readPricingPolicies } from "../shared/pricing-policies";
 import { BackupSettings } from "./backup-settings";
 import { TradeSettings, TRADE_SETTINGS_KEYS } from "./trade-settings";
 import { FamilyBlacklistSettings } from "./family-blacklist-settings";
 import type { FamilyChoice } from "../kosmora/families";
-import {
-  FriendTooltipSettings,
-  FRIEND_TOOLTIP_KEYS,
-} from "./friend-tooltip-settings";
-import {
-  hotkeyConflict,
-  NAVIGATION,
-  PACK_OPENING,
-  HOVER_TOOLTIP,
-  type Shortcut,
-} from "../shared/hotkeys";
+import { FriendTooltipSettings, FRIEND_TOOLTIP_KEYS } from "./friend-tooltip-settings";
+import { NAVIGATION, PACK_OPENING, HOVER_TOOLTIP } from "../shared/hotkeys";
 import { button, el, note } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
 import { headerIcon, pinIcon } from "../content/icons";
@@ -74,10 +76,7 @@ type FeatureKey =
   | "salesOverlaysEnabled"
   | "statBoxesEnabled"
   | "pinnedAlbumsEnabled";
-const featureGroups = new Map<
-  HTMLElement,
-  { key: FeatureKey; input: HTMLInputElement }
->();
+const featureGroups = new Map<HTMLElement, { key: FeatureKey; input: HTMLInputElement }>();
 const savingGroups = new Set<HTMLElement>();
 let saved: Settings = defaults(),
   draft: Settings = defaults(),
@@ -98,7 +97,11 @@ title.prepend(logo);
 const brand = el("p", "brand");
 brand.append(el("span", "brand-prefix", "Kos"), "More");
 head.append(brand, title);
-const accountBadge = button("Connect Account", () => location.assign("#connected-account"), "account-badge");
+const accountBadge = button(
+  "Connect Account",
+  () => location.assign("#connected-account"),
+  "account-badge",
+);
 accountBadge.setAttribute("aria-controls", "connected-account");
 const releaseControls = settingsReleaseControls();
 header.append(head, accountBadge, releaseControls.header);
@@ -181,9 +184,7 @@ function reviewTooltipControls(host: HTMLElement, fusion: boolean) {
     "Use Overlay Button Instead of Hover",
     "Press the round Kosmora button at the bottom-left corner of a card to open its tooltip. Hover is disabled on cards showing the button. Tapped tooltips stay open until dismissed. Useful on touch screens.",
     (value) => {
-      draft[
-        fusion ? "fusionReviewOverlayButton" : "useOverlayButtonInsteadOfHover"
-      ] = value;
+      draft[fusion ? "fusionReviewOverlayButton" : "useOverlayButtonInsteadOfHover"] = value;
     },
     host,
     "checkbox",
@@ -194,27 +195,21 @@ function reviewTooltipControls(host: HTMLElement, fusion: boolean) {
     "Outside Click Closes Tooltip Only",
     "When the tooltip is unpinned, an outside click or tap closes it without opening a card, changing selection, or activating the control underneath. The next click works normally. Pinned tooltips keep their normal behavior.",
     (value) => {
-      draft[
-        fusion
-          ? "fusionReviewOutsideClickOnly"
-          : "outsideClickClosesTooltipOnly"
-      ] = value;
+      draft[fusion ? "fusionReviewOutsideClickOnly" : "outsideClickClosesTooltipOnly"] = value;
     },
     host,
   );
   return { button, outside };
 }
-const { button: useOverlayButton, outside: outsideClickOnly } =
-  reviewTooltipControls(mobileFriendly, false);
+const { button: useOverlayButton, outside: outsideClickOnly } = reviewTooltipControls(
+  mobileFriendly,
+  false,
+);
 mobileFriendly.append(el("div", "rule"));
 const fullScreenCentered = el("input");
 fullScreenCentered.type = "checkbox";
 fullScreenCentered.id = "full-screen-centered-on-open";
-const fullScreenLabel = el(
-  "label",
-  "label settings-toggle",
-  "Full Screen & Centered on Open",
-);
+const fullScreenLabel = el("label", "label settings-toggle", "Full Screen & Centered on Open");
 fullScreenLabel.prepend(fullScreenCentered);
 const fullScreenRow = el("div", "row");
 fullScreenRow.append(
@@ -242,22 +237,14 @@ closeAfterAlbumLabel.prepend(closeAfterAlbumAdd);
 const closeAfterAlbumRow = el("div", "row");
 closeAfterAlbumRow.append(
   closeAfterAlbumLabel,
-  el(
-    "span",
-    "hint",
-    "Close unpinned tooltips after a successful album addition.",
-  ),
+  el("span", "hint", "Close unpinned tooltips after a successful album addition."),
 );
 const applyCloseToPinned = el("input");
 applyCloseToPinned.type = "checkbox";
 applyCloseToPinned.classList.add("section-switch");
 applyCloseToPinned.setAttribute("role", "switch");
 applyCloseToPinned.id = "apply-close-behavior-to-pinned-tooltips";
-const applyCloseToPinnedLabel = el(
-  "label",
-  "label settings-toggle",
-  "Also Close Pinned Tooltips",
-);
+const applyCloseToPinnedLabel = el("label", "label settings-toggle", "Also Close Pinned Tooltips");
 applyCloseToPinnedLabel.prepend(applyCloseToPinned);
 const applyCloseToPinnedRow = el("div", "row settings-subsetting");
 applyCloseToPinnedRow.append(
@@ -280,14 +267,28 @@ const popOutRow = el("div", "row");
 popOutRow.append(popOutLabel);
 const popOutModeRow = el("div", "row settings-subsetting");
 const popOutModes = segmentedControl<Settings["popOutMode"]>(
-  "tooltip-pop-out-mode", "Mode",
-  [["window", "Window"], ["pictureInPicture", "Picture-in-Picture"]],
-  mode => { draft.popOutMode = mode; },
+  "tooltip-pop-out-mode",
+  "Mode",
+  [
+    ["window", "Window"],
+    ["pictureInPicture", "Picture-in-Picture"],
+  ],
+  (mode) => {
+    draft.popOutMode = mode;
+  },
 );
 const popOutModeHelp = el("div", "hint");
 popOutModeHelp.append(
-  el("div", "", "Window can be maximized and stays open when you navigate or close the tab that opened it."),
-  el("div", "", "Picture-in-Picture can be smaller and stays on top. It closes if its opening tab loads a new page, reloads, or closes. To browse freely in Kosmora, select Picture-in-Picture, click Open Tooltip here, and leave this Settings tab open."),
+  el(
+    "div",
+    "",
+    "Window can be maximized and stays open when you navigate or close the tab that opened it.",
+  ),
+  el(
+    "div",
+    "",
+    "Picture-in-Picture can be smaller and stays on top. It closes if its opening tab loads a new page, reloads, or closes. To browse freely in Kosmora, select Picture-in-Picture, click Open Tooltip here, and leave this Settings tab open.",
+  ),
 );
 popOutModeHelp.id = "tooltip-pop-out-mode-help";
 popOutModes.group.setAttribute("aria-describedby", popOutModeHelp.id);
@@ -295,27 +296,39 @@ const settingsPip = new TooltipPictureInPicture();
 const openStatus = el("span", "hint");
 openStatus.setAttribute("role", "status");
 openStatus.hidden = true;
-const openTooltip = button("Open Tooltip", async () => {
-  openStatus.hidden = true;
-  const usePip = draft.popOutMode === "pictureInPicture";
-  if (usePip && settingsPip.focusExisting()) return;
-  openTooltip.disabled = true;
-  let pip: Window | undefined;
-  try {
-    const scale = saved.tooltipUiScale;
-    const size = { width: Math.round(saved.popupWidth * scale / 100), height: Math.round(saved.popupHeight * scale / 100) };
-    const instance = usePip ? crypto.randomUUID() : undefined;
-    if (instance) pip = await settingsPip.open(size, instance);
-    const reply = await chrome.runtime.sendMessage({ op: "tooltipWindowOpen", ...size, scale, instance });
-    if (!reply?.value) throw new Error(reply?.error ?? "The tooltip could not be opened.");
-  } catch (error) {
-    pip?.close();
-    openStatus.textContent = messageOf(error);
-    openStatus.hidden = false;
-  } finally {
-    openTooltip.disabled = false;
-  }
-}, "ghost");
+const openTooltip = button(
+  "Open Tooltip",
+  async () => {
+    openStatus.hidden = true;
+    const usePip = draft.popOutMode === "pictureInPicture";
+    if (usePip && settingsPip.focusExisting()) return;
+    openTooltip.disabled = true;
+    let pip: Window | undefined;
+    try {
+      const scale = saved.tooltipUiScale;
+      const size = {
+        width: Math.round((saved.popupWidth * scale) / 100),
+        height: Math.round((saved.popupHeight * scale) / 100),
+      };
+      const instance = usePip ? crypto.randomUUID() : undefined;
+      if (instance) pip = await settingsPip.open(size, instance);
+      const reply = await chrome.runtime.sendMessage({
+        op: "tooltipWindowOpen",
+        ...size,
+        scale,
+        instance,
+      });
+      if (!reply?.value) throw new Error(reply?.error ?? "The tooltip could not be opened.");
+    } catch (error) {
+      pip?.close();
+      openStatus.textContent = messageOf(error);
+      openStatus.hidden = false;
+    } finally {
+      openTooltip.disabled = false;
+    }
+  },
+  "ghost",
+);
 const popOutActions = el("div", "pop-out-actions");
 popOutActions.append(popOutModes.group, openTooltip);
 popOutModeRow.append(el("span", "setting-name", "Mode"), popOutActions, popOutModeHelp, openStatus);
@@ -394,13 +407,9 @@ const popupInputs = (
   return { field, input, title, min, max };
 });
 general.append(el("div", "rule"), mobileFriendly);
-const hotkeySettings = new HotkeySettings(
-  "Navigation",
-  NAVIGATION,
-  (hotkeys) => {
-    draft.hotkeys = hotkeys;
-  },
-);
+const hotkeySettings = new HotkeySettings("Navigation", NAVIGATION, (hotkeys) => {
+  draft.hotkeys = hotkeys;
+});
 const packHotkeySettings = new HotkeySettings(
   "Pack Opening",
   PACK_OPENING,
@@ -422,11 +431,7 @@ hotkeysPanel.setAttribute("aria-label", "Hotkeys");
 hotkeySettings.host.id = "navigation-hotkeys";
 packHotkeySettings.host.id = "pack-opening-hotkeys";
 tooltipHotkeySettings.host.id = "hover-tooltip-hotkeys";
-const hotkeyPanels = [
-  hotkeySettings.host,
-  packHotkeySettings.host,
-  tooltipHotkeySettings.host,
-];
+const hotkeyPanels = [hotkeySettings.host, packHotkeySettings.host, tooltipHotkeySettings.host];
 hotkeysPanel.append(
   el("h2", "", "Hotkeys"),
   el(
@@ -438,7 +443,11 @@ hotkeysPanel.append(
 );
 const packBehavior = el("section", "panel");
 packBehavior.append(el("h2", "", "Pack Openings"));
-const packOpeningsEnabled = sectionToggle(packBehavior, "packOpeningsEnabled", "Enable pack openings");
+const packOpeningsEnabled = sectionToggle(
+  packBehavior,
+  "packOpeningsEnabled",
+  "Enable pack openings",
+);
 function syncTooltipSizing() {
   for (const { field, input } of popupInputs)
     if (field === "popupWidth" || field === "popupHeight")
@@ -495,34 +504,25 @@ function renderGroupState(host: HTMLElement) {
       (featureGroups.get(host)?.key === "collectionViewsEnabled" && !collectionPanel.account) ||
       (host === familyImpact && !FAMILY_IMPACT_AVAILABLE);
   host.classList.toggle("settings-group-disabled", disabled);
-  const content = host.querySelector<HTMLFieldSetElement>(
-    ":scope > .settings-group-content",
-  );
+  const content = host.querySelector<HTMLFieldSetElement>(":scope > .settings-group-content");
   if (content) content.disabled = disabled || saving || !settingsReady;
   if (host === packBehavior) {
     anyKeyDismissesFoundPack.disabled = !saved.packOpeningHotkeysEnabled || !draft.hotkeysEnabled;
   }
-  for (const input of host.querySelectorAll<HTMLInputElement>(
-    ".settings-group-independent input",
-  ))
+  for (const input of host.querySelectorAll<HTMLInputElement>(".settings-group-independent input"))
     input.disabled = saving || !settingsReady;
-  for (const button of host.querySelectorAll<HTMLButtonElement>(
-    ":scope > .savebar button",
-  ))
+  for (const button of host.querySelectorAll<HTMLButtonElement>(":scope > .savebar button"))
     button.disabled = disabled || saving || !settingsReady;
   const state = host.querySelector<HTMLElement>(".settings-group-state");
   if (state) state.hidden = !disabled;
 }
 function groupDisabled(host: HTMLElement) {
-  if (featureGroups.get(host)?.key === "collectionViewsEnabled" && !collectionPanel.account) return true;
+  if (featureGroups.get(host)?.key === "collectionViewsEnabled" && !collectionPanel.account)
+    return true;
   if (host === familyImpact && !FAMILY_IMPACT_AVAILABLE) return true;
   return featureGroups.get(host)?.input.checked === false;
 }
-const allHotkeysEnabled = sectionToggle(
-  hotkeysPanel,
-  "hotkeysEnabled",
-  "Enable all hotkeys",
-);
+const allHotkeysEnabled = sectionToggle(hotkeysPanel, "hotkeysEnabled", "Enable all hotkeys");
 const navigationHotkeysEnabled = sectionToggle(
   hotkeySettings.host,
   "navigationHotkeysEnabled",
@@ -538,15 +538,18 @@ const hoverHotkeysEnabled = sectionToggle(
   "hoverTooltipHotkeysEnabled",
   "Enable hover tooltip hotkeys",
 );
-const friendTooltipSettings = new FriendTooltipSettings((update) =>
-  Object.assign(draft, update),
-);
+const friendTooltipSettings = new FriendTooltipSettings((update) => Object.assign(draft, update));
 const friendTooltipEnabled = sectionToggle(
   friendTooltipSettings.host,
   "friendTooltipEnabled",
   "Enable friend tooltip",
 );
-const friendUiScale = tooltipScaleControls(friendTooltipSettings.host, () => draft, "lockFriendTooltipToBrowserZoom", () => saved.tooltipUiScale);
+const friendUiScale = tooltipScaleControls(
+  friendTooltipSettings.host,
+  () => draft,
+  "lockFriendTooltipToBrowserZoom",
+  () => saved.tooltipUiScale,
+);
 const socialSettings = el("section", "settings-subgroup");
 socialSettings.append(
   el("h3", "", "Reminders"),
@@ -613,9 +616,7 @@ function renderReminderSettings() {
     pinned.disabled = !enabled.checked;
   }
 }
-const tradeSettings = new TradeSettings((update) =>
-  Object.assign(draft, update),
-);
+const tradeSettings = new TradeSettings((update) => Object.assign(draft, update));
 const tradeEnabled = sectionToggle(
   tradeSettings.host,
   "tradeRemindersEnabled",
@@ -630,7 +631,11 @@ socialStatus.setAttribute("role", "status");
 socialStatus.setAttribute("data-feature-status", "");
 socialPanel.append(
   el("h2", "", "Social"),
-  ...settingsTabs("Social settings", [socialSettings, tradeSettings.host, friendTooltipSettings.host]),
+  ...settingsTabs("Social settings", [
+    socialSettings,
+    tradeSettings.host,
+    friendTooltipSettings.host,
+  ]),
   socialStatus,
 );
 const socialEnabled = sectionToggle(socialPanel, "socialEnabled", "Enable Social");
@@ -643,11 +648,7 @@ overlays.append(
     "Indicators on visible cards and in tooltip headers. These work independently of hover tooltips.",
   ),
 );
-const overlaysEnabled = sectionToggle(
-  overlays,
-  "cardOverlaysEnabled",
-  "Enable card overlays",
-);
+const overlaysEnabled = sectionToggle(overlays, "cardOverlaysEnabled", "Enable card overlays");
 const disableOverlaysInPulsar = pageExclusionToggle(
   overlays,
   "disableCardOverlaysInPulsar",
@@ -702,15 +703,25 @@ function priceWarningControls(
   threshold.min = "0";
   threshold.step = "0.000001";
   threshold.id = `${section}-warning-threshold`;
-  threshold.addEventListener("input", () => { draft[thresholdKey] = threshold.valueAsNumber; });
-  const warning = checkboxSetting(`${section}-price-warning`, `Show in ${name}`, "", checked => {
-    draft[enabledKey] = checked;
-    details.disabled = !checked;
-    if (!checked && !validWarningThreshold(draft[thresholdKey])) {
-      draft[thresholdKey] = saved[thresholdKey];
-      threshold.value = String(draft[thresholdKey]);
-    }
-  }, host, "switch", false);
+  threshold.addEventListener("input", () => {
+    draft[thresholdKey] = threshold.valueAsNumber;
+  });
+  const warning = checkboxSetting(
+    `${section}-price-warning`,
+    `Show in ${name}`,
+    "",
+    (checked) => {
+      draft[enabledKey] = checked;
+      details.disabled = !checked;
+      if (!checked && !validWarningThreshold(draft[thresholdKey])) {
+        draft[thresholdKey] = saved[thresholdKey];
+        threshold.value = String(draft[thresholdKey]);
+      }
+    },
+    host,
+    "switch",
+    false,
+  );
   warning.closest(".row")!.classList.add("settings-subsetting");
   const row = el("div", "row settings-subsetting settings-subsetting-text");
   const info = el("div");
@@ -724,9 +735,16 @@ function priceWarningControls(
   details.append(row);
   host.append(details);
   return {
-    section, warning, threshold, details, enabledKey, thresholdKey,
-    validate: () => validWarningThreshold(draft[thresholdKey]) ? undefined :
-      "Enter a threshold of zero or more Kosmo with up to six decimal places.",
+    section,
+    warning,
+    threshold,
+    details,
+    enabledKey,
+    thresholdKey,
+    validate: () =>
+      validWarningThreshold(draft[thresholdKey])
+        ? undefined
+        : "Enter a threshold of zero or more Kosmo with up to six decimal places.",
   };
 }
 const showRemainingPackCount = checkboxSetting(
@@ -824,14 +842,22 @@ const onSaleOverlay = checkboxSetting(
   },
 );
 const highlightLowest = overlayPriceToggle(
-  onSaleOverlay, "highlight-lowest-listings", "Highlight my lowest listings",
+  onSaleOverlay,
+  "highlight-lowest-listings",
+  "Highlight my lowest listings",
   "Pulse green when lowest or tied. Show a steady green For Sale label when one of your listings for this finish has a bid.",
-  (checked) => { draft.highlightLowestListings = checked; },
+  (checked) => {
+    draft.highlightLowestListings = checked;
+  },
 );
 const warnUndercut = overlayPriceToggle(
-  onSaleOverlay, "warn-undercut-listings", "Warn when my listing is undercut",
+  onSaleOverlay,
+  "warn-undercut-listings",
+  "Warn when my listing is undercut",
   "Pulse red when another auction is cheaper and none of your listings of this finish has a confirmed bid.",
-  (checked) => { draft.warnUndercutListings = checked; },
+  (checked) => {
+    draft.warnUndercutListings = checked;
+  },
 );
 const saleOverlay = checkboxSetting(
   "sale-history-overlay",
@@ -850,27 +876,30 @@ const lastSalePriceOverlay = overlayPriceToggle(
     draft.showLastSalePriceOverlay = checked;
   },
 );
-const priceModeRow = el(
-  "div",
-  "row settings-subsetting settings-subsetting-text",
-);
+const priceModeRow = el("div", "row settings-subsetting settings-subsetting-text");
 const priceModes = segmentedControl(
   "card-overlay-price-mode",
   "Card overlay price",
-  [["lastSale", "Last Sale"], ["median", "Median"]],
+  [
+    ["lastSale", "Last Sale"],
+    ["median", "Median"],
+  ],
   (value) => {
     draft.useMedianOverlayPrice = value === "median";
   },
 );
 priceModeRow.append(
   priceModes.group,
-  el("span", "hint", "Price for this finish in the last 30 days. Also used by the hover tooltip and price warnings."),
+  el(
+    "span",
+    "hint",
+    "Price for this finish in the last 30 days. Also used by the hover tooltip and price warnings.",
+  ),
 );
 overlays.append(priceModeRow);
 function syncPriceMode() {
   priceModes.select(draft.useMedianOverlayPrice ? "median" : "lastSale");
-  priceModes.group.disabled =
-    !draft.showSaleHistoryOverlay || !draft.showLastSalePriceOverlay;
+  priceModes.group.disabled = !draft.showSaleHistoryOverlay || !draft.showLastSalePriceOverlay;
 }
 saleOverlay.addEventListener("change", syncPriceMode);
 lastSalePriceOverlay.addEventListener("change", syncPriceMode);
@@ -892,15 +921,14 @@ const questOverlay = checkboxSetting(
 );
 const fusion = el("section", "panel");
 fusion.append(el("h2", "", "Fusion"));
-const fusionEnabled = sectionToggle(
-  fusion,
-  "fusionSettingsEnabled",
-  "Enable Fusion",
-);
+const fusionEnabled = sectionToggle(fusion, "fusionSettingsEnabled", "Enable Fusion");
 const warningLocations = el("fieldset", "settings-group-content price-warning-locations");
 warningLocations.setAttribute("aria-label", "Price warning locations");
-const showPriceWarning = checkboxSetting("show-price-warning", "Show Price Warning",
-  "Outline a card in red when its finish’s Last Sale or Median price exceeds the threshold for that location.", checked => {
+const showPriceWarning = checkboxSetting(
+  "show-price-warning",
+  "Show Price Warning",
+  "Outline a card in red when its finish’s Last Sale or Median price exceeds the threshold for that location.",
+  (checked) => {
     draft.showPriceWarning = checked;
     warningLocations.disabled = !checked;
     if (!checked) {
@@ -910,7 +938,8 @@ const showPriceWarning = checkboxSetting("show-price-warning", "Show Price Warni
           threshold.value = String(draft[thresholdKey]);
         }
     }
-  });
+  },
+);
 overlays.append(warningLocations);
 const warningControls = [
   priceWarningControls(warningLocations, "collection", "Collection"),
@@ -921,41 +950,68 @@ const warningControls = [
 const omitMythicControls = warningControls.flatMap(({ section, details }) => {
   if (section === "fusion") return [];
   const key = `${section}WarningOmitMythic` as const;
-  const input = checkboxSetting(`${section}-warning-omit-mythic`, "Exclude Mythics", "",
-    checked => { draft[key] = checked; }, details, "checkbox", false);
+  const input = checkboxSetting(
+    `${section}-warning-omit-mythic`,
+    "Exclude Mythics",
+    "",
+    (checked) => {
+      draft[key] = checked;
+    },
+    details,
+    "checkbox",
+    false,
+  );
   input.closest(".row")!.classList.add("settings-subsetting", "settings-subsetting-text");
   return [[key, input] as const];
 });
 const highlightLocations = el("fieldset", "settings-group-content highlight-locations");
 highlightLocations.setAttribute("aria-label", "Custom highlight locations");
-const showCustomHighlights = checkboxSetting("show-custom-highlights", "Show Custom Highlights",
-  "Apply a policy to choose a card’s border glow.", checked => {
+const showCustomHighlights = checkboxSetting(
+  "show-custom-highlights",
+  "Show Custom Highlights",
+  "Apply a policy to choose a card’s border glow.",
+  (checked) => {
     draft.showCustomHighlights = checked;
     highlightLocations.disabled = !checked;
-  });
+  },
+);
 overlays.append(highlightLocations);
-const highlightControls = ([
-  ["pack", "Pack Openings"], ["collection", "Collection"], ["albums", "Albums"],
-  ["fusionPreview", "Fusion Preview"], ["fusionResults", "Fusion Results"],
-] as const)
-  .map(([location, label]) => {
-    const enabledKey = `${location}ShowHighlights` as const;
-    const policyKey = `${location}HighlightPolicy` as const;
-    const select = el("select");
-    select.id = location + "-highlight-policy";
-    const enabled = checkboxSetting(location + "-show-highlights", "Highlight cards in " + label, "", checked => {
+const highlightControls = (
+  [
+    ["pack", "Pack Openings"],
+    ["collection", "Collection"],
+    ["albums", "Albums"],
+    ["fusionPreview", "Fusion Preview"],
+    ["fusionResults", "Fusion Results"],
+  ] as const
+).map(([location, label]) => {
+  const enabledKey = `${location}ShowHighlights` as const;
+  const policyKey = `${location}HighlightPolicy` as const;
+  const select = el("select");
+  select.id = location + "-highlight-policy";
+  const enabled = checkboxSetting(
+    location + "-show-highlights",
+    "Highlight cards in " + label,
+    "",
+    (checked) => {
       draft[enabledKey] = checked;
       select.disabled = !checked;
-    }, highlightLocations, "switch", false);
-    enabled.closest(".row")!.classList.add("settings-subsetting");
-    select.onchange = () => { draft[policyKey] = select.value; };
-    const row = el("div", "row settings-subsetting settings-subsetting-text");
-    const caption = el("label", "label", label + " policy");
-    caption.htmlFor = select.id;
-    row.append(caption, select);
-    highlightLocations.append(row);
-    return {enabled, select, enabledKey, policyKey};
-  });
+    },
+    highlightLocations,
+    "switch",
+    false,
+  );
+  enabled.closest(".row")!.classList.add("settings-subsetting");
+  select.onchange = () => {
+    draft[policyKey] = select.value;
+  };
+  const row = el("div", "row settings-subsetting settings-subsetting-text");
+  const caption = el("label", "label", label + " policy");
+  caption.htmlFor = select.id;
+  row.append(caption, select);
+  highlightLocations.append(row);
+  return { enabled, select, enabledKey, policyKey };
+});
 function renderHighlightControls() {
   showCustomHighlights.checked = draft.showCustomHighlights;
   highlightLocations.disabled = !draft.showCustomHighlights;
@@ -977,21 +1033,40 @@ reviewSettings.append(
 const reviewControls = reviewTooltipControls(reviewSettings, true);
 function reviewPopoutSwitch(
   parent: HTMLInputElement,
-  key: "fusionReviewOverlayButtonDisableWhenPoppedOut" | "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
+  key:
+    | "fusionReviewOverlayButtonDisableWhenPoppedOut"
+    | "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
   hint: string,
 ) {
-  const input = checkboxSetting(parent.id + "-disable-when-popped-out", "Disable when popped out",
-    hint, checked => { draft[key] = checked; }, reviewSettings, "switch", false);
+  const input = checkboxSetting(
+    parent.id + "-disable-when-popped-out",
+    "Disable when popped out",
+    hint,
+    (checked) => {
+      draft[key] = checked;
+    },
+    reviewSettings,
+    "switch",
+    false,
+  );
   const row = input.closest(".row")!;
   row.classList.add("settings-subsetting");
   parent.closest(".row")!.after(row);
-  parent.addEventListener("change", () => { input.disabled = !parent.checked; });
+  parent.addEventListener("change", () => {
+    input.disabled = !parent.checked;
+  });
   return input;
 }
-const reviewButtonPopout = reviewPopoutSwitch(reviewControls.button, "fusionReviewOverlayButtonDisableWhenPoppedOut",
-  "Hover over a review card to show it in the pop-out.");
-const reviewOutsidePopout = reviewPopoutSwitch(reviewControls.outside, "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
-  "Let clicks select cards and use review controls while the tooltip is popped out.");
+const reviewButtonPopout = reviewPopoutSwitch(
+  reviewControls.button,
+  "fusionReviewOverlayButtonDisableWhenPoppedOut",
+  "Hover over a review card to show it in the pop-out.",
+);
+const reviewOutsidePopout = reviewPopoutSwitch(
+  reviewControls.outside,
+  "fusionReviewOutsideClickOnlyDisableWhenPoppedOut",
+  "Let clicks select cards and use review controls while the tooltip is popped out.",
+);
 fusion.append(el("div", "rule"), reviewSettings);
 const familyImpact = el("section", "panel");
 familyImpact.append(
@@ -1009,11 +1084,7 @@ const familyImpactEnabled = sectionToggle(
 );
 if (!FAMILY_IMPACT_AVAILABLE)
   familyImpact.append(
-    el(
-      "p",
-      "notice settings-group-independent",
-      "Family Impact is currently unavailable.",
-    ),
+    el("p", "notice settings-group-independent", "Family Impact is currently unavailable."),
   );
 const familyImpactBadgeHint =
   "✓ Safe means no family loses a tier. ⚠ Loses shows the family and tier that would drop.";
@@ -1056,11 +1127,8 @@ const salesFamilyOverlay = checkboxSetting(
 const familyBlacklistSettings = new FamilyBlacklistSettings(
   (update) => Object.assign(draft, update),
   async () => {
-    const session =
-      selected ??
-      (await request<Session[]>({ op: "sessions" }))[0];
-    if (!session)
-      throw new Error("Open a signed-in Kosmora tab, then retry families.");
+    const session = selected ?? (await request<Session[]>({ op: "sessions" }))[0];
+    if (!session) throw new Error("Open a signed-in Kosmora tab, then retry families.");
     return request<FamilyChoice[]>({
       op: "families",
       tabId: session.tabId,
@@ -1070,7 +1138,12 @@ const familyBlacklistSettings = new FamilyBlacklistSettings(
 );
 familyImpact.append(el("div", "rule"), familyBlacklistSettings.host);
 function syncPricingPolicies(settings: Settings) {
-  for (const key of ["salesPricingFunctions", "salesPricingPolicies", "highlightPolicies", "hasHadHighlightPolicy"] as const) {
+  for (const key of [
+    "salesPricingFunctions",
+    "salesPricingPolicies",
+    "highlightPolicies",
+    "hasHadHighlightPolicy",
+  ] as const) {
     Object.assign(saved, { [key]: settings[key] });
     Object.assign(draft, { [key]: structuredClone(settings[key]) });
   }
@@ -1081,22 +1154,37 @@ function syncPricingPolicies(settings: Settings) {
 function policyManager(highlights: boolean) {
   const key = highlights ? "highlightPolicies" : "salesPricingPolicies";
   const other = highlights ? "salesPricingPolicies" : "highlightPolicies";
-  return new ExpressionPolicySettings((base, policies, functions) => withSettingsLock(async () => {
-    const current = await readSettings();
-    if (JSON.stringify(current[key]) !== JSON.stringify(base) ||
-        (functions && JSON.stringify(current.salesPricingFunctions) !== JSON.stringify(functions.base))) {
-      syncPricingPolicies(current);
-      throw new Error("Policies changed in another Settings page. Reopen the policy or retry the move.");
-    }
-    if (functions && JSON.stringify(functions.next) !== JSON.stringify(functions.base)) {
-      const catalog = functionLibrary(highlights ? pricingCatalog : highlightCatalog, functions.next).catalog;
-      current[other] = current[other].map(policy => rewritePolicy(policy, functions.names ?? new Map()));
-      for (const policy of current[other]) validatePolicyFunctions(policy, catalog);
-      current.salesPricingFunctions = functions.next;
-    }
-    current[key] = readPricingPolicies(policies, highlights);
-    syncPricingPolicies(await saveSettings(current));
-  }), () => draft, highlights);
+  return new ExpressionPolicySettings(
+    (base, policies, functions) =>
+      withSettingsLock(async () => {
+        const current = await readSettings();
+        if (
+          JSON.stringify(current[key]) !== JSON.stringify(base) ||
+          (functions &&
+            JSON.stringify(current.salesPricingFunctions) !== JSON.stringify(functions.base))
+        ) {
+          syncPricingPolicies(current);
+          throw new Error(
+            "Policies changed in another Settings page. Reopen the policy or retry the move.",
+          );
+        }
+        if (functions && JSON.stringify(functions.next) !== JSON.stringify(functions.base)) {
+          const catalog = functionLibrary(
+            highlights ? pricingCatalog : highlightCatalog,
+            functions.next,
+          ).catalog;
+          current[other] = current[other].map((policy) =>
+            rewritePolicy(policy, functions.names ?? new Map()),
+          );
+          for (const policy of current[other]) validatePolicyFunctions(policy, catalog);
+          current.salesPricingFunctions = functions.next;
+        }
+        current[key] = readPricingPolicies(policies, highlights);
+        syncPricingPolicies(await saveSettings(current));
+      }),
+    () => draft,
+    highlights,
+  );
 }
 const pricingPolicies = policyManager(false);
 const highlightPolicies = policyManager(true);
@@ -1111,26 +1199,28 @@ const statSettings = new StatSettings((preferences) => {
   draft.stats = preferences;
   statSettings.render(draft.stats);
 });
-const statsEnabled = sectionToggle(
-  statSettings.host,
-  "statBoxesEnabled",
-  "Enable stat boxes",
-);
+const statsEnabled = sectionToggle(statSettings.host, "statBoxesEnabled", "Enable stat boxes");
 delay.addEventListener("input", () => {
   draft.hoverDelayMs = Number(delay.value);
 });
 let latestStoredSettings: Settings | undefined;
-const collectionPanel = new CollectionViewSettings(() => draft, () => latestStoredSettings ?? saved);
+const collectionPanel = new CollectionViewSettings(
+  () => draft,
+  () => latestStoredSettings ?? saved,
+);
 const connection = el("section", "panel"),
   connectionContent = el("div", "settings-group-content");
 connection.append(el("h2", "", "Connected Account"), connectionContent);
-connectionContent.append(servicesConnection(({ handle, playerId, blocked }) => {
-  const connected = !!handle && !blocked;
-  accountBadge.textContent = connected ? `Connected to ${handle}` : "Connect Account";
-  document.body.classList.toggle("connection-required", !connected);
-  collectionPanel.setLinkedAccount(connected && playerId ? handle!.toLowerCase() : "");
-  if (featureGroups.has(collectionPanel.host)) renderGroupState(collectionPanel.host);
-}));
+connectionContent.append(
+  servicesConnection(({ handle, playerId, blocked }) => {
+    const connected = !!handle && !blocked;
+    accountBadge.textContent = connected ? `Connected to ${handle}` : "Connect Account";
+    document.body.classList.toggle("connection-required", !connected);
+    collectionPanel.setLinkedAccount(connected && playerId ? handle!.toLowerCase() : "");
+    if (featureGroups.has(collectionPanel.host)) renderGroupState(collectionPanel.host);
+  }),
+);
+connectionContent.append(diagnostics());
 connection.setAttribute("aria-label", "connected account");
 const albumSettings = el("section", "panel");
 albumSettings.append(
@@ -1141,11 +1231,7 @@ albumSettings.append(
     "Choose the albums that appear as shortcuts in the card tooltip. Set a shortcut in an album’s row to add the selected card while its tooltip is open. Use a letter, number, or F-key with optional Ctrl, Alt, Shift, or Meta. Escape cancels recording, and Clear removes the shortcut. Shortcuts pause while typing.",
   ),
 );
-const albumsEnabled = sectionToggle(
-  albumSettings,
-  "pinnedAlbumsEnabled",
-  "Enable pinned albums",
-);
+const albumsEnabled = sectionToggle(albumSettings, "pinnedAlbumsEnabled", "Enable pinned albums");
 const grid = el("div", "grid"),
   catalogPanel = el("section", "panel"),
   pinnedPanel = el("section", "panel");
@@ -1188,9 +1274,7 @@ function wrapOptions(host: HTMLElement, name: string) {
   const content = el("fieldset", "settings-group-content");
   content.setAttribute("aria-label", `${name} options`);
   for (const child of [...host.children])
-    if (
-      !child.matches("h3, .settings-group-heading, .settings-group-independent")
-    )
+    if (!child.matches("h3, .settings-group-heading, .settings-group-independent"))
       content.append(child);
   host.append(content);
 }
@@ -1202,16 +1286,11 @@ function groupActions(group: SettingsGroup) {
   const status = el("p", "status");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  const save = button(
-    "Save",
-    () => void persist(group, status, save),
-    "primary settings-action",
-  );
+  const save = button("Save", () => void persist(group, status, save), "primary settings-action");
   const cancel = button(
     "Cancel",
     () => {
-      for (const key of group.keys)
-        Object.assign(draft, { [key]: structuredClone(saved[key]) });
+      for (const key of group.keys) Object.assign(draft, { [key]: structuredClone(saved[key]) });
       group.render();
       renderGroupState(group.host);
       status.textContent = "Unsaved changes discarded.";
@@ -1255,16 +1334,9 @@ groupControls({
     const scaleError = uiScale.validate();
     if (scaleError) return scaleError;
     for (const { field, input, title, min, max } of popupInputs) {
-      if (
-        draft.fullScreenCenteredOnOpen &&
-        (field === "popupWidth" || field === "popupHeight")
-      )
+      if (draft.fullScreenCenteredOnOpen && (field === "popupWidth" || field === "popupHeight"))
         continue;
-      if (
-        !Number.isInteger(draft[field]) ||
-        draft[field] < min ||
-        draft[field] > max
-      ) {
+      if (!Number.isInteger(draft[field]) || draft[field] < min || draft[field] > max) {
         input.focus();
         return `Choose a ${title.toLowerCase()} from ${min.toLocaleString()} to ${max.toLocaleString()}.`;
       }
@@ -1279,12 +1351,18 @@ groupControls({
     }
   },
 });
-for (const panel of hotkeyPanels)
-  wrapOptions(panel, panel.querySelector("h3")!.textContent!);
+for (const panel of hotkeyPanels) wrapOptions(panel, panel.querySelector("h3")!.textContent!);
 groupActions({
   host: hotkeysPanel,
   name: "Hotkeys",
-  keys: ["navigationHotkeysEnabled", "hotkeys", "packOpeningHotkeysEnabled", "packOpeningHotkeys", "hoverTooltipHotkeysEnabled", "hoverTooltipHotkeys"],
+  keys: [
+    "navigationHotkeysEnabled",
+    "hotkeys",
+    "packOpeningHotkeysEnabled",
+    "packOpeningHotkeys",
+    "hoverTooltipHotkeysEnabled",
+    "hoverTooltipHotkeys",
+  ],
   render: renderHotkeys,
   validateSave: validateShortcuts,
 });
@@ -1334,12 +1412,13 @@ groupControls({
     "warnUndercutListings",
     "showFriendInterestOverlay",
     "showQuestOverlay",
-    "showCustomHighlights", ...highlightControls.flatMap(control => [control.enabledKey, control.policyKey]),
+    "showCustomHighlights",
+    ...highlightControls.flatMap((control) => [control.enabledKey, control.policyKey]),
     "showPriceWarning",
-    ...warningControls.flatMap(control => [control.enabledKey, control.thresholdKey]),
+    ...warningControls.flatMap((control) => [control.enabledKey, control.thresholdKey]),
     ...omitMythicControls.map(([key]) => key),
   ],
-  validate: () => warningControls.map(control => control.validate()).find(Boolean),
+  validate: () => warningControls.map((control) => control.validate()).find(Boolean),
   render: renderSettings,
 });
 groupControls({
@@ -1397,7 +1476,9 @@ groupControls({
 });
 // The options draft can contain unsaved edits. View resets use the latest persisted settings.
 const collectionMaster = sectionToggle(
-  collectionPanel.host, "collectionViewsEnabled", "Enable Collection Views",
+  collectionPanel.host,
+  "collectionViewsEnabled",
+  "Enable Collection Views",
 );
 const viewKeys = Object.keys(collectionSwitches) as (keyof typeof collectionSwitches)[];
 groupControls({
@@ -1409,8 +1490,7 @@ groupControls({
 });
 const backupSettings = new BackupSettings({
   isDirty: () =>
-    familyBlacklistSettings.pendingInput ||
-    JSON.stringify(draft) !== JSON.stringify(saved),
+    familyBlacklistSettings.pendingInput || JSON.stringify(draft) !== JSON.stringify(saved),
   isBusy: () => busy || savingGroups.size > 0 || !settingsReady,
   setApplying: (applying) => {
     busy = applying;
@@ -1422,8 +1502,7 @@ const backupSettings = new BackupSettings({
     draft = structuredClone(saved);
     renderSettings();
     renderAlbums();
-    for (const status of app.querySelectorAll(".savebar .status"))
-      status.textContent = "";
+    for (const status of app.querySelectorAll(".savebar .status")) status.textContent = "";
   },
 });
 const settingsGroups = [
@@ -1464,7 +1543,9 @@ const settingsGroups = [
     path: "M4 4h7l9 9-7 7-9-9V4Z M8 8h.01 M12 12l4 4",
   },
   {
-    id: "collection-views", label: "Collection Views", host: collectionPanel.host,
+    id: "collection-views",
+    label: "Collection Views",
+    host: collectionPanel.host,
     path: "M3 5h18v14H3Z M3 10h18 M9 5v5 M15 5v5",
   },
   {
@@ -1508,9 +1589,7 @@ const settingsGroups = [
 app.append(...settingsGroups.map((group) => group.host));
 document.body.prepend(settingsNavigation(settingsGroups));
 for (const event of ["input", "change", "click"])
-  app.addEventListener(event, () =>
-    queueMicrotask(() => backupSettings.refreshControls()),
-  );
+  app.addEventListener(event, () => queueMicrotask(() => backupSettings.refreshControls()));
 app.append(releaseControls.footer);
 function renderSettings() {
   syncPopOuts();
@@ -1548,8 +1627,7 @@ function renderSettings() {
   reviewOutsidePopout.checked = draft.fusionReviewOutsideClickOnlyDisableWhenPoppedOut;
   reviewButtonPopout.disabled = !reviewControls.button.checked;
   reviewOutsidePopout.disabled = !reviewControls.outside.checked;
-  familyImpactEnabled.checked =
-    FAMILY_IMPACT_AVAILABLE && draft.familyImpactOverlaysEnabled;
+  familyImpactEnabled.checked = FAMILY_IMPACT_AVAILABLE && draft.familyImpactOverlaysEnabled;
   salesEnabled.checked = draft.salesOverlaysEnabled;
   statsEnabled.checked = draft.statBoxesEnabled;
   albumsEnabled.checked = draft.pinnedAlbumsEnabled;
@@ -1574,8 +1652,7 @@ function renderSettings() {
   applyCloseToPinned.disabled = !draft.closeTooltipWhenAddedToAlbum;
   delay.value = String(draft.hoverDelayMs);
   uiScale.render();
-  for (const { field, input } of popupInputs)
-    input.value = String(draft[field]);
+  for (const { field, input } of popupInputs) input.value = String(draft[field]);
   saleOverlay.checked = draft.showSaleHistoryOverlay;
   lastSalePriceOverlay.checked = draft.showLastSalePriceOverlay;
   lastSalePriceOverlay.disabled = !draft.showSaleHistoryOverlay;
@@ -1596,9 +1673,7 @@ function renderSettings() {
   vortexFamilyOverlay.checked = draft.showVortexFamilyOverlay;
   salesFamilyOverlay.checked = draft.showSalesFamilyOverlay;
   familyBlacklistSettings.render(
-    FAMILY_IMPACT_AVAILABLE
-      ? draft
-      : { ...draft, familyImpactOverlaysEnabled: false },
+    FAMILY_IMPACT_AVAILABLE ? draft : { ...draft, familyImpactOverlaysEnabled: false },
   );
   statSettings.render(draft.stats);
   salesSettings.render(draft);
@@ -1638,47 +1713,12 @@ function setPins(ids: string[]) {
     const key = selected.account.key;
     draft.pinnedAlbums = { ...draft.pinnedAlbums, [key]: ids };
     for (const id of Object.keys(draft.pinnedAlbumHotkeys[key] ?? {}))
-      if (!ids.includes(id)) setAlbumShortcut(key, id, undefined);
+      if (!ids.includes(id)) setAlbumShortcut(draft, key, id, undefined);
   }
   renderAlbums();
 }
-function setAlbumShortcut(
-  account: string,
-  id: string,
-  shortcut: Shortcut | undefined,
-) {
-  const bindings = { ...draft.pinnedAlbumHotkeys[account] };
-  if (shortcut) bindings[id] = shortcut;
-  else delete bindings[id];
-  draft.pinnedAlbumHotkeys = {
-    ...draft.pinnedAlbumHotkeys,
-    [account]: bindings,
-  };
-  if (!Object.keys(bindings).length) delete draft.pinnedAlbumHotkeys[account];
-}
 function validateShortcuts(next: Settings) {
-  return hotkeyConflict(
-    next.hotkeys,
-    next.packOpeningHotkeys,
-    next.pinnedAlbumHotkeys,
-    new Map(albums.map(({ id, name }) => [id, name])),
-    next.hoverTooltipHotkeys,
-    next.collectionViews,
-  );
-}
-const ALBUM_ACCOUNT_SETTINGS = ["pinnedAlbums", "pinnedAlbumHotkeys"] as const;
-function changedAlbumAccounts() {
-  const accounts = new Set([
-    ...Object.keys(saved.pinnedAlbums),
-    ...Object.keys(draft.pinnedAlbums),
-  ]);
-  return [...accounts].filter((account) =>
-    ALBUM_ACCOUNT_SETTINGS.some(
-      (key) =>
-        JSON.stringify(draft[key][account]) !==
-        JSON.stringify(saved[key][account]),
-    ),
-  );
+  return validateAlbumShortcuts(next, albums);
 }
 function renderAlbums() {
   const ids = pinned();
@@ -1702,18 +1742,12 @@ function renderAlbums() {
     const isPinned = ids.includes(album.id);
     const pin = button(
       "",
-      () =>
-        setPins(
-          isPinned ? ids.filter((id) => id !== album.id) : [...ids, album.id],
-        ),
+      () => setPins(isPinned ? ids.filter((id) => id !== album.id) : [...ids, album.id]),
       isPinned ? "icon-remove" : "small ghost icon-pin",
     );
     pin.append(isPinned ? headerIcon("unpin") : pinIcon());
     pin.title = `${isPinned ? "Unpin" : "Pin"} ${album.name}`;
-    pin.setAttribute(
-      "aria-label",
-      `${isPinned ? "Unpin" : "Pin"} ${album.name}`,
-    );
+    pin.setAttribute("aria-label", `${isPinned ? "Unpin" : "Pin"} ${album.name}`);
     row.append(meta, pin);
     catalog.append(row);
   }
@@ -1737,17 +1771,12 @@ function renderAlbums() {
       document.createTextNode(album?.name ?? "Unavailable album"),
     );
     const actions = el("div", "album-actions");
-    actions.append(...reorderButtons(ids, index, next => setPins(next), album?.name ?? "unavailable album"));
-    const remove = button(
-      "",
-      () => setPins(ids.filter((x) => x !== id)),
-      "icon-remove",
+    actions.append(
+      ...reorderButtons(ids, index, (next) => setPins(next), album?.name ?? "unavailable album"),
     );
+    const remove = button("", () => setPins(ids.filter((x) => x !== id)), "icon-remove");
     remove.append(headerIcon("trash"));
-    remove.setAttribute(
-      "aria-label",
-      `Unpin ${album?.name ?? "unavailable album"}`,
-    );
+    remove.setAttribute("aria-label", `Unpin ${album?.name ?? "unavailable album"}`);
     remove.title = remove.getAttribute("aria-label")!;
     actions.prepend(remove);
     row.append(
@@ -1757,16 +1786,13 @@ function renderAlbums() {
         id,
         album?.name ?? "unavailable album",
         draft.pinnedAlbumHotkeys[account]?.[id],
-        (shortcut) => setAlbumShortcut(account, id, shortcut),
+        (shortcut) => setAlbumShortcut(draft, account, id, shortcut),
         albumShortcutHint,
       ),
     );
     pins.append(row);
   });
-  if (!ids.length)
-    pins.append(
-      el("p", "empty", "Pin an album on the left to add a shortcut."),
-    );
+  if (!ids.length) pins.append(el("p", "empty", "Pin an album on the left to add a shortcut."));
 }
 async function discoverAlbums() {
   const n = ++sequence;
@@ -1783,7 +1809,7 @@ async function discoverAlbums() {
         ? "Restore access under Connected Account to see your albums."
         : "Link your Kosmora account under Connected Account to see your albums.";
     } else {
-      const sessions = await request<Session[]>({ op: "sessions" });
+      const sessions = await request<Session[]>({ op: "sessions", accountKey: account });
       if (n !== sequence) return;
       const session = sessions.find((s) => s.account.key === account);
       if (session) {
@@ -1805,18 +1831,8 @@ async function discoverAlbums() {
   }
   renderAlbums();
 }
-async function persist(
-  group: SettingsGroup,
-  status: HTMLElement,
-  save: HTMLButtonElement,
-) {
-  if (
-    busy ||
-    !settingsReady ||
-    savingGroups.has(group.host) ||
-    groupDisabled(group.host)
-  )
-    return;
+async function persist(group: SettingsGroup, status: HTMLElement, save: HTMLButtonElement) {
+  if (busy || !settingsReady || savingGroups.has(group.host) || groupDisabled(group.host)) return;
   const error = group.validate?.();
   if (error) {
     status.className = "status error";
@@ -1828,23 +1844,31 @@ async function persist(
   renderGroupState(group.host);
   backupSettings.refreshControls();
   save.disabled = true;
-  const changedKeys = group.host === hotkeysPanel || group.host === collectionPanel.host || group.host === salesSettings.host
-    ? group.keys.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(saved[key]))
-    : group.keys;
-  const values = Object.fromEntries(
-    changedKeys.map((key) => [key, structuredClone(draft[key])]),
-  );
+  const changedKeys =
+    group.host === hotkeysPanel ||
+    group.host === collectionPanel.host ||
+    group.host === salesSettings.host
+      ? group.keys.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(saved[key]))
+      : group.keys;
+  const values = Object.fromEntries(changedKeys.map((key) => [key, structuredClone(draft[key])]));
   const albumAccounts =
-    group.host === albumSettings ? changedAlbumAccounts() : undefined;
+    group.host === albumSettings ? changedAlbumAccounts(saved, draft) : undefined;
   const viewAccount = group.host === collectionPanel.host ? collectionPanel.account : undefined;
   try {
     const next = await withSettingsLock(async () => {
       const next = await readSettings();
       if (viewAccount !== undefined) {
         const linked = await request<ConnectionStatus>({ op: "servicesStatus" });
-        if (!viewAccount || linked.blocked || !linked.playerId ||
-            linked.handle?.toLowerCase() !== viewAccount || collectionPanel.account !== viewAccount)
-          throw new Error("The linked account changed. Review the current account’s settings and try again.");
+        if (
+          !viewAccount ||
+          linked.blocked ||
+          !linked.playerId ||
+          linked.handle?.toLowerCase() !== viewAccount ||
+          collectionPanel.account !== viewAccount
+        )
+          throw new Error(
+            "The linked account changed. Review the current account’s settings and try again.",
+          );
       }
       if (albumAccounts) {
         // Save the changed accounts' pins and bindings together while retaining other accounts.
@@ -1864,7 +1888,10 @@ async function persist(
       }
       if (viewAccount && values.collectionViews) {
         const base = accountViews(saved.collectionViews, viewAccount);
-        const edited = accountViews(values.collectionViews as Settings["collectionViews"], viewAccount);
+        const edited = accountViews(
+          values.collectionViews as Settings["collectionViews"],
+          viewAccount,
+        );
         values.collectionViews = {
           ...next.collectionViews,
           [viewAccount]: mergeViews(base, edited, accountViews(next.collectionViews, viewAccount)),
@@ -1876,8 +1903,7 @@ async function persist(
       await saveSettings(next);
       return next;
     });
-    for (const key of changedKeys)
-      Object.assign(saved, { [key]: structuredClone(next[key]) });
+    for (const key of changedKeys) Object.assign(saved, { [key]: structuredClone(next[key]) });
     if (group.host === collectionPanel.host) {
       draft.collectionViews = structuredClone(next.collectionViews);
       collectionPanel.render();
@@ -1901,11 +1927,7 @@ async function persist(
     backupSettings.refreshControls();
   }
 }
-async function persistFeature(
-  host: HTMLElement,
-  key: FeatureKey,
-  input: HTMLInputElement,
-) {
+async function persistFeature(host: HTMLElement, key: FeatureKey, input: HTMLInputElement) {
   if (!settingsReady || savingGroups.has(host)) return;
   const value = input.checked;
   if (key === "packOpeningHotkeysEnabled" || key === "hotkeysEnabled")
@@ -1966,28 +1988,45 @@ void readSettings()
     app.append(note(`Could not load settings: ${messageOf(error)}`, true));
   });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes[SERVICES_STATE_KEY] && sequence)
-    void discoverAlbums();
+  if (area === "local" && changes[SERVICES_STATE_KEY] && sequence) void discoverAlbums();
   if (area !== "local" || !changes[SETTINGS_KEY]) return;
   const next = parseSettings(changes[SETTINGS_KEY].newValue);
   latestStoredSettings = next;
-  for (const key of ["showCustomHighlights", ...highlightControls.flatMap(control => [control.enabledKey, control.policyKey])] as const) {
+  for (const key of [
+    "showCustomHighlights",
+    ...highlightControls.flatMap((control) => [control.enabledKey, control.policyKey]),
+  ] as const) {
     if (draft[key] === saved[key]) Object.assign(draft, { [key]: next[key] });
     Object.assign(saved, { [key]: next[key] });
   }
   renderHighlightControls();
-  if (JSON.stringify(next.highlightPolicies) !== JSON.stringify(saved.highlightPolicies) || JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies) ||
-      JSON.stringify(next.salesPricingFunctions) !== JSON.stringify(saved.salesPricingFunctions))
+  if (
+    JSON.stringify(next.highlightPolicies) !== JSON.stringify(saved.highlightPolicies) ||
+    JSON.stringify(next.salesPricingPolicies) !== JSON.stringify(saved.salesPricingPolicies) ||
+    JSON.stringify(next.salesPricingFunctions) !== JSON.stringify(saved.salesPricingFunctions)
+  )
     syncPricingPolicies(next);
   for (const key of viewKeys) {
     if (draft[key] === saved[key]) draft[key] = next[key];
     saved[key] = next[key];
   }
-  for (const key of new Set([...Object.keys(saved.collectionViews),...Object.keys(next.collectionViews)])) {
-    if (!sameView(accountViews(saved.collectionViews,key),accountViews(draft.collectionViews,key))) continue;
-    if (Object.hasOwn(next.collectionViews,key)) {
-      saved.collectionViews = {...saved.collectionViews,[key]:structuredClone(next.collectionViews[key])};
-      draft.collectionViews = {...draft.collectionViews,[key]:structuredClone(next.collectionViews[key])};
+  for (const key of new Set([
+    ...Object.keys(saved.collectionViews),
+    ...Object.keys(next.collectionViews),
+  ])) {
+    if (
+      !sameView(accountViews(saved.collectionViews, key), accountViews(draft.collectionViews, key))
+    )
+      continue;
+    if (Object.hasOwn(next.collectionViews, key)) {
+      saved.collectionViews = {
+        ...saved.collectionViews,
+        [key]: structuredClone(next.collectionViews[key]),
+      };
+      draft.collectionViews = {
+        ...draft.collectionViews,
+        [key]: structuredClone(next.collectionViews[key]),
+      };
     } else {
       delete saved.collectionViews[key];
       delete draft.collectionViews[key];
@@ -2003,14 +2042,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   renderGroupState(packBehavior);
   for (const [key, render] of [
     ["hotkeys", () => hotkeySettings.render(draft.hotkeys)],
-    [
-      "packOpeningHotkeys",
-      () => packHotkeySettings.render(draft.packOpeningHotkeys),
-    ],
-    [
-      "hoverTooltipHotkeys",
-      () => tooltipHotkeySettings.render(draft.hoverTooltipHotkeys),
-    ],
+    ["packOpeningHotkeys", () => packHotkeySettings.render(draft.packOpeningHotkeys)],
+    ["hoverTooltipHotkeys", () => tooltipHotkeySettings.render(draft.hoverTooltipHotkeys)],
   ] as const) {
     const unchanged = JSON.stringify(draft[key]) === JSON.stringify(saved[key]);
     if (unchanged && JSON.stringify(saved[key]) !== JSON.stringify(next[key])) {
@@ -2026,7 +2059,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     ["showRemainingPackCount", showRemainingPackCount],
     ["showPriceWarning", showPriceWarning],
     ["showAuctionBidCounts", showAuctionBidCounts],
-    ...warningControls.map(control => [control.enabledKey, control.warning] as const),
+    ...warningControls.map((control) => [control.enabledKey, control.warning] as const),
     ...omitMythicControls,
     ["fusionReviewOverlayButton", reviewControls.button],
     ["fusionReviewOverlayButtonDisableWhenPoppedOut", reviewButtonPopout],
@@ -2050,8 +2083,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     saved[thresholdKey] = next[thresholdKey];
     details.disabled = !draft[enabledKey];
   }
-  const scaleKeys = ["tooltipUiScale", "lockTooltipToBrowserZoom", "lockFriendTooltipToBrowserZoom"] as const;
-  if (scaleKeys.some(key => saved[key] !== next[key])) {
+  const scaleKeys = [
+    "tooltipUiScale",
+    "lockTooltipToBrowserZoom",
+    "lockFriendTooltipToBrowserZoom",
+  ] as const;
+  if (scaleKeys.some((key) => saved[key] !== next[key])) {
     for (const key of scaleKeys) {
       if (draft[key] === saved[key]) Object.assign(draft, { [key]: next[key] });
       Object.assign(saved, { [key]: next[key] });
@@ -2069,8 +2106,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     saved[field] = next[field];
   }
   for (const { field, input } of friendTooltipSettings.inputs) {
-    if (field !== "friendTooltipWidth" && field !== "friendTooltipHeight")
-      continue;
+    if (field !== "friendTooltipWidth" && field !== "friendTooltipHeight") continue;
     if (draft[field] === saved[field]) {
       draft[field] = next[field];
       input.value = String(next[field]);
@@ -2110,9 +2146,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     Object.assign(saved, { [key]: structuredClone(next[key]) });
   }
   familyBlacklistSettings.render(
-    FAMILY_IMPACT_AVAILABLE
-      ? draft
-      : { ...draft, familyImpactOverlaysEnabled: false },
+    FAMILY_IMPACT_AVAILABLE ? draft : { ...draft, familyImpactOverlaysEnabled: false },
   );
   backupSettings.refreshControls();
 });

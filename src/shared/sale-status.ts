@@ -6,8 +6,7 @@ import type { Finish } from "./types";
 export const validFinish = (value: unknown): value is Finish =>
   value === "plain" || value === "veil" || value === "fullart";
 
-export const saleStatusKey = (account: string) =>
-  "kosmore.saleStatus." + account;
+export const saleStatusKey = (account: string) => "kosmore.saleStatus." + account;
 const retention = 24 * 60 * 60_000;
 
 export interface SaleChange {
@@ -47,11 +46,11 @@ export function validSaleChange(change: SaleChange) {
     (change.subjectId === undefined || validCardId(change.subjectId)) &&
     (change.finish === undefined || validFinish(change.finish)) &&
     (change.startPrice === undefined ||
-      (change.kind === "listed" && typeof change.startPrice === "string" && /^\d+$/.test(change.startPrice))) &&
-    (change.copyId === undefined ||
-      listingCopyId(change.copyId) === change.copyId) &&
-    (change.relistOf === undefined ||
-      listingCopyId(change.relistOf) === change.relistOf) &&
+      (change.kind === "listed" &&
+        typeof change.startPrice === "string" &&
+        /^\d+$/.test(change.startPrice))) &&
+    (change.copyId === undefined || listingCopyId(change.copyId) === change.copyId) &&
+    (change.relistOf === undefined || listingCopyId(change.relistOf) === change.relistOf) &&
     (change.kind === "listed" || change.kind === "canceled") &&
     Number.isSafeInteger(change.at) &&
     change.at > 0 &&
@@ -62,7 +61,13 @@ export function validSaleChange(change: SaleChange) {
 export function updateSaleChanges(
   previous: SaleChanges,
   changes: SaleChange[],
-  identities: { id: string; subjectId: string; copyId?: string; finish?: Finish; startPrice?: string }[],
+  identities: {
+    id: string;
+    subjectId: string;
+    copyId?: string;
+    finish?: Finish;
+    startPrice?: string;
+  }[],
   now = Date.now(),
 ) {
   const next = { ...previous };
@@ -94,21 +99,33 @@ export function updateSaleChanges(
     const previous = row.relistOf ? byAuction.get(row.relistOf) : undefined;
     const copyId = row.copyId ?? observed?.copyId ?? previous?.copyId;
     const subjectId =
-      row.subjectId ??
-      observed?.subjectId ??
-      previous?.subjectId ??
-      (copyId && byCopy.get(copyId));
-    const finish = row.finish ?? observed?.finish ?? previous?.finish ?? (copyId ? copyFinishes.get(copyId) : undefined);
+      row.subjectId ?? observed?.subjectId ?? previous?.subjectId ?? (copyId && byCopy.get(copyId));
+    const finish =
+      row.finish ??
+      observed?.finish ??
+      previous?.finish ??
+      (copyId ? copyFinishes.get(copyId) : undefined);
     // Only the exact confirmed auction can supply its price, including on relists.
     const startPrice = row.startPrice ?? observed?.startPrice;
-    if (subjectId === row.subjectId && copyId === row.copyId && finish === row.finish && startPrice === row.startPrice) continue;
-    next[id] = { ...row, subjectId, copyId, ...(finish && { finish }), ...(startPrice !== undefined && { startPrice }) };
+    if (
+      subjectId === row.subjectId &&
+      copyId === row.copyId &&
+      finish === row.finish &&
+      startPrice === row.startPrice
+    )
+      continue;
+    next[id] = {
+      ...row,
+      subjectId,
+      copyId,
+      ...(finish && { finish }),
+      ...(startPrice !== undefined && { startPrice }),
+    };
     byAuction.set(id, next[id]);
     if (subjectId && copyId) byCopy.set(copyId, subjectId);
   }
   for (const [id, row] of Object.entries(next))
-    if (Math.max(row.listed ?? 0, row.canceled ?? 0) <= now - retention)
-      delete next[id];
+    if (Math.max(row.listed ?? 0, row.canceled ?? 0) <= now - retention) delete next[id];
   return next;
 }
 
@@ -124,31 +141,50 @@ export interface SaleBaseline {
 }
 
 /** Pick one auction consistently even when several have the same bid count. */
-export function mostBidListing<T extends { bids?: number; endsAt: string; id: string }>(rows: readonly T[]): T | undefined {
+export function mostBidListing<T extends { bids?: number; endsAt: string; id: string }>(
+  rows: readonly T[],
+): T | undefined {
   return rows.reduce<T | undefined>((best, row) => {
     if (!best) return row;
-    const order = (best.bids ?? 0) - (row.bids ?? 0) ||
-      Date.parse(row.endsAt) - Date.parse(best.endsAt) || row.id.localeCompare(best.id);
+    const order =
+      (best.bids ?? 0) - (row.bids ?? 0) ||
+      Date.parse(row.endsAt) - Date.parse(best.endsAt) ||
+      row.id.localeCompare(best.id);
     return order < 0 ? row : best;
   }, undefined);
 }
 
 /** Starting prices bridge a confirmed POST and the next authoritative private snapshot. */
 export function pendingListingPrice(
-  changes: SaleChanges, finish: Finish, now: number, native?: SaleBaseline,
-  asOf = 0, knownListings: readonly { finish: Finish; startPrice: string }[] = [],
+  changes: SaleChanges,
+  finish: Finish,
+  now: number,
+  native?: SaleBaseline,
+  asOf = 0,
+  knownListings: readonly { finish: Finish; startPrice: string }[] = [],
 ) {
   let cheapest: bigint | undefined;
   let until = Infinity;
   for (const [id, row] of Object.entries(changes)) {
-    if (!row.listed || row.canceled || row.startPrice === undefined ||
-        (row.finish ?? native?.finishes?.[id]) !== finish) continue;
+    if (
+      !row.listed ||
+      row.canceled ||
+      row.startPrice === undefined ||
+      (row.finish ?? native?.finishes?.[id]) !== finish
+    )
+      continue;
     const expires = row.listed + (asOf ? retention : LISTING_FRESH_MS);
     if (expires <= now) continue;
     if (native?.auctionIds && native.at > row.listed && !native.auctionIds.has(id)) continue;
     // Services can return its pre-POST data on a newer read for one freshness window.
-    if (asOf >= row.listed && (asOf - row.listed > LISTING_FRESH_MS ||
-        knownListings.some(listing => listing.finish === finish && listing.startPrice === row.startPrice))) continue;
+    if (
+      asOf >= row.listed &&
+      (asOf - row.listed > LISTING_FRESH_MS ||
+        knownListings.some(
+          (listing) => listing.finish === finish && listing.startPrice === row.startPrice,
+        ))
+    )
+      continue;
     const price = BigInt(row.startPrice);
     if (cheapest === undefined || price < cheapest) cheapest = price;
     until = Math.min(until, expires);
@@ -196,11 +232,7 @@ export function localSaleStatus(
     if (!listed && !canceled) continue;
     changed = true;
     if (listed && row.canceled === undefined) return true;
-    if (
-      canceled &&
-      (baseline?.auctionIds ? baseline.auctionIds.has(id) : !listed)
-    )
-      count--;
+    if (canceled && (baseline?.auctionIds ? baseline.auctionIds.has(id) : !listed)) count--;
   }
   return changed ? count > 0 : undefined;
 }

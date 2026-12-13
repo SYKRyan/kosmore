@@ -10,13 +10,8 @@ export interface PolicyTarget extends PricingCopy {
   entryIndex?: number;
   albumId?: string;
 }
-export function policyInputs(
-  target: PolicyTarget,
-  fields: Set<string>,
-  minimums: boolean,
-) {
-  const uses = (...names: string[]) =>
-    names.some((name) => fields.has("Card." + name));
+export function policyInputs(target: PolicyTarget, fields: Set<string>, minimums: boolean) {
+  const uses = (...names: string[]) => names.some((name) => fields.has("Card." + name));
   const rarity =
     !target.rarity &&
     (minimums ||
@@ -30,25 +25,11 @@ export function policyInputs(
     discount ||
     (target.numberOne === undefined &&
       (minimums || uses("IsNumberOne", "LastSale", "LastSaleDate")));
-  const sales = uses(
-    "LastSale",
-    "LastSaleDate",
-    "Median",
-    "HighSale",
-    "LowSale",
-    "SaleCount",
-  );
+  const sales = uses("LastSale", "LastSaleDate", "Median", "HighSale", "LowSale", "SaleCount");
   const market =
     rarity ||
     sales ||
-    uses(
-      "Families",
-      "HasFamilies",
-      "FamilyIds",
-      "QuestIds",
-      "IsQuest",
-      ...auctionFields,
-    );
+    uses("Families", "HasFamilies", "FamilyIds", "QuestIds", "IsQuest", ...auctionFields);
   return {
     market,
     sales,
@@ -58,13 +39,7 @@ export function policyInputs(
       copy ||
       rarity ||
       !target.variant ||
-      uses(
-        ...nativeCardFields,
-        "Families",
-        "HasFamilies",
-        "FamilyIds",
-        "IsQuest",
-      ),
+      uses(...nativeCardFields, "Families", "HasFamilies", "FamilyIds", "IsQuest"),
     listings: discount || uses("LowestListed", "LowestListingBids"),
     latest: uses("MyLastListing", "HasMyLastListing"),
   };

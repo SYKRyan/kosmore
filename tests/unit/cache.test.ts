@@ -19,9 +19,7 @@ it("deduplicates reads, bounds its size, and expires values", async () => {
   vi.useFakeTimers();
   const cache = new ReadCache(1, 100);
   const load = vi.fn(async () => 42);
-  expect(
-    await Promise.all([cache.get("a", load), cache.get("a", load)]),
-  ).toEqual([42, 42]);
+  expect(await Promise.all([cache.get("a", load), cache.get("a", load)])).toEqual([42, 42]);
   expect(load).toHaveBeenCalledTimes(1);
   await cache.get("b", load);
   await cache.get("a", load);

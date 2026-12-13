@@ -12,9 +12,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 it("stores notes by normalized subject and account, independently of copies and finishes", () => {
-  expect(cardNoteKey("PLAYER_A", "00042")).toBe(
-    "kosmore.cardNotes.player_a.42",
-  );
+  expect(cardNoteKey("PLAYER_A", "00042")).toBe("kosmore.cardNotes.player_a.42");
   expect(cardNoteKey("player_a", "42")).not.toBe(cardNoteKey("player_b", "42"));
   expect(cardNoteKey("player_a", "42")).not.toBe(cardNoteKey("player_a", "43"));
   expect(() => cardNoteKey("../bad", "42")).toThrow();
@@ -22,9 +20,7 @@ it("stores notes by normalized subject and account, independently of copies and 
 it("does not silently erase unsupported or oversized saved notes", () => {
   expect(parseCardNote(undefined)).toEqual(emptyCardNote());
   expect(() => parseCardNote({ schemaVersion: 2, text: "keep me" })).toThrow();
-  expect(() =>
-    parseCardNote({ schemaVersion: 1, text: "x".repeat(10001) }),
-  ).toThrow();
+  expect(() => parseCardNote({ schemaVersion: 1, text: "x".repeat(10001) })).toThrow();
   expect(
     parseCardNote({
       schemaVersion: 1,
@@ -67,9 +63,7 @@ it("keeps a note draft after a storage error and refuses cross-account saves", a
   editor.activate();
   const input = panel.querySelector("textarea")!;
   await vi.waitFor(() =>
-    expect(input.disabled || panel.querySelector("fieldset")!.disabled).toBe(
-      false,
-    ),
+    expect(input.disabled || panel.querySelector("fieldset")!.disabled).toBe(false),
   );
   input.value = "Unsaved draft";
   input.dispatchEvent(new Event("input"));
@@ -79,9 +73,7 @@ it("keeps a note draft after a storage error and refuses cross-account saves", a
   expect(input.value).toBe("Unsaved draft");
   account = { key: "bob", handle: "Bob" };
   (panel.querySelector("button") as HTMLButtonElement).click();
-  await vi.waitFor(() =>
-    expect(panel.textContent).toContain("account changed"),
-  );
+  await vi.waitFor(() => expect(panel.textContent).toContain("account changed"));
   expect(h.set).toHaveBeenCalledTimes(1);
   expect(h.data[cardNoteKey("alice", "42")]).toMatchObject({
     text: "Saved note",

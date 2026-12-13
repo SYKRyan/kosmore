@@ -32,10 +32,16 @@ export class RemainingPacks {
     this.refreshButton.type = "button";
     this.refreshButton.title = "Refresh available pack count";
     this.refreshButton.ariaLabel = this.refreshButton.title;
-    this.refreshButton.addEventListener("click", event => {
+    this.refreshButton.addEventListener("click", (event) => {
       const recap = this.recap;
-      if (!event.isTrusted || !recap || recap.href !== location.href ||
-          recap.checkingCount || !this.nextButton()) return;
+      if (
+        !event.isTrusted ||
+        !recap ||
+        recap.href !== location.href ||
+        recap.checkingCount ||
+        !this.nextButton()
+      )
+        return;
       void this.checkCount(recap, true);
       this.refresh();
     });
@@ -44,7 +50,7 @@ export class RemainingPacks {
 
   start() {
     document.head.append(el("style", "", actionCss));
-    window.addEventListener("pageshow", event => {
+    window.addEventListener("pageshow", (event) => {
       if (event.persisted) {
         this.recap = undefined;
         this.refresh();
@@ -75,15 +81,18 @@ export class RemainingPacks {
       return;
     }
     if (this.recap?.href !== location.href) {
-      const excluded = new Set([shown, params.get("held") ?? ""].join(",").toLowerCase().split(","));
-      const recap: Recap = this.recap = { href: location.href, excluded };
+      const excluded = new Set(
+        [shown, params.get("held") ?? ""].join(",").toLowerCase().split(","),
+      );
+      const recap: Recap = (this.recap = { href: location.href, excluded });
       void this.checkCount(recap);
     }
     const recap = this.recap;
     if (recap.count !== undefined || recap.countFailed) {
-      const text = recap.countFailed || recap.count === undefined
-        ? "Pack count unavailable"
-        : readyPackLabel(recap.count);
+      const text =
+        recap.countFailed || recap.count === undefined
+          ? "Pack count unavailable"
+          : readyPackLabel(recap.count);
       if (this.countText.textContent !== text) this.countText.textContent = text;
       this.refreshButton.disabled = !!recap.checkingCount;
       const stack = next.parentElement!;
@@ -96,7 +105,7 @@ export class RemainingPacks {
     try {
       const ids = await this.client.readyPackIds(undefined, fresh);
       if (fresh || recap.count === undefined)
-        recap.count = ids.filter(id => !recap.excluded.has(id)).length;
+        recap.count = ids.filter((id) => !recap.excluded.has(id)).length;
       recap.countFailed = false;
     } catch {
       if (fresh || recap.count === undefined) {
@@ -112,7 +121,7 @@ export class RemainingPacks {
   inventory(ids: string[]) {
     const recap = this.recap;
     if (!recap || recap.href !== location.href) return;
-    recap.count = ids.filter(id => !recap.excluded.has(id)).length;
+    recap.count = ids.filter((id) => !recap.excluded.has(id)).length;
     recap.countFailed = false;
     this.refresh();
   }

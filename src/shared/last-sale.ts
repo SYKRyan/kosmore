@@ -10,8 +10,12 @@ export function policyLastSale(
   const market = history?.finish === finish ? history : undefined;
   let latest: MarketSale | undefined;
   const consider = (sale: MarketSale) => {
-    if (sale.finish === finish && (numberOne === undefined || !!sale.numberOne === numberOne) &&
-        (!latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt))) latest = sale;
+    if (
+      sale.finish === finish &&
+      (numberOne === undefined || !!sale.numberOne === numberOne) &&
+      (!latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt))
+    )
+      latest = sale;
   };
   if (market?.lastSale) consider(market.lastSale);
   market?.sales.forEach(consider);
@@ -27,9 +31,7 @@ export function policyLastSale(
 export function latestSale(history: MarketHistory) {
   return history.sales.reduce<MarketSale | undefined>(
     (latest, sale) =>
-      !latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt)
-        ? sale
-        : latest,
+      !latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt) ? sale : latest,
     history.lastSale,
   );
 }
@@ -39,16 +41,12 @@ function badgePrice(amount: string) {
   return `$${(cents / 100n).toLocaleString("en-US")}.${String(cents % 100n).padStart(2, "0")}`;
 }
 
-export function salePriceSummary(
-  history: MarketHistory | Error | undefined,
-  useMedian = false,
-) {
+export function salePriceSummary(history: MarketHistory | Error | undefined, useMedian = false) {
   if (!history)
     return {
       title: "Loading completed sales for this finish.",
     };
-  if (history instanceof Error)
-    return { title: history.message };
+  if (history instanceof Error) return { title: history.message };
   if (useMedian) {
     if (history.median == null)
       return { title: "No median sale price is available for this finish." };
@@ -58,8 +56,7 @@ export function salePriceSummary(
     };
   }
   const latest = latestSale(history);
-  if (!latest)
-    return { title: "No completed sale price is available for this finish." };
+  if (!latest) return { title: "No completed sale price is available for this finish." };
   const partial = !history.complete && !history.daily;
   return {
     numberOne: latest.numberOne,

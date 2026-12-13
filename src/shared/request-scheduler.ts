@@ -1,14 +1,12 @@
-export type RequestPriority = "interactive" | "foreground" | "background";
+export type RequestPriority = "action" | "interactive" | "foreground" | "background";
 const priorityRank: Record<RequestPriority, number> = {
   background: 0,
   foreground: 1,
   interactive: 2,
+  action: 3,
 };
 const priorities = new WeakMap<AbortSignal, RequestPriority>();
-export function setRequestPriority(
-  signal: AbortSignal,
-  priority: RequestPriority,
-) {
+export function setRequestPriority(signal: AbortSignal, priority: RequestPriority) {
   priorities.set(signal, priority);
   return signal;
 }
@@ -22,7 +20,7 @@ interface Job {
   start(): void;
 }
 
-/** One budget for all reads in a game tab; user interactions go first. */
+/** Used at both document and worker level. Reserve headroom for user interactions. */
 export class RequestScheduler {
   private queue: Job[] = [];
   private running = 0;
@@ -32,16 +30,13 @@ export class RequestScheduler {
   hasInteractiveReads() {
     return (
       this.interactiveRunning > 0 ||
-      this.queue.some((job) => job.priority === "interactive")
+      this.queue.some((job) => job.priority === "interactive" || job.priority === "action")
     );
   }
   constructor(private concurrency = 3) {}
   promote(key: string, priority: RequestPriority = "foreground") {
     for (const job of this.queue)
-      if (
-        job.key === key &&
-        priorityRank[priority] > priorityRank[job.priority]
-      )
+      if (job.key === key && priorityRank[priority] > priorityRank[job.priority])
         job.priority = priority;
     this.pump();
   }
@@ -49,17 +44,13 @@ export class RequestScheduler {
   expedite(key: string) {
     const jobs = this.queue.filter((job) => job.key === key);
     if (!jobs.length) return;
-    for (const job of jobs)
-      if (job.priority === "background") job.priority = "foreground";
+    for (const job of jobs) if (job.priority === "background") job.priority = "foreground";
     this.queue = [...jobs, ...this.queue.filter((job) => job.key !== key)];
     this.pump();
   }
   promotePrefix(prefix: string, priority: RequestPriority = "foreground") {
     for (const job of this.queue)
-      if (
-        job.key.startsWith(prefix) &&
-        priorityRank[priority] > priorityRank[job.priority]
-      )
+      if (job.key.startsWith(prefix) && priorityRank[priority] > priorityRank[job.priority])
         job.priority = priority;
     this.pump();
   }
@@ -77,7 +68,7 @@ export class RequestScheduler {
           signal.removeEventListener("abort", cancel);
           this.running++;
           const background = job.priority === "background";
-          const interactive = job.priority === "interactive";
+          const interactive = job.priority === "interactive" || job.priority === "action";
           if (interactive) this.interactiveRunning++;
           if (background) this.backgroundRunning++;
           void Promise.resolve()
@@ -101,19 +92,15 @@ export class RequestScheduler {
   }
   private pump() {
     while (this.running < this.concurrency && this.queue.length) {
-      const interactive = this.queue.findIndex(
-        (job) => job.priority === "interactive",
-      );
+      const action = this.queue.findIndex((job) => job.priority === "action");
+      const interactive =
+        action >= 0 ? action : this.queue.findIndex((job) => job.priority === "interactive");
       const foreground =
         interactive >= 0
           ? interactive
           : this.queue.findIndex((job) => job.priority === "foreground");
       // Leave a slot available for a hover/click while overlays are loading.
-      if (
-        foreground < 0 &&
-        this.backgroundRunning >= Math.max(1, this.concurrency - 1)
-      )
-        return;
+      if (foreground < 0 && this.backgroundRunning >= Math.max(1, this.concurrency - 1)) return;
       this.queue.splice(foreground < 0 ? 0 : foreground, 1)[0].start();
     }
   }

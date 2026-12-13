@@ -14,8 +14,7 @@ export interface FusionCard {
 /** Cards from a `GET /api/fusion/cards` page. Unreadable items are skipped. */
 export function parseFusionCards(value: unknown): FusionCard[] {
   const items = object(value).items;
-  if (!Array.isArray(items))
-    throw new Error("Kosmora returned an unfamiliar fusion list.");
+  if (!Array.isArray(items)) throw new Error("Kosmora returned an unfamiliar fusion list.");
   return items.flatMap((item) => {
     try {
       const entry = object(item),
@@ -32,9 +31,7 @@ export function parseFusionCards(value: unknown): FusionCard[] {
           ...(typeof card.numberOne === "boolean" && {
             numberOne: card.numberOne,
           }),
-          family: family
-            ? { id: text(family.id), name: text(family.name) }
-            : null,
+          family: family ? { id: text(family.id), name: text(family.name) } : null,
         },
       ];
     } catch {
@@ -56,8 +53,7 @@ export function parseMilestones(value: unknown): number[] {
 /** Cards you have collected per family, from `GET /api/me/families`. */
 export function parseFamilyCounts(value: unknown): Map<string, number> {
   const list = object(value).families;
-  if (!Array.isArray(list))
-    throw new Error("Kosmora returned an unfamiliar family list.");
+  if (!Array.isArray(list)) throw new Error("Kosmora returned an unfamiliar family list.");
   const counts = new Map<string, number>();
   for (const item of list) {
     const family = object(item);
@@ -69,8 +65,7 @@ export function parseFamilyCounts(value: unknown): Map<string, number> {
 /** Cards per fusion for each rarity, from the game's `GET /api/fusion` (talents applied). */
 export function parseRecipes(value: unknown): Map<string, number> {
   const list = object(value).recipes;
-  if (!Array.isArray(list))
-    throw new Error("Kosmora returned unfamiliar fusion recipes.");
+  if (!Array.isArray(list)) throw new Error("Kosmora returned unfamiliar fusion recipes.");
   const cost = new Map<string, number>();
   for (const item of list) {
     const recipe = object(item),

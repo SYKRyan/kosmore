@@ -24,8 +24,7 @@ export function validReceipt(value: unknown): value is ListingReceipt {
       typeof row.submittedAt === "number" &&
       Number.isSafeInteger(row.submittedAt) &&
       row.submittedAt > 0 &&
-      (row.startPrice === undefined ||
-        amount(row.startPrice) === row.startPrice) &&
+      (row.startPrice === undefined || amount(row.startPrice) === row.startPrice) &&
       (row.copyId === undefined || listingCopyId(row.copyId) === row.copyId)
     );
   } catch {
@@ -85,9 +84,7 @@ export function saleSubjects(value: unknown, finishes?: Map<string, Finish>): Ma
   for (const raw of items) {
     try {
       const item = object(raw);
-      const subject = listingSubjectId(
-        item.subjectId ?? object(item.card).subjectId,
-      );
+      const subject = listingSubjectId(item.subjectId ?? object(item.card).subjectId);
       if (!subject) continue;
       const copies = Array.isArray(item.copies) ? item.copies : [];
       const finish = reportedFinish(item, subject);
@@ -101,7 +98,8 @@ export function saleSubjects(value: unknown, finishes?: Map<string, Finish>): Ma
       remember(item.instanceId);
       remember(item.copy);
       for (const copy of copies)
-        if (copy && typeof copy === "object") remember(copy.id, reportedFinish(copy, subject) ?? finish);
+        if (copy && typeof copy === "object")
+          remember(copy.id, reportedFinish(copy, subject) ?? finish);
     } catch {
       // Missing mappings can be recovered from the confirmed auction itself.
     }
@@ -126,16 +124,11 @@ export function listingSubmission(
 ) {
   const batch = path === "/api/market/listings/batch";
   const body =
-    request && typeof request === "object" && !Array.isArray(request)
-      ? object(request)
-      : {};
+    request && typeof request === "object" && !Array.isArray(request) ? object(request) : {};
   const items = new Map<string, SubmittedItem>();
-  const previous = path.endsWith("/relist")
-    ? listingCopyId(path.split("/")[3])
-    : undefined;
+  const previous = path.endsWith("/relist") ? listingCopyId(path.split("/")[3]) : undefined;
   function capture(raw: unknown): SubmittedItem {
-    const item =
-      raw && typeof raw === "object" && !Array.isArray(raw) ? object(raw) : {};
+    const item = raw && typeof raw === "object" && !Array.isArray(raw) ? object(raw) : {};
     const copyId = listingCopyId(item.instanceId);
     const relistOf = previous ?? listingCopyId(item.relistOf);
     const card =
@@ -177,11 +170,7 @@ export function listingConfirmations(
 ): ListingConfirmation[] {
   const result = object(response);
   const { batch, items, single } = submission;
-  const rows = batch
-    ? Array.isArray(result.results)
-      ? result.results
-      : []
-    : [result];
+  const rows = batch ? (Array.isArray(result.results) ? result.results : []) : [result];
   return rows.flatMap((raw) => {
     try {
       const row = object(raw);
@@ -194,14 +183,16 @@ export function listingConfirmations(
           : copyId
             ? items.get(copyId)
             : undefined;
-      const reportedSubject =
-        row.subjectId ?? (row.card && object(row.card).subjectId);
+      const reportedSubject = row.subjectId ?? (row.card && object(row.card).subjectId);
       const subject =
         listingSubjectId(reportedSubject) ??
         item?.subjectId ??
         (copyId && subjects.get(copyId)) ??
         (item?.relistOf && auctionSubjects.get(item.relistOf));
-      const finish = reportedFinish(row, subject) ?? item?.finish ?? (copyId ? finishes?.get(copyId) : undefined);
+      const finish =
+        reportedFinish(row, subject) ??
+        item?.finish ??
+        (copyId ? finishes?.get(copyId) : undefined);
       let price = item?.startPrice;
       const reportedPrice = row.startPrice;
       if (reportedPrice !== undefined) {

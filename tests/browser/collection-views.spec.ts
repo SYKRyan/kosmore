@@ -79,26 +79,26 @@ test.beforeEach(async () => {
   context = await launchTestBrowser(profile, {
     channel: "chromium",
     headless: true,
-    args: [
-      `--disable-extensions-except=${bundle}`,
-      `--load-extension=${bundle}`,
-    ],
+    args: [`--disable-extensions-except=${bundle}`, `--load-extension=${bundle}`],
   });
-  const worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   optionsURL =
-    "chrome-extension://" +
-    new URL(worker.url()).host +
-    "/options.html#collection-views";
+    "chrome-extension://" + new URL(worker.url()).host + "/options.html#collection-views";
   await context.addInitScript(() => {
     if (location.protocol !== "chrome-extension:") return;
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = new Proxy(send, {
       apply(target, receiver, args) {
         if (args[0]?.op !== "servicesStatus") return Reflect.apply(target, receiver, args);
-        const data = JSON.parse(localStorage.getItem("fixture.connection") ?? '{"handle":"Alice","playerId":"fixture-alice"}');
-        return Promise.resolve({ok:true,requestId:args[0].requestId,data:{base:"https://services.example.test",...data}});
+        const data = JSON.parse(
+          localStorage.getItem("fixture.connection") ??
+            '{"handle":"Alice","playerId":"fixture-alice"}',
+        );
+        return Promise.resolve({
+          ok: true,
+          requestId: args[0].requestId,
+          data: { base: "https://services.example.test", ...data },
+        });
       },
     });
   });
@@ -132,10 +132,7 @@ test.beforeEach(async () => {
       reads.push(url.search);
       return route.fulfill({
         json: {
-          card:
-            url.searchParams.get("status") ||
-            url.searchParams.get("veil") ||
-            "all",
+          card: url.searchParams.get("status") || url.searchParams.get("veil") || "all",
           items: [],
         },
       });
@@ -160,8 +157,10 @@ const tab = (name: string) => page.getByRole("tab", { name, exact: true });
 async function expectPopupActions(labels: string[]) {
   const actions = page.locator(".kmv-popup .kmv-actions");
   await expect(actions.locator(".kmv-label")).toHaveText(labels);
-  const gap = await actions.evaluate(row =>
-    row.getBoundingClientRect().right - row.lastElementChild!.getBoundingClientRect().right);
+  const gap = await actions.evaluate(
+    (row) =>
+      row.getBoundingClientRect().right - row.lastElementChild!.getBoundingClientRect().right,
+  );
   expect(Math.abs(gap)).toBeLessThan(1);
 }
 async function expectPinHighlight(name: string, color: string) {
@@ -188,13 +187,17 @@ test("a missing restore preference keeps native filters on a bare visit", async 
     await chrome.storage.local.set({ [key]: stored });
   });
   await page.goto(base + "/home");
-  await page.evaluate(() => localStorage.setItem("kosmora.ui.u.alice.collection.filters",
-    JSON.stringify({ status: "escrow", sort: "name" })));
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "kosmora.ui.u.alice.collection.filters",
+      JSON.stringify({ status: "escrow", sort: "name" }),
+    ),
+  );
   await page.goto(base + "/collection");
   await settled();
   await expect(page).toHaveURL(base + "/collection");
   await expect(page.locator("output")).toHaveText("escrow");
-  expect(reads.map(query => Object.fromEntries(new URLSearchParams(query)))).toEqual([
+  expect(reads.map((query) => Object.fromEntries(new URLSearchParams(query)))).toEqual([
     { status: "escrow", sort: "name", split: "1", limit: "48" },
   ]);
 });
@@ -206,14 +209,18 @@ test("unpinned KosMore sits outside the sort chip when there are no filters", as
   const chip = page.locator(".mk-sort-chip");
   const trigger = page.getByRole("button", { name: "Collection Views", exact: true });
   await expect(page.locator(".mk-sort-chip + .kmv-trigger")).toBeVisible();
-  expect((await trigger.boundingBox())!.x).toBeGreaterThanOrEqual(await chip.evaluate(el => el.getBoundingClientRect().right));
+  expect((await trigger.boundingBox())!.x).toBeGreaterThanOrEqual(
+    await chip.evaluate((el) => el.getBoundingClientRect().right),
+  );
   await trigger.click();
   await expectPinHighlight("Pin Collection Views", "rgb(241, 198, 107)");
   await expect(page.getByRole("combobox", { name: "Sort by" })).not.toBeFocused();
   await expect(page.locator(".kmv-popup .kmv-head strong")).toHaveText("✦ Collection Views");
   await expectPopupActions(["Save As"]);
   const popup = page.locator(".kmv-popup");
-  const saveAsRight = await popup.locator(".kmv-create").evaluate(el => el.getBoundingClientRect().right);
+  const saveAsRight = await popup
+    .locator(".kmv-create")
+    .evaluate((el) => el.getBoundingClientRect().right);
   for (const row of await popup.locator(".kmv-pair").all()) {
     const view = (await row.locator(".kmv-tab").boundingBox())!;
     const edit = (await row.locator(".kmv-edit").boundingBox())!;
@@ -228,9 +235,14 @@ test("unpinned KosMore sits outside the sort chip when there are no filters", as
   await expect(editShiny).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(editShiny).toHaveCSS("box-shadow", "none");
   await expect(editShiny.locator(".kmv-icon")).toHaveCSS("color", "rgb(66, 239, 220)");
-  await expect(popup.getByRole("button", {name: "Shiny", exact: true})).toHaveAttribute("aria-pressed", "false");
+  await expect(popup.getByRole("button", { name: "Shiny", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
   await editShiny.click();
-  await expect(page.getByRole("dialog", { name: "Edit Collection View" }).getByLabel("View name")).toHaveValue("Shiny");
+  await expect(
+    page.getByRole("dialog", { name: "Edit Collection View" }).getByLabel("View name"),
+  ).toHaveValue("Shiny");
   await expect(page).toHaveURL(base + "/collection");
 });
 test("tab rail and live Material preview use packaged symbols and legacy icons", async () => {
@@ -243,7 +255,7 @@ test("tab rail and live Material preview use packaged symbols and legacy icons",
     const tabs = await rail.locator(".kmv-tabs").boundingBox();
     const control = await unpin.boundingBox();
     expect(control!.x).toBeGreaterThanOrEqual(tabs!.x + tabs!.width);
-    const divider = await unpin.evaluate(button => {
+    const divider = await unpin.evaluate((button) => {
       const style = getComputedStyle(button, "::before");
       return [style.top, style.bottom, parseFloat(style.height)];
     });
@@ -263,10 +275,7 @@ test("tab rail and live Material preview use packaged symbols and legacy icons",
   await active.press("Tab");
   await expect(editActive).toBeFocused();
   await expect(editActive.locator(".kmv-icon")).toHaveCSS("color", "rgb(0, 102, 94)");
-  await expect(active.locator(".kmv-icon")).toHaveAttribute(
-    "data-icon",
-    "style",
-  );
+  await expect(active.locator(".kmv-icon")).toHaveAttribute("data-icon", "style");
   await expect(active.locator(".kmv-icon")).toBeVisible();
   await expect(active).toHaveCSS("height", "44px");
   await expect(active).toHaveCSS("background-image", /linear-gradient/);
@@ -315,10 +324,7 @@ test("tab rail and live Material preview use packaged symbols and legacy icons",
     )
     .toContain("KosMore Material Icons");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(tab("Bookmarked").locator(".kmv-icon")).toHaveAttribute(
-    "data-icon",
-    "adobe",
-  );
+  await expect(tab("Bookmarked").locator(".kmv-icon")).toHaveAttribute("data-icon", "adobe");
   await page.reload();
   await settled();
   await expect(tab("Bookmarked").locator(".kmv-icon")).toBeVisible();
@@ -339,51 +345,71 @@ test("Collection tabs fit their labels and wrap at the available width", async (
   await settled();
   // Reproduce the native screen grid, including its responsive outer gap
   // and the smaller gap between children of the filter grid.
-  await page.addStyleTag({ content: `
+  await page.addStyleTag({
+    content: `
     main { display: grid; gap: 44px }
     [data-testid="collection-filters"] { display: grid; gap: 10px }
     @media (max-width: 700px) { main { gap: 34px } }
-  ` });
-  await page.locator("main").evaluate(main => {
+  `,
+  });
+  await page.locator("main").evaluate((main) => {
     const header = document.createElement("header");
     header.textContent = "Cards discovered";
     main.prepend(header);
   });
   const rail = page.locator(".kmv-bar");
-  const verticalGaps = () => rail.evaluate(bar => {
-    const { top, bottom } = bar.getBoundingClientRect();
-    const previous = bar.parentElement!.previousElementSibling!;
-    return [top - previous.getBoundingClientRect().bottom,
-      bar.nextElementSibling!.getBoundingClientRect().top - bottom];
-  });
+  const verticalGaps = () =>
+    rail.evaluate((bar) => {
+      const { top, bottom } = bar.getBoundingClientRect();
+      const previous = bar.parentElement!.previousElementSibling!;
+      return [
+        top - previous.getBoundingClientRect().bottom,
+        bar.nextElementSibling!.getBoundingClientRect().top - bottom,
+      ];
+    });
   await expect.poll(verticalGaps).toEqual([22, 22]);
   const buttons = rail.locator(".ui-seg-btn");
   await expect(buttons.locator(".kmv-label")).toHaveText([...names, "Save", "Save As"]);
-  const measure = () => buttons.evaluateAll(items => items.map(item => {
-    const { y, width, right } = item.getBoundingClientRect();
-    return { y, width, right };
-  }));
+  const measure = () =>
+    buttons.evaluateAll((items) =>
+      items.map((item) => {
+        const { y, width, right } = item.getBoundingClientRect();
+        return { y, width, right };
+      }),
+    );
   const expectRowsFilled = async (items: Awaited<ReturnType<typeof measure>>) => {
     const area = await rail.locator(".kmv-tabs").boundingBox();
     const rowEnds = items.filter((item, i) => item.y !== items[i + 1]?.y);
     for (const end of rowEnds)
       expect(Math.abs(end.right - (area!.x + area!.width))).toBeLessThan(1);
   };
-  const dividerVisible = () => rail.locator(".kmv-tabs").evaluate(tabs => {
-    const lastView = tabs.querySelector(".kmv-pair:last-child");
-    if (!lastView) return false;
-    const line = getComputedStyle(lastView, "::after");
-    return line.content !== "none" && parseFloat(line.borderInlineStartWidth) > 0 &&
-      lastView.getBoundingClientRect().left + parseFloat(line.insetInlineStart) <
-        tabs.getBoundingClientRect().right + parseFloat(getComputedStyle(tabs).overflowClipMargin);
-  });
+  const dividerVisible = () =>
+    rail.locator(".kmv-tabs").evaluate((tabs) => {
+      const lastView = tabs.querySelector(".kmv-pair:last-child");
+      if (!lastView) return false;
+      const line = getComputedStyle(lastView, "::after");
+      return (
+        line.content !== "none" &&
+        parseFloat(line.borderInlineStartWidth) > 0 &&
+        lastView.getBoundingClientRect().left + parseFloat(line.insetInlineStart) <
+          tabs.getBoundingClientRect().right + parseFloat(getComputedStyle(tabs).overflowClipMargin)
+      );
+    });
   const expectCompactActions = async () => {
-    const extraWidths = await rail.locator(".kmv-save, .kmv-create").evaluateAll(actions =>
-      actions.map(action => {
+    const extraWidths = await rail.locator(".kmv-save, .kmv-create").evaluateAll((actions) =>
+      actions.map((action) => {
         const css = getComputedStyle(action);
-        const content = [...action.children].reduce((total, child) => total + child.getBoundingClientRect().width, 0);
-        return action.getBoundingClientRect().width - content - parseFloat(css.columnGap)
-          - parseFloat(css.paddingInlineStart) - parseFloat(css.paddingInlineEnd);
+        const content = [...action.children].reduce(
+          (total, child) => total + child.getBoundingClientRect().width,
+          0,
+        );
+        return (
+          action.getBoundingClientRect().width -
+          content -
+          parseFloat(css.columnGap) -
+          parseFloat(css.paddingInlineStart) -
+          parseFloat(css.paddingInlineEnd)
+        );
       }),
     );
     for (const extra of extraWidths) expect(Math.abs(extra)).toBeLessThan(1);
@@ -392,17 +418,17 @@ test("Collection tabs fit their labels and wrap at the available width", async (
   await expectRowsFilled(wide);
   await expectCompactActions();
   expect(wide[0].width).toBeLessThan(wide[1].width);
-  expect(wide.every(b => b.y === wide[0].y)).toBe(true);
+  expect(wide.every((b) => b.y === wide[0].y)).toBe(true);
   expect(await dividerVisible()).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   const narrow = await measure();
   await expect.poll(verticalGaps).toEqual([22, 22]);
   await expectRowsFilled(narrow);
   await expectCompactActions();
-  expect(narrow.filter(b => b.y === narrow[0].y).length).toBeGreaterThan(2);
+  expect(narrow.filter((b) => b.y === narrow[0].y).length).toBeGreaterThan(2);
   expect(narrow.at(-1)!.y).toBeGreaterThan(narrow[0].y);
   expect(narrow.at(-2)!.y).toBe(narrow.at(-1)!.y);
-  expect(await rail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await rail.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 235, height: 844 });
   const wrapped = await measure();
   expect(wrapped.at(-2)!.y).toBe(wrapped.at(-1)!.y);
@@ -426,11 +452,15 @@ test("Collection tabs fit their labels and wrap at the available width", async (
   expect(await dividerVisible()).toBe(false);
   await expectRowsFilled(await measure());
   await page.setViewportSize({ width: 390, height: 844 });
-  await rail.getByRole("button", {name: "Unpin Collection Views"}).click();
+  await rail.getByRole("button", { name: "Unpin Collection Views" }).click();
   await expect(rail).toHaveCount(0);
   const filters = page.getByTestId("collection-filters");
-  expect(await filters.evaluate(el => el.getBoundingClientRect().top -
-    el.previousElementSibling!.getBoundingClientRect().bottom)).toBe(34);
+  expect(
+    await filters.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top - el.previousElementSibling!.getBoundingClientRect().bottom,
+    ),
+  ).toBe(34);
 });
 test("direct entry, in-app entry and manual filters use native routes and the selected grid", async () => {
   await page.goto(base + "/collection", { waitUntil: "commit" });
@@ -502,10 +532,7 @@ test("captures remembered filters, opt-in search, popup pinning and settings man
   await settled();
   await page.getByRole("button", { name: "Save As", exact: true }).click();
   await page.getByLabel("View name").fill("Remembered");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(tab("Remembered")).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Unpin Collection Views" }).click();
   const trigger = page.getByRole("button", {
@@ -513,13 +540,9 @@ test("captures remembered filters, opt-in search, popup pinning and settings man
     exact: true,
   });
   await expect(trigger).toBeVisible();
-  await expect(
-    page.locator('[data-testid="cf-clear"] + .kmv-trigger'),
-  ).toBeVisible();
+  await expect(page.locator('[data-testid="cf-clear"] + .kmv-trigger')).toBeVisible();
   await trigger.click();
-  await page
-    .getByRole("button", { name: "Pin Collection Views", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Pin Collection Views", exact: true }).click();
   await expect(tab("Remembered")).toBeVisible();
   await page.goto(base + "/collection?q=Mars&sort=rarity");
   await page.getByRole("button", { name: "Save As", exact: true }).click();
@@ -531,17 +554,11 @@ test("captures remembered filters, opt-in search, popup pinning and settings man
   await searchMode.getByRole("radio", { name: "Ignore Search Text" }).check();
   await expect(page.getByLabel("Search text", { exact: true })).toBeHidden();
   await searchMode.getByRole("radio", { name: "Include Search Text" }).check();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(tab("Find Mars")).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Save As", exact: true }).click();
   await page.getByLabel("View name").fill("Filters only");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("searchbox")).toHaveValue("");
   await expect(tab("Filters only")).toHaveAttribute("aria-selected", "true");
   const options = await context.newPage();
@@ -550,9 +567,7 @@ test("captures remembered filters, opt-in search, popup pinning and settings man
   const row = group.getByRole("listitem").filter({ hasText: "Find Mars" });
   await row.getByRole("button", { name: "Edit Find Mars", exact: true }).click();
   const dialog = options.getByRole("dialog");
-  await expect(dialog.getByLabel("Search text", { exact: true })).toHaveValue(
-    "Mars",
-  );
+  await expect(dialog.getByLabel("Search text", { exact: true })).toHaveValue("Mars");
   await dialog.getByLabel("View name").fill("Rare Mars");
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
   const discard = options.getByRole("alertdialog", { name: "Delete view “Find Mars”?" });
@@ -565,8 +580,10 @@ test("captures remembered filters, opt-in search, popup pinning and settings man
   await expect(page.locator(".kmv-pair").first()).toContainText("Rare Mars");
   await page.getByRole("button", { name: "Edit Rare Mars" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await page.getByRole("alertdialog", { name: "Delete view “Rare Mars”?" })
-    .getByRole("button", { name: "Delete", exact: true }).click();
+  await page
+    .getByRole("alertdialog", { name: "Delete view “Rare Mars”?" })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
   await expect(tab("Rare Mars")).toHaveCount(0);
   await settings({
     collectionViewsCreate: false,
@@ -581,10 +598,7 @@ test("reorders pinned and unpinned views without selecting or fetching cards", a
   await page.goto(base + "/collection", { waitUntil: "commit" });
   await settled();
   await tab("Available").dragTo(tab("Shiny"));
-  await expect(page.locator(".kmv-tab .kmv-label")).toHaveText([
-    "Shiny",
-    "Available",
-  ]);
+  await expect(page.locator(".kmv-tab .kmv-label")).toHaveText(["Shiny", "Available"]);
   await expect(tab("Available")).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Unpin Collection Views" }).click();
   const trigger = page.getByRole("button", {
@@ -593,10 +607,7 @@ test("reorders pinned and unpinned views without selecting or fetching cards", a
   });
   await trigger.hover();
   await expect(trigger).toHaveCSS("color", "rgb(66, 239, 220)");
-  await expect(trigger.locator(".kosmore-star")).toHaveCSS(
-    "color",
-    "rgb(66, 239, 220)",
-  );
+  await expect(trigger.locator(".kosmore-star")).toHaveCSS("color", "rgb(66, 239, 220)");
   await trigger.click();
   const menu = page.getByRole("dialog", {
     name: "Collection Views",
@@ -606,24 +617,24 @@ test("reorders pinned and unpinned views without selecting or fetching cards", a
   await menu
     .getByRole("button", { name: "Shiny", exact: true })
     .dragTo(menu.getByRole("button", { name: "Available", exact: true }));
-  await expect(menu.locator(".kmv-tab .kmv-label")).toHaveText([
-    "Available",
-    "Shiny",
-  ]);
+  await expect(menu.locator(".kmv-tab .kmv-label")).toHaveText(["Available", "Shiny"]);
   expect(reads).toHaveLength(1);
   await menu.getByRole("button", { name: "Pin Collection Views" }).click();
-  await expect(page.locator(".kmv-tab .kmv-label")).toHaveText([
-    "Available",
-    "Shiny",
-  ]);
+  await expect(page.locator(".kmv-tab .kmv-label")).toHaveText(["Available", "Shiny"]);
 });
 
 test("editor uses named cached domains and families, native filter choices and opt-in overlays", async () => {
   async function checkEditorSpacing(host: Page) {
     const dialog = host.getByRole("dialog");
-    const gaps = await dialog.locator(".kmv-field-caption").evaluateAll(labels =>
-      labels.map(label => label.nextElementSibling!.getBoundingClientRect().top - label.getBoundingClientRect().bottom),
-    );
+    const gaps = await dialog
+      .locator(".kmv-field-caption")
+      .evaluateAll((labels) =>
+        labels.map(
+          (label) =>
+            label.nextElementSibling!.getBoundingClientRect().top -
+            label.getBoundingClientRect().bottom,
+        ),
+      );
     expect(gaps).toEqual([6, 6, 6, 6]);
     const panel = dialog.getByRole("tabpanel");
     const tabs = await dialog.getByRole("tablist").boundingBox();
@@ -647,17 +658,24 @@ test("editor uses named cached domains and families, native filter choices and o
   await expect(dialog.getByText("Preview", { exact: true })).toBeVisible();
   await checkEditorSpacing(page);
   await expect(dialog).toHaveCSS("background-color", "rgb(23, 20, 38)");
-  await expect(dialog.getByRole("tab", { name: "Filter" })).toHaveCSS("color", "rgb(255, 226, 160)");
+  await expect(dialog.getByRole("tab", { name: "Filter" })).toHaveCSS(
+    "color",
+    "rgb(255, 226, 160)",
+  );
   await page.setViewportSize({ width: 584, height: 1300 });
   await dialog.screenshot({ path: "test-results/screenshots/collection-view-editor.png" });
   await page.setViewportSize({ width: 390, height: 844 });
   const scrollBody = dialog.locator(".kmv-editor-body");
   const footer = dialog.locator(".kmv-editor-footer");
   const footerTop = (await footer.boundingBox())!.y;
-  expect(await scrollBody.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-  await scrollBody.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  expect(await scrollBody.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await scrollBody.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
   expect((await footer.boundingBox())!.y).toBe(footerTop);
-  await scrollBody.evaluate(node => { node.scrollTop = 0; });
+  await scrollBody.evaluate((node) => {
+    node.scrollTop = 0;
+  });
   await dialog.screenshot({ path: "test-results/screenshots/collection-view-editor-mobile.png" });
   await page.setViewportSize({ width: 584, height: 1300 });
   const domain = dialog.getByLabel("Domain", { exact: true }),
@@ -681,7 +699,9 @@ test("editor uses named cached domains and families, native filter choices and o
   await expect(quest).toBeDisabled();
   await enable.check();
   const warning = dialog.getByRole("checkbox", { name: "Show price warning", exact: true });
-  const threshold = dialog.getByRole("spinbutton", { name: "Collection price warning threshold (Kosmo)" });
+  const threshold = dialog.getByRole("spinbutton", {
+    name: "Collection price warning threshold (Kosmo)",
+  });
   const warningLeft = (await warning.boundingBox())!.x;
   expect((await threshold.boundingBox())!.x).toBeGreaterThan(warningLeft + 10);
   await warning.uncheck();
@@ -698,66 +718,80 @@ test("editor uses named cached domains and families, native filter choices and o
     .serviceWorkers()[0]
     .evaluate(
       async () =>
-        (await chrome.storage.local.get("kosmore.settings"))[
-          "kosmore.settings"
-        ] as ReturnType<typeof defaults>,
+        (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as ReturnType<
+          typeof defaults
+        >,
     );
   expect(saved.showQuestOverlay).toBe(true);
-  expect(
-    saved.collectionViews.alice.views[0].overlays?.settings.showQuestOverlay,
-  ).toBe(false);
+  expect(saved.collectionViews.alice.views[0].overlays?.settings.showQuestOverlay).toBe(false);
   await page.getByRole("button", { name: "Edit Available" }).click();
   await expect(family.locator("option:checked")).toHaveText("Fish");
   await btn("Cancel").click();
   const options = await context.newPage();
   await options.goto(optionsURL);
   await options
-    .locator("#collection-views").getByRole("listitem")
+    .locator("#collection-views")
+    .getByRole("listitem")
     .first()
     .getByRole("button", { name: "Edit Available", exact: true })
     .click();
-  await expect(
-    options.getByLabel("Family", { exact: true }).locator("option:checked"),
-  ).toHaveText("Fish");
+  await expect(options.getByLabel("Family", { exact: true }).locator("option:checked")).toHaveText(
+    "Fish",
+  );
   await checkEditorSpacing(options);
   const settingsDialog = options.getByRole("dialog");
   await expect(settingsDialog).toHaveCSS("background-color", "rgb(6, 16, 25)");
-  await expect(settingsDialog.getByRole("tab", { name: "Filter" })).toHaveCSS("color", "rgb(66, 239, 220)");
-  await settingsDialog.screenshot({ path: "test-results/screenshots/collection-view-settings-editor.png" });
+  await expect(settingsDialog.getByRole("tab", { name: "Filter" })).toHaveCSS(
+    "color",
+    "rgb(66, 239, 220)",
+  );
+  await settingsDialog.screenshot({
+    path: "test-results/screenshots/collection-view-settings-editor.png",
+  });
   const status = options.getByRole("group", { name: "View status" });
   await expect(status.getByRole("radio", { name: "Enabled" })).toBeChecked();
   await status.getByRole("radio", { name: "Enabled" }).press("ArrowRight");
   await expect(status.getByRole("radio", { name: "Disabled" })).toBeChecked();
   await options.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
-  await options.locator("#collection-views").getByRole("button", { name: "Save", exact: true }).click();
+  await options
+    .locator("#collection-views")
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
   await expect(tab("Available")).toHaveCount(0);
   expect(familyReads).toBe(1);
 });
 
 test("settings follow the linked account and standard parent and child controls", async () => {
-  account="bob";
-  await settings({collectionViews:{alice:{views:[first],last:null},bob:{views:[second],last:null}}});
-  await page.goto(base+"/collection"); await settled();
-  const options=await context.newPage();
+  account = "bob";
+  await settings({
+    collectionViews: {
+      alice: { views: [first], last: null },
+      bob: { views: [second], last: null },
+    },
+  });
+  await page.goto(base + "/collection");
+  await settled();
+  const options = await context.newPage();
   await options.goto(optionsURL);
-  const group=options.locator("#collection-views");
-  const manager=group.getByRole("group",{name:"Saved views",exact:true});
+  const group = options.locator("#collection-views");
+  const manager = group.getByRole("group", { name: "Saved views", exact: true });
   await expect(manager.getByRole("listitem")).toHaveText(/Available/);
   await expect(group.getByRole("combobox")).toHaveCount(0);
-  const pageControls=group.getByLabel("Show controls on Collection");
-  const pin=group.getByRole("switch",{name:"Pin the tab bar above search"});
-  await pageControls.uncheck();await expect(pin).toBeDisabled();
-  await group.getByRole("button",{name:"Cancel",exact:true}).click();
+  const pageControls = group.getByLabel("Show controls on Collection");
+  const pin = group.getByRole("switch", { name: "Pin the tab bar above search" });
+  await pageControls.uncheck();
+  await expect(pin).toBeDisabled();
+  await group.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(pin).toBeEnabled();
   await group.getByLabel("Enable view hotkeys").uncheck();
-  await expect(group.getByRole("radio",{name:"Collection only"})).toBeDisabled();
-  await group.getByRole("button",{name:"Cancel",exact:true}).click();
-  await group.screenshot({path:"test-results/screenshots/collection-views-settings.png"});
-  const refresh=async(link:object)=>{
-    await options.evaluate(async data=>{
-      localStorage.setItem("fixture.connection",JSON.stringify(data));
-      await chrome.storage.local.set({"kosmore.servicesConnectionChanged":crypto.randomUUID()});
-    },link);
+  await expect(group.getByRole("radio", { name: "Collection only" })).toBeDisabled();
+  await group.getByRole("button", { name: "Cancel", exact: true }).click();
+  await group.screenshot({ path: "test-results/screenshots/collection-views-settings.png" });
+  const refresh = async (link: object) => {
+    await options.evaluate(async (data) => {
+      localStorage.setItem("fixture.connection", JSON.stringify(data));
+      await chrome.storage.local.set({ "kosmore.servicesConnectionChanged": crypto.randomUUID() });
+    }, link);
   };
   const row = manager.getByRole("listitem");
   const enabled = row.getByRole("switch", { name: "Enable Available" });
@@ -769,8 +803,9 @@ test("settings follow the linked account and standard parent and child controls"
   const hotkey = row.locator(".album-name em");
   await expect(hotkey).toHaveText("Alt + J");
   await expect(hotkey).toHaveCSS("font-style", "italic");
-  const inline = await hotkey.evaluate(key => {
-    const name = key.previousElementSibling!.getBoundingClientRect(), shortcut = key.getBoundingClientRect();
+  const inline = await hotkey.evaluate((key) => {
+    const name = key.previousElementSibling!.getBoundingClientRect(),
+      shortcut = key.getBoundingClientRect();
     return shortcut.left > name.right && shortcut.top < name.bottom;
   });
   expect(inline).toBe(true);
@@ -781,82 +816,103 @@ test("settings follow the linked account and standard parent and child controls"
   await expect(buttons.nth(2)).toHaveAccessibleName("Move down Available");
   await buttons.first().click();
   await expect(options.getByRole("dialog")).toBeVisible();
-  await refresh({handle:"Bob",playerId:"fixture-bob"});
+  await refresh({ handle: "Bob", playerId: "fixture-bob" });
   await expect(options.getByRole("dialog")).toHaveCount(0);
   await expect(manager.getByRole("listitem")).toHaveText(/Shiny/);
-  await refresh({handle:"Bob",playerId:"fixture-bob",blocked:true});
+  await refresh({ handle: "Bob", playerId: "fixture-bob", blocked: true });
   await expect(manager.getByRole("listitem")).toHaveCount(0);
-  await expect(group.getByRole("button",{name:"Create view"})).toBeDisabled();
+  await expect(group.getByRole("button", { name: "Create view" })).toBeDisabled();
   await refresh({});
-  await expect(group.getByRole("switch",{name:"Enable Collection Views"})).toBeDisabled();
+  await expect(group.getByRole("switch", { name: "Enable Collection Views" })).toBeDisabled();
 });
 
 test("view tooltip overrides control real cards, remember resizing and restore global behavior", async () => {
-  await settings({ enabled: true, useOverlayButtonInsteadOfHover: false, popupWidth: 420, tooltipUiScale:100,
-    collectionViews: { alice: { last:first.id, views:[first,{...second,filters:first.filters}] } } });
-  await page.goto(base+"/collection",{waitUntil:"commit"});
+  await settings({
+    enabled: true,
+    useOverlayButtonInsteadOfHover: false,
+    popupWidth: 420,
+    tooltipUiScale: 100,
+    collectionViews: {
+      alice: { last: first.id, views: [first, { ...second, filters: first.filters }] },
+    },
+  });
+  await page.goto(base + "/collection", { waitUntil: "commit" });
   await settled();
-  await page.locator("main").evaluate((m,html)=>m.insertAdjacentHTML("beforeend",html),
-    '<a href="/card/42" style="display:block;width:240px;margin:20px">'+face()+'</a>');
-  await page.getByRole("button",{name:"Edit Available"}).click();
-  const dialog=page.getByRole("dialog",{name:"Edit Collection View"});
-  const clear=dialog.getByRole("button",{name:"Clear shortcut for Available"});
-  await expect(clear).toHaveCSS("border-top-color","rgb(224, 128, 139)");
+  await page
+    .locator("main")
+    .evaluate(
+      (m, html) => m.insertAdjacentHTML("beforeend", html),
+      '<a href="/card/42" style="display:block;width:240px;margin:20px">' + face() + "</a>",
+    );
+  await page.getByRole("button", { name: "Edit Available" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit Collection View" });
+  const clear = dialog.getByRole("button", { name: "Clear shortcut for Available" });
+  await expect(clear).toHaveCSS("border-top-color", "rgb(224, 128, 139)");
   await clear.click();
   await expect(clear).toBeDisabled();
-  await dialog.getByRole("tab",{name:"Card Overlays"}).press("ArrowRight");
-  const hoverTab=dialog.getByRole("tab",{name:"Hover Tooltip"});
+  await dialog.getByRole("tab", { name: "Card Overlays" }).press("ArrowRight");
+  const hoverTab = dialog.getByRole("tab", { name: "Hover Tooltip" });
   await expect(hoverTab).toBeFocused();
-  const override=dialog.getByLabel("Override hover tooltip settings for this view");
-  const openButton=dialog.getByLabel("Use Overlay Button Instead of Hover");
-  const width=dialog.getByLabel("Tooltip width (px)");
+  const override = dialog.getByLabel("Override hover tooltip settings for this view");
+  const openButton = dialog.getByLabel("Use Overlay Button Instead of Hover");
+  const width = dialog.getByLabel("Tooltip width (px)");
   await expect(override).not.toBeChecked();
   await expect(openButton).toBeDisabled();
   await override.check();
   await width.fill("470");
-  await settings({popupWidth:430});
-  await dialog.getByRole("button",{name:"Restore current KosMore settings"}).click();
+  await settings({ popupWidth: 430 });
+  await dialog.getByRole("button", { name: "Restore current KosMore settings" }).click();
   await expect(width).toHaveValue("430");
   await openButton.check();
   await width.fill("500");
-  await dialog.getByRole("button",{name:"Save",exact:true}).click();
-  const trigger=page.getByRole("button",{name:"Open card tooltip for Northern Lights"});
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const trigger = page.getByRole("button", { name: "Open card tooltip for Northern Lights" });
   await trigger.click();
-  const popup=page.locator("#kosmore-root");
+  const popup = page.locator("#kosmore-root");
   await expect(popup).toBeVisible();
-  await expect(popup).toHaveCSS("--popup-width","500px");
-  const edge=(await popup.locator('[data-edge="e"]').boundingBox())!;
-  const x=edge.x+edge.width/2,y=edge.y+edge.height/2;
-  await page.mouse.move(x,y);
+  await expect(popup).toHaveCSS("--popup-width", "500px");
+  const edge = (await popup.locator('[data-edge="e"]').boundingBox())!;
+  const x = edge.x + edge.width / 2,
+    y = edge.y + edge.height / 2;
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x-40,y,{steps:4});
+  await page.mouse.move(x - 40, y, { steps: 4 });
   await page.mouse.up();
-  const saved=()=>context.serviceWorkers()[0].evaluate(async()=>{
-    const s=(await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as ReturnType<typeof defaults>;
-    return {global:s.popupWidth,view:s.collectionViews.alice.views[0].tooltip?.settings.popupWidth};
-  });
-  await expect.poll(saved).toEqual({global:430,view:460});
-  await popup.getByRole("button",{name:"Adjust tooltip scale"}).click();
-  const percent = popup.getByRole("spinbutton",{name:"Tooltip scale percentage"});
+  const saved = () =>
+    context.serviceWorkers()[0].evaluate(async () => {
+      const s = (await chrome.storage.local.get("kosmore.settings"))[
+        "kosmore.settings"
+      ] as ReturnType<typeof defaults>;
+      return {
+        global: s.popupWidth,
+        view: s.collectionViews.alice.views[0].tooltip?.settings.popupWidth,
+      };
+    });
+  await expect.poll(saved).toEqual({ global: 430, view: 460 });
+  await popup.getByRole("button", { name: "Adjust tooltip scale" }).click();
+  const percent = popup.getByRole("spinbutton", { name: "Tooltip scale percentage" });
   await percent.fill("80");
   await percent.press("Enter");
   await expect(popup).toHaveCSS("--popup-scale", "0.8");
-  const scales = () => context.serviceWorkers()[0].evaluate(async () => {
-    const s = (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as ReturnType<typeof defaults>;
-    return [s.tooltipUiScale, s.collectionViews.alice.views[0].tooltip?.settings.tooltipUiScale];
-  });
+  const scales = () =>
+    context.serviceWorkers()[0].evaluate(async () => {
+      const s = (await chrome.storage.local.get("kosmore.settings"))[
+        "kosmore.settings"
+      ] as ReturnType<typeof defaults>;
+      return [s.tooltipUiScale, s.collectionViews.alice.views[0].tooltip?.settings.tooltipUiScale];
+    });
   await expect.poll(scales).toEqual([100, 80]);
   await popup.getByRole("slider").press("Escape");
-  await popup.getByRole("button",{name:"Close KosMore popup",exact:true}).click();
+  await popup.getByRole("button", { name: "Close KosMore popup", exact: true }).click();
   await tab("Shiny").click();
   await expect(trigger).toHaveCount(0);
   await tab("Available").click();
   await expect(trigger).toBeVisible();
-  await page.getByRole("button",{name:"Edit Available"}).click();
+  await page.getByRole("button", { name: "Edit Available" }).click();
   await hoverTab.click();
   await expect(width).toHaveValue("460");
   await override.uncheck();
-  await dialog.getByRole("button",{name:"Save",exact:true}).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(trigger).toHaveCount(0);
 });
 
@@ -921,34 +977,59 @@ test("changing the selected view redraws card overlays without changing globals"
 
 test("a Collection View can pin a highlight policy while other views follow the default", async () => {
   const makePolicy = (id: string, name: string, defaultColor: string, isDefault: boolean) => ({
-    id, name, defaultColor, isDefault, rules: [{id:"match", name:"Match", enabled:true,
-      expression: { version: 1, source: "return true;" }}],
+    id,
+    name,
+    defaultColor,
+    isDefault,
+    rules: [
+      {
+        id: "match",
+        name: "Match",
+        enabled: true,
+        expression: { version: 1, source: "return true;" },
+      },
+    ],
   });
   const red = makePolicy("red", "Red cards", "#CC0000", true);
   const blue = makePolicy("blue", "Blue cards", "#0066FF", false);
-  await settings({showCustomHighlights:true, collectionShowHighlights:true, highlightPolicies:[red, blue],
-    collectionViews:{alice:{last:first.id, views:[first, {...second, filters:{...first.filters}}]}}});
+  await settings({
+    showCustomHighlights: true,
+    collectionShowHighlights: true,
+    highlightPolicies: [red, blue],
+    collectionViews: {
+      alice: { last: first.id, views: [first, { ...second, filters: { ...first.filters } }] },
+    },
+  });
   await page.goto(base + "/collection");
   await settled();
   await tab("Available").click();
   await expect(tab("Available")).toHaveAttribute("aria-selected", "true");
-  await page.locator("main").evaluate((main, html) => main.insertAdjacentHTML("beforeend", html),
-    '<a href="/card/42">' + face() + "</a>");
+  await page
+    .locator("main")
+    .evaluate(
+      (main, html) => main.insertAdjacentHTML("beforeend", html),
+      '<a href="/card/42">' + face() + "</a>",
+    );
   const card = page.locator("main .kc-article").first();
   await expect(card).toHaveCSS("outline-color", "rgb(204, 0, 0)");
-  await page.getByRole("button", {name:"Edit Available"}).click();
+  await page.getByRole("button", { name: "Edit Available" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("tab", {name:"Card Overlays"}).click();
+  await dialog.getByRole("tab", { name: "Card Overlays" }).click();
   await dialog.getByLabel("Override card overlays for this view").check();
   await dialog.getByLabel("Collection highlight policy").selectOption("blue");
-  await dialog.getByRole("button", {name:"Save", exact:true}).click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card).toHaveCSS("outline-color", "rgb(0, 102, 255)");
   await tab("Shiny").click();
   await expect(card).toHaveCSS("outline-color", "rgb(204, 0, 0)");
-  await settings({highlightPolicies:[{...red,isDefault:false},{...blue,isDefault:true}]});
+  await settings({
+    highlightPolicies: [
+      { ...red, isDefault: false },
+      { ...blue, isDefault: true },
+    ],
+  });
   await expect(card).toHaveCSS("outline-color", "rgb(0, 102, 255)");
   await tab("Available").click();
-  await settings({highlightPolicies:[red]});
+  await settings({ highlightPolicies: [red] });
   await expect(card).toHaveCSS("outline-color", "rgb(204, 0, 0)");
 });
 
@@ -1001,6 +1082,8 @@ test("shortcut scope, account isolation and Expert Eye changes", async () => {
   await expect(tab("Shiny")).toHaveAttribute("aria-selected", "true");
   talent = false;
   await tab("Available").click();
+  await expect(page).toHaveURL(/status=available/);
+  await settled();
   await expect(page.getByTestId("cf-sort")).toHaveText("newest");
   account = "bob";
   await page.goto(base + "/collection");

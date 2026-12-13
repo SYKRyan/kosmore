@@ -1,10 +1,5 @@
 import { contextKey, resolveCard } from "../kosmora/dom";
-import {
-  isTyping,
-  PACK_OPENING,
-  shortcutFromEvent,
-  shortcutKey,
-} from "../shared/hotkeys";
+import { isTyping, PACK_OPENING, shortcutFromEvent, shortcutKey } from "../shared/hotkeys";
 import type { CardContext, Settings } from "../shared/types";
 import { BEFORE_PACK_CARD_FOCUS } from "../shared/page-relay";
 import { observePage } from "./page-changes";
@@ -29,8 +24,13 @@ const SKIP = "button.ko-skip:not(.ko-later):not(.ko-talents)";
 const SKIP_WARNING = ".ko-skip-note, [data-testid='skip-note']";
 const OPENING_PATH = "/packs/open";
 export function nextPackButton(summary: Element) {
-  return [...summary.querySelectorAll<HTMLButtonElement>(".op-actions-stack > button.btn-gold.btn-lg")]
-    .find(button => /\bnext\s+(?:pack|\d+\s+packs?)\b/i.test(button.getAttribute("aria-label") || button.textContent || ""));
+  return [
+    ...summary.querySelectorAll<HTMLButtonElement>(".op-actions-stack > button.btn-gold.btn-lg"),
+  ].find((button) =>
+    /\bnext\s+(?:pack|\d+\s+packs?)\b/i.test(
+      button.getAttribute("aria-label") || button.textContent || "",
+    ),
+  );
 }
 const BACK_TO_PACKS = '.op-actions-stack > a.btn-gold.btn-lg[href="/packs"]';
 const AUTO_SKIP_PREFIX = "kosmore.autoSkipOpening.";
@@ -57,26 +57,17 @@ function visible(element: HTMLElement): boolean {
   );
 }
 function available(element: HTMLElement): boolean {
-  return (
-    visible(element) && !element.matches(':disabled, [aria-disabled="true"]')
-  );
+  return visible(element) && !element.matches(':disabled, [aria-disabled="true"]');
 }
 function control(root: ParentNode, selector: string) {
   return [...root.querySelectorAll<HTMLElement>(selector)].find(available);
 }
 function modal() {
-  const dialogs = [...document.querySelectorAll<HTMLElement>(MODAL)].filter(
-    visible,
-  );
-  return (
-    dialogs.filter((dialog) => dialog.matches(":modal")).at(-1) ??
-    dialogs.at(-1)
-  );
+  const dialogs = [...document.querySelectorAll<HTMLElement>(MODAL)].filter(visible);
+  return dialogs.filter((dialog) => dialog.matches(":modal")).at(-1) ?? dialogs.at(-1);
 }
 function gridCards(summary: HTMLElement): HTMLElement[] {
-  return [...summary.querySelectorAll<HTMLElement>(GRID_CARD)].filter(
-    available,
-  );
+  return [...summary.querySelectorAll<HTMLElement>(GRID_CARD)].filter(available);
 }
 
 function foundPackKind(dialog: Element | null | undefined) {
@@ -171,11 +162,18 @@ export class PackOpeningHotkeys {
     // A found-pack prompt gets first refusal before navigation shortcuts.
     window.addEventListener("keydown", this.onKeyDown, true);
     window.addEventListener("click", this.onPackClick, true);
-    window.addEventListener("pointerdown", (event) => {
-      if (this.summaryFocus?.manualSelection && event.target instanceof Element &&
-          event.target.closest(".ko-grid > li:first-child"))
-        this.allowNativeFocus(event);
-    }, true);
+    window.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (
+          this.summaryFocus?.manualSelection &&
+          event.target instanceof Element &&
+          event.target.closest(".ko-grid > li:first-child")
+        )
+          this.allowNativeFocus(event);
+      },
+      true,
+    );
     window.addEventListener(BEFORE_PACK_CARD_FOCUS, this.beforePageCardFocus, true);
     document.addEventListener("focusin", this.onFocusIn, true);
     document.addEventListener(
@@ -223,8 +221,7 @@ export class PackOpeningHotkeys {
   }
 
   restoreCardFocus() {
-    if (this.focused && available(this.focused))
-      this.focused.focus({ preventScroll: true });
+    if (this.focused && available(this.focused)) this.focused.focus({ preventScroll: true });
   }
 
   keepFocusOnRecap(previous: URL, current: CardContext | null) {
@@ -266,13 +263,15 @@ export class PackOpeningHotkeys {
     const target = event.target;
     if (!(target instanceof HTMLButtonElement)) return;
     if (target.matches(FOUND_PACK_CONTINUE)) {
-      if (this.autoDismissEnabled() && foundPackKind(target.closest(MODAL)))
-        event.preventDefault();
+      if (this.autoDismissEnabled() && foundPackKind(target.closest(MODAL))) event.preventDefault();
       return;
     }
     if (this.nativeFocusInput || !this.summaryFocus?.manualSelection) return;
     const summary = target.closest<HTMLElement>(SUMMARY);
-    if (summary?.querySelector(GRID_CARD) === target && this.summaryFocusFor(summary).manualSelection)
+    if (
+      summary?.querySelector(GRID_CARD) === target &&
+      this.summaryFocusFor(summary).manualSelection
+    )
       event.preventDefault();
   };
 
@@ -295,8 +294,7 @@ export class PackOpeningHotkeys {
   };
 
   private onKeyDown = (event: KeyboardEvent) => {
-    if (this.summaryFocus?.manualSelection && event.key === "Tab")
-      this.allowNativeFocus(event);
+    if (this.summaryFocus?.manualSelection && event.key === "Tab") this.allowNativeFocus(event);
     const settings = this.settings();
     if (
       location.pathname !== OPENING_PATH ||
@@ -341,8 +339,7 @@ export class PackOpeningHotkeys {
 
     const summary = control(document, SUMMARY);
     if (action === "seeCard") {
-      const card =
-        this.focused && this.hasFocus() ? this.focused : document.activeElement;
+      const card = this.focused && this.hasFocus() ? this.focused : document.activeElement;
       if (
         !(card instanceof HTMLElement) ||
         !available(card) ||
@@ -352,13 +349,9 @@ export class PackOpeningHotkeys {
       const context = resolveCard(card);
       if (!context) return;
       const href = `/card/${context.subjectId}`;
-      const link = [
-        ...context.anchor.querySelectorAll<HTMLAnchorElement>("a[href]"),
-      ].find(
+      const link = [...context.anchor.querySelectorAll<HTMLAnchorElement>("a[href]")].find(
         (anchor) =>
-          anchor.origin === location.origin &&
-          anchor.pathname === href &&
-          available(anchor),
+          anchor.origin === location.origin && anchor.pathname === href && available(anchor),
       );
       if (link) {
         this.activate(event, link);
@@ -384,9 +377,7 @@ export class PackOpeningHotkeys {
         action === "previousCard"
       ) {
         const cards = gridCards(summary);
-        const current = cards.indexOf(
-          this.focused ?? (document.activeElement as HTMLElement),
-        );
+        const current = cards.indexOf(this.focused ?? (document.activeElement as HTMLElement));
         const index =
           action === "focusFirstCard"
             ? 0
@@ -408,12 +399,8 @@ export class PackOpeningHotkeys {
     const scene = control(document, REVEAL);
     if (!scene) return;
     if (action === "skipOpening") this.activate(event, control(scene, SKIP));
-    else if (action === "later")
-      this.activate(event, control(scene, "button.ko-skip.ko-later"));
-    else if (
-      action === "nextCard" &&
-      control(scene, `${SEALED_PACK}, ${REVEAL_TABLE}`)
-    ) {
+    else if (action === "later") this.activate(event, control(scene, "button.ko-skip.ko-later"));
+    else if (action === "nextCard" && control(scene, `${SEALED_PACK}, ${REVEAL_TABLE}`)) {
       this.consume(event);
       const shown = control(scene, REVEALED_CARD);
       const context = shown && resolveCard(shown);
@@ -462,10 +449,7 @@ export class PackOpeningHotkeys {
     if (shown && context && contextKey(context) !== reveal.previous) {
       this.reveal = undefined;
       this.focusCard(shown, context, "pinned");
-    } else if (
-      reveal.advance === "firstCard" &&
-      control(table, ".ko-card.ko-beat-idle")
-    ) {
+    } else if (reveal.advance === "firstCard" && control(table, ".ko-card.ko-beat-idle")) {
       reveal.advance = undefined;
       this.advanceReveal();
     }
@@ -480,20 +464,18 @@ export class PackOpeningHotkeys {
       return;
     const openingId = this.openingId(new URLSearchParams(location.search));
     const skip = event.target.closest(SKIP);
-    if (
-      (skip ?? event.target.closest("button.ko-skip.ko-later"))?.closest(REVEAL)
-    ) {
+    if ((skip ?? event.target.closest("button.ko-skip.ko-later"))?.closest(REVEAL)) {
       this.reveal = undefined;
       if (skip && openingId) this.recordSkip(openingId);
     }
-    if (event.target.closest(`${SUMMARY} ${BACK_TO_PACKS}`))
-      this.nextPackSkip = undefined;
+    if (event.target.closest(`${SUMMARY} ${BACK_TO_PACKS}`)) this.nextPackSkip = undefined;
     const summary = event.target.closest(SUMMARY);
     const next = summary && nextPackButton(summary);
     // Both mouse and the Next Pack hotkey activate the same native button.
     if (
       next &&
-      next.contains(event.target) && available(next) &&
+      next.contains(event.target) &&
+      available(next) &&
       !event.defaultPrevented &&
       this.settings().autoSkipOpening &&
       !modal()
@@ -531,8 +513,7 @@ export class PackOpeningHotkeys {
         this.nextPackSkip = undefined;
         return;
       }
-      if (!params.has("id") || !openingId || openingId === pending.sourceId)
-        return;
+      if (!params.has("id") || !openingId || openingId === pending.sourceId) return;
       pending.targetId = openingId;
     }
     if (
@@ -616,10 +597,7 @@ export class PackOpeningHotkeys {
   }
 
   private keepsFocus(target: EventTarget | null) {
-    return (
-      target instanceof Element &&
-      (target === this.focused || this.insideTooltip(target))
-    );
+    return target instanceof Element && (target === this.focused || this.insideTooltip(target));
   }
 
   private clearFocus() {
@@ -639,8 +617,7 @@ export class PackOpeningHotkeys {
     card.setAttribute(PACK_FOCUS, "");
     card.focus({ preventScroll: true });
     card.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (context && (tooltip === "always" || this.pinnedTooltipVisible()))
-      this.showTooltip(context);
+    if (context && (tooltip === "always" || this.pinnedTooltipVisible())) this.showTooltip(context);
     else this.closeTooltip();
   }
 
@@ -661,9 +638,12 @@ export class PackOpeningHotkeys {
     // A recap URL update or replacement summary can still be the same opening.
     const openingId = this.summaryOpeningId();
     const previous = this.summaryFocus;
-    if (previous && (previous.opening === openingId ||
+    if (
+      previous &&
+      (previous.opening === openingId ||
         (previous.summary === summary && (!openingId || previous.opening === summary)) ||
-        (typeof previous.opening === "string" && openingId.split(",").includes(previous.opening)))) {
+        (typeof previous.opening === "string" && openingId.split(",").includes(previous.opening)))
+    ) {
       previous.summary = summary;
       if (openingId) previous.opening = openingId;
       return previous;
@@ -704,9 +684,7 @@ export class PackOpeningHotkeys {
       if (!scene) return;
       const opening = this.summaryOpeningId();
       if (opening !== this.revealedOpening)
-        this.revealedOpening = control(scene, REVEALED_CARD)
-          ? opening
-          : undefined;
+        this.revealedOpening = control(scene, REVEALED_CARD) ? opening : undefined;
       return;
     }
     const focus = this.summaryFocusFor(summary);
@@ -740,11 +718,7 @@ export class PackOpeningHotkeys {
     this.batch = undefined;
   }
 
-  private focusGridCard(
-    summary: HTMLElement,
-    cards: HTMLElement[],
-    index: number | "last",
-  ) {
+  private focusGridCard(summary: HTMLElement, cards: HTMLElement[], index: number | "last") {
     // Kosmora's intersection marker is intentionally hidden from assistive technology.
     const sentinel = summary.querySelector<HTMLElement>(GRID_MORE);
     if ((index === "last" || index >= cards.length) && sentinel) {
@@ -760,10 +734,7 @@ export class PackOpeningHotkeys {
       sentinel.scrollIntoView({ block: "nearest" });
       return;
     }
-    const card =
-      cards[
-        index === "last" ? cards.length - 1 : Math.min(index, cards.length - 1)
-      ];
+    const card = cards[index === "last" ? cards.length - 1 : Math.min(index, cards.length - 1)];
     if (card) {
       const focus = this.summaryFocusFor(summary);
       focus.manualSelection = card !== summary.querySelector(GRID_CARD);
@@ -777,15 +748,16 @@ export class PackOpeningHotkeys {
     // The page may leave the acknowledged dialog mounted until its next render.
     if (this.dismissFoundPackAutomatically()) return;
     this.focusSummary();
-    if (location.pathname !== OPENING_PATH && this.url === location.href)
-      return;
+    if (location.pathname !== OPENING_PATH && this.url === location.href) return;
     if (!this.focused && !this.reveal && !this.batch) return;
-    if ((this.url !== location.href && !this.keepFocusOnRecap(new URL(this.url), null)) || modal()) {
+    if (
+      (this.url !== location.href && !this.keepFocusOnRecap(new URL(this.url), null)) ||
+      modal()
+    ) {
       this.reset();
       return;
     }
-    if (this.focused && (!available(this.focused) || !this.hasFocus()))
-      this.clearFocus();
+    if (this.focused && (!available(this.focused) || !this.hasFocus())) this.clearFocus();
     this.updateReveal();
     if (this.batch) {
       const { summary, index, count } = this.batch;

@@ -60,9 +60,7 @@ export function pricingCardSearch(
   function highlight(i: number) {
     index = i;
     const nodes = results.querySelectorAll<HTMLElement>('[role="option"]');
-    nodes.forEach((node, n) =>
-      node.setAttribute("aria-selected", String(n === index)),
-    );
+    nodes.forEach((node, n) => node.setAttribute("aria-selected", String(n === index)));
     if (nodes[i]) {
       input.setAttribute("aria-activedescendant", nodes[i].id);
       nodes[i].scrollIntoView({ block: "nearest" });
@@ -80,11 +78,7 @@ export function pricingCardSearch(
       const collection: CardMatch[] = owned
         .map((copy) => ({ ...copy, source: "Collection" as const }))
         .filter((copy) => {
-          const terms = (
-            copy.target.name +
-            " " +
-            matchDetails(copy)
-          ).toLowerCase();
+          const terms = (copy.target.name + " " + matchDetails(copy)).toLowerCase();
           return words.every((word) => terms.includes(word));
         });
       const shared: CardMatch[] = market.map((card) => ({
@@ -99,44 +93,32 @@ export function pricingCardSearch(
             el(
               "div",
               "match-group",
-              match.source === "Collection"
-                ? "Your collection"
-                : "Local card cache",
+              match.source === "Collection" ? "Your collection" : "Local card cache",
             ),
           );
         const row = el("div", "card-match");
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", "false");
         row.id = "pricing-match-" + i;
-        row.append(
-          el("strong", "", match.target.name),
-          el("small", "", matchDetails(match)),
-        );
+        row.append(el("strong", "", match.target.name), el("small", "", matchDetails(match)));
         row.onmousedown = (e) => e.preventDefault();
         row.onclick = () => pick(i);
         results.append(row);
       }
       if (collection.length > 24 || shared.length > 24)
         results.append(
-          el(
-            "p",
-            "hint",
-            "More matches are available. Narrow your search by name or ID.",
-          ),
+          el("p", "hint", "More matches are available. Narrow your search by name or ID."),
         );
       if (!matches.length)
         results.append(
           el(
             "p",
             "hint",
-            query
-              ? "No local cards match this search."
-              : "No cards in the local cache yet.",
+            query ? "No local cards match this search." : "No cards in the local cache yet.",
           ),
         );
     } catch (error) {
-      if (!signal.aborted)
-        results.replaceChildren(el("p", "error", (error as Error).message));
+      if (!signal.aborted) results.replaceChildren(el("p", "error", (error as Error).message));
     }
   }
   function refresh() {
@@ -170,8 +152,7 @@ export function pricingCardSearch(
             ? e.key === "ArrowDown"
               ? 0
               : matches.length - 1
-            : (index + (e.key === "ArrowDown" ? 1 : -1) + matches.length) %
-                matches.length,
+            : (index + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length,
         );
     }
     if (e.key === "Enter") {

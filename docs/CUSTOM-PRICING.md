@@ -8,7 +8,9 @@ Highlights, Custom Pricing, and the Settings tester evaluate the displayed card 
 
 Prices and auction counts use the last retained snapshots, with ended auctions excluded. Ownership, interest, readership, and individual copy details become available when KosMore observes the game load them for a verified account. An opening can identify the exact displayed copy. A missing fact stays unavailable under the field’s normal rules. New observations update highlights across tabs. To apply a new observation to a sale price, run Custom Pricing again.
 
-For a duplicate Mythic highlight, use `return Card.IsMythic && Card.OwnedCopyCount > 1;`. When the game shows ×2 in a collection row or the album’s collection picker, KosMore can already prove that comparison. A row showing one shiny copy leaves the total across finishes unknown. A complete collection detail supplies an exact count for equality checks and arithmetic. With only a lower bound of two, `Card.OwnedCopyCount == 2` and `Card.OwnedCopyCount + 1` remain unavailable.
+For a duplicate Mythic highlight, use `return Card.IsMythic && Card.OwnedCopyCount > 1;`. `Card.OwnedCopyCount` follows the game’s stack for the displayed finish. One standard and one shiny copy count as one each. Two standard copies plus a single shiny and a single full art highlight only the standard stack. The same rule applies in Custom Pricing and the Settings tester.
+
+A grouped Collection row supplies its own quantity immediately, even when other finishes are filtered out or on another page. A missing duplicate badge on a native Collection tile means one. When only a minimum is available, for example in an album picker, a ×2 badge proves `> 1` while equality and arithmetic remain unavailable. KosMore never fetches another page or opens Owned Copies to run a policy.
 
 An album placement identifies the selected copy. A confirmed Fusion can update known copy IDs or leave only a minimum when the response omits IDs. Sendable trade quantities describe copies eligible to send and are cached separately from ownership.
 

@@ -18,9 +18,16 @@ export function tooltipScaleControls(
   input.readOnly = !!sharedPercent;
   input.min = "20";
   input.max = "200";
-  info.append(label, el("p", "sub", sharedPercent
-    ? "Set the scale for both tooltips in Hover Tooltip settings."
-    : "Scale the card and Social tooltip content and dimensions from 20% to 200%."));
+  info.append(
+    label,
+    el(
+      "p",
+      "sub",
+      sharedPercent
+        ? "Set the scale for both tooltips in Hover Tooltip settings."
+        : "Scale the card and Social tooltip content and dimensions from 20% to 200%.",
+    ),
+  );
   field.append(input, el("span", "", "%"));
   row.append(info, field);
   const lockRow = el("div", "row settings-subsetting");
@@ -29,7 +36,11 @@ export function tooltipScaleControls(
   lock.type = "checkbox";
   lock.setAttribute("role", "switch");
   lockLabel.prepend(lock);
-  const hint = el("span", "hint", "Keep the tooltip at your chosen UI Scale as browser zoom changes.");
+  const hint = el(
+    "span",
+    "hint",
+    "Keep the tooltip at your chosen UI Scale as browser zoom changes.",
+  );
   const preview = el("span");
   hint.append(preview);
   lockRow.append(lockLabel, hint);
@@ -40,9 +51,10 @@ export function tooltipScaleControls(
   const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2 });
   function renderPreview() {
     const validScale = Number.isFinite(input.valueAsNumber) && input.validity.valid;
-    preview.textContent = lock.checked && validScale && browserZoom
-      ? ` At ${percent.format(browserZoom)} browser zoom, the effective scale is ${percent.format(tooltipScale(input.valueAsNumber, lock.checked, browserZoom))}.`
-      : "";
+    preview.textContent =
+      lock.checked && validScale && browserZoom
+        ? ` At ${percent.format(browserZoom)} browser zoom, the effective scale is ${percent.format(tooltipScale(input.valueAsNumber, lock.checked, browserZoom))}.`
+        : "";
   }
   async function refreshZoom() {
     const current = ++revision;
@@ -54,7 +66,9 @@ export function tooltipScaleControls(
     browserZoom = zoom;
     renderPreview();
   }
-  const updateZoom = () => { void refreshZoom().catch(() => {}); };
+  const updateZoom = () => {
+    void refreshZoom().catch(() => {});
+  };
   function render() {
     const draft = settings();
     lock.checked = draft[lockKey];
@@ -62,10 +76,11 @@ export function tooltipScaleControls(
     renderPreview();
     updateZoom();
   }
-  if (!sharedPercent) input.addEventListener("input", () => {
-    settings().tooltipUiScale = input.valueAsNumber;
-    renderPreview();
-  });
+  if (!sharedPercent)
+    input.addEventListener("input", () => {
+      settings().tooltipUiScale = input.valueAsNumber;
+      renderPreview();
+    });
   lock.addEventListener("change", () => {
     settings()[lockKey] = lock.checked;
     renderPreview();

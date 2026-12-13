@@ -1,8 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  dailySalePrices,
-  summarizePrices,
-} from "../../src/shared/market-summary";
+import { dailySalePrices, summarizePrices } from "../../src/shared/market-summary";
 import type { Finish, MarketHistory } from "../../src/shared/types";
 
 function history(finish: Finish, values: string[]): MarketHistory {
@@ -89,10 +86,7 @@ describe("selected-variant price boxes", () => {
   });
   it("preserves half-micro medians exactly and handles zero prices", () => {
     expect(
-      summarizePrices([
-        history("plain", ["1000000"]),
-        history("veil", ["1000001"]),
-      ]).median,
+      summarizePrices([history("plain", ["1000000"]), history("veil", ["1000001"])]).median,
     ).toBe("1.0000005");
     expect(summarizePrices([history("plain", ["0"])]).min).toBe("0");
   });
@@ -103,8 +97,11 @@ describe("selected-variant price boxes", () => {
       max: null,
       sampled: false,
     });
-    expect(
-      summarizePrices([history("plain", []), history("veil", [])]),
-    ).toEqual({ min: null, median: null, max: null, sampled: false });
+    expect(summarizePrices([history("plain", []), history("veil", [])])).toEqual({
+      min: null,
+      median: null,
+      max: null,
+      sampled: false,
+    });
   });
 });

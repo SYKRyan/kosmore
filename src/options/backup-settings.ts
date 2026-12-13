@@ -24,11 +24,7 @@ interface BackupActions {
 }
 export class BackupSettings {
   readonly host = el("section", "panel backup-settings");
-  private exportButton = button(
-    "Export backup",
-    () => void this.exportBackup(),
-    "primary",
-  );
+  private exportButton = button("Export backup", () => void this.exportBackup(), "primary");
   private file = el("input");
   private mode = el("select");
   private preview = el("section", "backup-preview");
@@ -37,16 +33,8 @@ export class BackupSettings {
   private description = el("p", "sub");
   private confirmation = el("input");
   private confirmRow = el("label", "label backup-confirmation");
-  private applyButton = button(
-    "Import backup",
-    () => void this.importBackup(),
-    "primary",
-  );
-  private cancelButton = button(
-    "Cancel",
-    () => this.cancel(),
-    "ghost settings-action",
-  );
+  private applyButton = button("Import backup", () => void this.importBackup(), "primary");
+  private cancelButton = button("Cancel", () => this.cancel(), "ghost settings-action");
   private dirtyNotice = el("p", "notice");
   private status = el("p", "status");
   private backup?: KosMoreBackup;
@@ -97,17 +85,13 @@ export class BackupSettings {
     }
     this.mode.addEventListener("change", () => {
       this.confirmation.checked = false;
-      void this.refreshPreview().catch((error) =>
-        this.setStatus(messageOf(error), true),
-      );
+      void this.refreshPreview().catch((error) => this.setStatus(messageOf(error), true));
     });
     this.confirmation.type = "checkbox";
     this.confirmation.addEventListener("change", () => this.refreshControls());
     this.confirmRow.append(
       this.confirmation,
-      document.createTextNode(
-        "Replace all saved KosMore settings and notes with this backup.",
-      ),
+      document.createTextNode("Replace all saved KosMore settings and notes with this backup."),
     );
     const importActions = el("div", "backup-actions");
     importActions.append(this.cancelButton, this.applyButton);
@@ -129,9 +113,7 @@ export class BackupSettings {
       if (area !== "local" || !Object.keys(changes).some(isBackupKey)) return;
       if (this.backup && !this.busy) {
         this.confirmation.checked = false;
-        void this.refreshPreview().catch((error) =>
-          this.setStatus(messageOf(error), true),
-        );
+        void this.refreshPreview().catch((error) => this.setStatus(messageOf(error), true));
       }
       this.refreshControls();
     });
@@ -194,9 +176,7 @@ export class BackupSettings {
       this.backup = backup;
       await this.refreshPreview();
       if (generation === this.generation)
-        this.setStatus(
-          "Backup validated. Review the preview before importing.",
-        );
+        this.setStatus("Backup validated. Review the preview before importing.");
     } catch (error) {
       if (generation === this.generation) {
         this.backup = undefined;
@@ -223,20 +203,14 @@ export class BackupSettings {
       await chrome.storage.local.get(null),
     );
     if (version !== this.previewVersion || this.backup !== backup) return;
-    if (previous && previous.revision !== prepared.revision)
-      this.confirmation.checked = false;
+    if (previous && previous.revision !== prepared.revision) this.confirmation.checked = false;
     this.prepared = prepared;
     const p = prepared.preview;
     this.summary.replaceChildren();
     for (const [label, value] of [
       ["Exported", new Date(backup.exportedAt).toLocaleString()],
       ["KosMore version", backup.extensionVersion],
-      [
-        "Accounts",
-        p.accounts.length
-          ? p.accounts.join(", ")
-          : "No account-specific records",
-      ],
+      ["Accounts", p.accounts.length ? p.accounts.join(", ") : "No account-specific records"],
       ["Pinned albums", String(p.pinnedAlbums)],
       ["Collection Views", String(p.collectionViews)],
       ["Pricing policies", String(p.pricingPolicies)],
@@ -267,9 +241,7 @@ export class BackupSettings {
         now,
       );
       downloadJson(serializeBackup(backup), backupFilename(now));
-      this.setStatus(
-        "Backup downloaded. It contains saved values and readable private notes.",
-      );
+      this.setStatus("Backup downloaded. It contains saved values and readable private notes.");
     } catch (error) {
       this.setStatus(`Could not export backup. ${messageOf(error)}`, true);
     } finally {
@@ -290,9 +262,7 @@ export class BackupSettings {
     this.previewVersion++;
     this.actions.setApplying(true);
     this.refreshControls();
-    this.setStatus(
-      "Importing backup… Keep other KosMore editors unchanged until it finishes.",
-    );
+    this.setStatus("Importing backup… Keep other KosMore editors unchanged until it finishes.");
     let applied = false;
     try {
       const prepared = this.prepared;

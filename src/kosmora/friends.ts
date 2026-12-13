@@ -3,8 +3,7 @@ import { handleKey } from "./social";
 import type { CardFamily, Friend } from "../shared/types";
 export function parseFriends(value: unknown): Friend[] {
   const data = object(value);
-  if (!Array.isArray(data.friends))
-    throw new Error("Kosmora's friend list is unavailable.");
+  if (!Array.isArray(data.friends)) throw new Error("Kosmora's friend list is unavailable.");
   const result = new Map<string, Friend>();
   for (const item of data.friends) {
     const handle = text(object(item).handle),
@@ -24,10 +23,7 @@ export function parseCardFamilies(value: unknown): CardFamily[] {
       throw new Error("Card family data is unfamiliar.");
     if (result.has(id) && result.get(id)!.name !== name)
       throw new Error("Conflicting card families.");
-    result.set(
-      id,
-      f.economic === false ? { id, name, economic: false } : { id, name },
-    );
+    result.set(id, f.economic === false ? { id, name, economic: false } : { id, name });
   }
   return [...result.values()];
 }

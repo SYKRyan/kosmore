@@ -12,7 +12,9 @@ afterEach(() => {
 
 it("checks each summary once despite rerenders, visibility toggles, and elapsed time", async () => {
   const client = new GameClient();
-  const readyPackIds = vi.spyOn(client, "readyPackIds").mockResolvedValue(["first", "second", "third"]);
+  const readyPackIds = vi
+    .spyOn(client, "readyPackIds")
+    .mockResolvedValue(["first", "second", "third"]);
   let enabled = true;
   const remaining = new RemainingPacks(client, () => enabled);
   history.replaceState(null, "", "/packs/open?id=first");
@@ -21,9 +23,7 @@ it("checks each summary once despite rerenders, visibility toggles, and elapsed 
 
   document.body.innerHTML = summary;
   remaining.refresh();
-  await vi.waitFor(() =>
-    expect(document.body.textContent).toContain("2 packs ready"),
-  );
+  await vi.waitFor(() => expect(document.body.textContent).toContain("2 packs ready"));
   document.body.innerHTML = summary;
   enabled = false;
   remaining.refresh();
@@ -36,9 +36,7 @@ it("checks each summary once despite rerenders, visibility toggles, and elapsed 
   remaining.refresh();
   remaining.refresh();
   expect(readyPackIds).toHaveBeenCalledTimes(2);
-  await vi.waitFor(() =>
-    expect(document.body.textContent).toContain("2 packs ready"),
-  );
+  await vi.waitFor(() => expect(document.body.textContent).toContain("2 packs ready"));
 });
 
 it("shows 200+ at the cap and restores the exact count when fewer packs remain", async () => {

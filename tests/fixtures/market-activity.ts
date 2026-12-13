@@ -1,20 +1,11 @@
 import { face } from "./data";
-export function activityRow(
-  subjectId: string,
-  name: string,
-  variant = "",
-  sale = false,
-): string {
+export function activityRow(subjectId: string, name: string, variant = "", sale = false): string {
   const link = `/market/00000000-0000-4000-8000-${subjectId.padStart(12, "0")}`;
   return sale
     ? `<li class="md-lot" data-testid="dash-lot"><a class="md-lot-link" href="${link}"><span class="md-lot-art">${face(subjectId, name, variant)}</span><span class="md-lot-body"><span class="md-lot-name"><b class="ui-line">${name}</b></span><span class="md-lot-price">18 Kosmo</span><span class="md-lot-foot">Ends in 1 hour</span></span></a></li>`
     : `<li class="mk-act mk-act-alert" data-testid="act-row"><a class="mk-act-main" href="${link}"><span class="mk-act-art" aria-hidden="true">${face(subjectId, name, variant)}</span><span class="mk-act-body"><span class="mk-act-name"><b class="ui-line">${name}</b></span><span class="mk-act-summary">Your bid: 12 Kosmo · Top bid: 18 Kosmo</span><small>Ends in 1 hour</small></span></a><button class="mk-act-cta" data-testid="rebid" onclick="document.body.dataset.bids=String(Number(document.body.dataset.bids||0)+1)">Bid again</button></li>`;
 }
-export function journalRow(
-  subjectId: string,
-  name: string,
-  variant = "",
-): string {
+export function journalRow(subjectId: string, name: string, variant = ""): string {
   const link = `/market/00000000-0000-4000-8000-${subjectId.padStart(12, "0")}`;
   return `<li><a href="${link}"><span class="md-thumb" aria-hidden="true">${face(subjectId, name, variant)}</span><span class="md-ledger-name"><b class="ui-line">${name}</b><small>Sold, 11:30 AM</small></span><span class="md-ledger-amount">+18 Kosmo</span></a></li>`;
 }

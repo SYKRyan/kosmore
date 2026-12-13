@@ -18,24 +18,16 @@ export function friendReminderKey(account: string, friend: string): string {
 export function addFamilyTokens(families: string[], input: string): string[] {
   return normalizeFamilyTokens([...families, ...input.split(/[,\r\n]+/)]);
 }
-export function normalizeFamilyTokens(
-  families: string[],
-  context = "per friend",
-): string[] {
+export function normalizeFamilyTokens(families: string[], context = "per friend"): string[] {
   const result: string[] = [];
   for (const part of families) {
     const family = part.trim().replace(/\s+/g, " ");
     if (!family) continue;
     if (family.length > MAX_FAMILY_LENGTH)
-      throw new Error(
-        `Family names can have up to ${MAX_FAMILY_LENGTH} characters.`,
-      );
-    if (!result.some((f) => f.toLowerCase() === family.toLowerCase()))
-      result.push(family);
+      throw new Error(`Family names can have up to ${MAX_FAMILY_LENGTH} characters.`);
+    if (!result.some((f) => f.toLowerCase() === family.toLowerCase())) result.push(family);
     if (result.length > MAX_FAMILIES)
-      throw new Error(
-        `You can save up to ${MAX_FAMILIES} families ${context}.`,
-      );
+      throw new Error(`You can save up to ${MAX_FAMILIES} families ${context}.`);
   }
   return result;
 }
@@ -61,9 +53,6 @@ export function parseFriendReminder(value: unknown): FriendReminder {
 export async function readFriendReminder(key: string): Promise<FriendReminder> {
   return parseFriendReminder((await chrome.storage.local.get(key))[key]);
 }
-export async function saveFriendReminder(
-  key: string,
-  value: FriendReminder,
-): Promise<void> {
+export async function saveFriendReminder(key: string, value: FriendReminder): Promise<void> {
   await chrome.storage.local.set({ [key]: parseFriendReminder(value) });
 }

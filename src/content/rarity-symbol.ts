@@ -1,10 +1,7 @@
 import type { Rarity } from "../kosmora/trade-interest";
 
 // Kosmora's native RarityGem geometry and gradient colors.
-const gems: Record<
-  Rarity,
-  { outline: string; facets: string[]; colors: string[] }
-> = {
+const gems: Record<Rarity, { outline: string; facets: string[]; colors: string[] }> = {
   Common: {
     outline: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z",
     facets: ["M12 3v18", "M3 12h18"],
@@ -26,13 +23,8 @@ const gems: Record<
     colors: ["#f0d6ff", "#a45cff", "#43167a"],
   },
   Legendary: {
-    outline:
-      "M12 1.8l2.9 6.4 7 .7-5.2 4.7 1.5 6.9L12 17l-6.2 3.5 1.5-6.9L2.1 8.9l7-.7Z",
-    facets: [
-      "M12 1.8V17",
-      "M2.1 8.9 12 12.4l9.9-3.5",
-      "M5.8 20.5 12 12.4l6.2 8.1",
-    ],
+    outline: "M12 1.8l2.9 6.4 7 .7-5.2 4.7 1.5 6.9L12 17l-6.2 3.5 1.5-6.9L2.1 8.9l7-.7Z",
+    facets: ["M12 1.8V17", "M2.1 8.9 12 12.4l9.9-3.5", "M5.8 20.5 12 12.4l6.2 8.1"],
     colors: ["#fff4c2", "#f2b93b", "#8a5a0a"],
   },
   Mythic: {
@@ -42,13 +34,9 @@ const gems: Record<
     colors: ["#ffd6f5", "#ff5fb8", "#5b2cff"],
   },
 };
-function svg<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string>,
-) {
+function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [key, value] of Object.entries(attrs))
-    node.setAttribute(key, value);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
 }
 export function raritySymbol(rarity: Rarity) {
@@ -69,9 +57,7 @@ export function raritySymbol(rarity: Rarity) {
       y2: "1",
     });
   gem.colors.forEach((color, i) =>
-    gradient.append(
-      svg("stop", { offset: String(i / 2), "stop-color": color }),
-    ),
+    gradient.append(svg("stop", { offset: String(i / 2), "stop-color": color })),
   );
   const shine = svg("radialGradient", {
     id: `${id}-shine`,
@@ -84,9 +70,7 @@ export function raritySymbol(rarity: Rarity) {
     ["0.35", "0.12"],
     ["1", "0"],
   ].forEach(([offset, opacity]) =>
-    shine.append(
-      svg("stop", { offset, "stop-color": "#fff", "stop-opacity": opacity }),
-    ),
+    shine.append(svg("stop", { offset, "stop-color": "#fff", "stop-opacity": opacity })),
   );
   defs.append(gradient, shine);
   const facets = svg("g", {

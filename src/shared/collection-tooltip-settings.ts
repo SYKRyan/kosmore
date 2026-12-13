@@ -20,14 +20,9 @@ export const tooltipNumbers = {
 } as const;
 export type TooltipSwitch = keyof typeof tooltipSwitches;
 export type TooltipNumber = keyof typeof tooltipNumbers;
-export const tooltipSwitchKeys = Object.keys(
-  tooltipSwitches,
-) as TooltipSwitch[];
+export const tooltipSwitchKeys = Object.keys(tooltipSwitches) as TooltipSwitch[];
 export const tooltipNumberKeys = Object.keys(tooltipNumbers) as TooltipNumber[];
-export type ViewTooltipSettings = Pick<
-  Settings,
-  TooltipSwitch | TooltipNumber | "popupPosition"
->;
+export type ViewTooltipSettings = Pick<Settings, TooltipSwitch | TooltipNumber | "popupPosition">;
 export interface ViewTooltipOverride {
   enabled: boolean;
   settings: ViewTooltipSettings;
@@ -35,15 +30,11 @@ export interface ViewTooltipOverride {
 
 export function snapshotTooltip(s: ViewTooltipSettings): ViewTooltipSettings {
   return {
-    ...Object.fromEntries(
-      [...tooltipSwitchKeys, ...tooltipNumberKeys].map((key) => [key, s[key]]),
-    ),
+    ...Object.fromEntries([...tooltipSwitchKeys, ...tooltipNumberKeys].map((key) => [key, s[key]])),
     popupPosition: parsePopupPosition(s.popupPosition),
   } as ViewTooltipSettings;
 }
-export function readTooltipOverride(
-  raw: unknown,
-): ViewTooltipOverride | undefined {
+export function readTooltipOverride(raw: unknown): ViewTooltipOverride | undefined {
   if (
     !raw ||
     typeof raw !== "object" ||
@@ -53,8 +44,7 @@ export function readTooltipOverride(
   )
     return;
   const s = raw.settings as ViewTooltipSettings | null;
-  if (!s || !tooltipSwitchKeys.every((key) => typeof s[key] === "boolean"))
-    return;
+  if (!s || !tooltipSwitchKeys.every((key) => typeof s[key] === "boolean")) return;
   if (s.popupPosition !== null && !parsePopupPosition(s.popupPosition)) return;
   if (
     !tooltipNumberKeys.every((key) => {

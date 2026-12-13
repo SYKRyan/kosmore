@@ -43,16 +43,15 @@ export const fusionGrid = {
 };
 
 /** Every family each card belongs to, as `/api/collection/{id}` lists them. */
-export const fusionMembership: Record<string, { id: string; name: string }[]> =
-  {
-    "301": [FUSION_FAMILIES.asteroids],
-    "302": [FUSION_FAMILIES.asteroids],
-    "303": [FUSION_FAMILIES.asteroids],
-    "304": [FUSION_FAMILIES.parrots],
-    "305": [],
-    "306": [FUSION_FAMILIES.long],
-    "307": [FUSION_FAMILIES.musicAwards, FUSION_FAMILIES.mama],
-  };
+export const fusionMembership: Record<string, { id: string; name: string }[]> = {
+  "301": [FUSION_FAMILIES.asteroids],
+  "302": [FUSION_FAMILIES.asteroids],
+  "303": [FUSION_FAMILIES.asteroids],
+  "304": [FUSION_FAMILIES.parrots],
+  "305": [],
+  "306": [FUSION_FAMILIES.long],
+  "307": [FUSION_FAMILIES.musicAwards, FUSION_FAMILIES.mama],
+};
 
 /** The game's recipes for this player (Master Fuser: 2 Commons per fusion). */
 export const fusionRecipes = {

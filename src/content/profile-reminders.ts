@@ -20,11 +20,7 @@ export class ProfileReminders {
   private pinned = false;
   private frame = 0;
   private savingPin = false;
-  private pin = button(
-    "",
-    () => void this.setPinned(!this.pinned),
-    "profile-pin",
-  );
+  private pin = button("", () => void this.setPinned(!this.pinned), "profile-pin");
   private close = button("", () => this.hidePopup(), "profile-close");
   private editor: SocialReminders;
 
@@ -38,8 +34,7 @@ export class ProfileReminders {
     this.close.setAttribute("aria-label", `Close ${this.kind} reminders`);
     this.close.append(headerIcon("close"));
     this.editor = new SocialReminders(client, {
-      select: () =>
-        this.enabled && this.activated ? (this.profile ?? null) : null,
+      select: () => (this.enabled && this.activated ? (this.profile ?? null) : null),
       options: {
         profile: true,
         controls: [this.pin, this.close],
@@ -60,31 +55,25 @@ export class ProfileReminders {
     });
   }
   private get editorId() {
-    return this.kind === "social"
-      ? FRIEND_REMINDERS_ID
-      : "kosmore-profile-reminders";
+    return this.kind === "social" ? FRIEND_REMINDERS_ID : "kosmore-profile-reminders";
   }
   private get pinSetting() {
-    return this.kind === "social"
-      ? "socialRemindersPinned"
-      : "profileRemindersPinned";
+    return this.kind === "social" ? "socialRemindersPinned" : "profileRemindersPinned";
   }
   start() {
     observePage(() => this.scan());
-    for (const name of ["popstate", "hashchange"])
-      window.addEventListener(name, () => this.scan());
-    (
-      window as Window & { navigation?: EventTarget }
-    ).navigation?.addEventListener("navigatesuccess", () => this.scan());
+    for (const name of ["popstate", "hashchange"]) window.addEventListener(name, () => this.scan());
+    (window as Window & { navigation?: EventTarget }).navigation?.addEventListener(
+      "navigatesuccess",
+      () => this.scan(),
+    );
     document.addEventListener(
       "pointerdown",
       (event) => {
         if (
           this.opened &&
           !this.pinned &&
-          !event
-            .composedPath()
-            .some((node) => node === this.trigger || node === this.view?.host)
+          !event.composedPath().some((node) => node === this.trigger || node === this.view?.host)
         )
           this.hidePopup(false);
       },
@@ -97,20 +86,13 @@ export class ProfileReminders {
         capture: true,
       });
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === "local" && changes[SETTINGS_KEY])
-        this.settings(changes[SETTINGS_KEY].newValue);
+      if (area === "local" && changes[SETTINGS_KEY]) this.settings(changes[SETTINGS_KEY].newValue);
     });
     this.editor.start();
     void readSettings().then((settings) => this.settings(settings));
   }
   private escape(event: KeyboardEvent) {
-    if (
-      event.key !== "Escape" ||
-      !this.opened ||
-      this.pinned ||
-      event.defaultPrevented
-    )
-      return;
+    if (event.key !== "Escape" || !this.opened || this.pinned || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
     this.hidePopup();
@@ -120,27 +102,21 @@ export class ProfileReminders {
     this.enabled =
       settings.socialEnabled &&
       settings.socialRemindersMasterEnabled &&
-      (this.kind === "social"
-        ? settings.socialRemindersEnabled
-        : settings.profileRemindersEnabled);
+      (this.kind === "social" ? settings.socialRemindersEnabled : settings.profileRemindersEnabled);
     this.pinned = settings[this.pinSetting];
     this.scan();
     this.layout();
   }
   private scan() {
-    const player =
-      this.enabled && this.kind === "profile" ? profilePlayer() : null;
-    const friend =
-      this.enabled && this.kind === "social" ? selectedSocialFriend() : null;
+    const player = this.enabled && this.kind === "profile" ? profilePlayer() : null;
+    const friend = this.enabled && this.kind === "social" ? selectedSocialFriend() : null;
     const links = friend?.panel.querySelector<HTMLElement>(".sb-links");
     const next = player
       ? { ...player, anchor: player.panel }
       : friend && links
         ? {
             ...friend,
-            heading:
-              friend.panel.querySelector<HTMLElement>(".sb-card-name") ??
-              friend.panel,
+            heading: friend.panel.querySelector<HTMLElement>(".sb-card-name") ?? friend.panel,
             anchor: links,
           }
         : null;
@@ -196,10 +172,7 @@ export class ProfileReminders {
     const icon = el("span", "kosmore-star", "✦");
     icon.setAttribute("aria-hidden", "true");
     toggle.append(icon, document.createTextNode("KosMore"));
-    toggle.setAttribute(
-      "aria-label",
-      `KosMore private reminders for ${profile.handle}`,
-    );
+    toggle.setAttribute("aria-label", `KosMore private reminders for ${profile.handle}`);
     toggle.setAttribute("aria-haspopup", "dialog");
     toggle.setAttribute("aria-controls", this.editorId);
     toggle.setAttribute("aria-expanded", String(this.opened || this.pinned));
@@ -217,15 +190,11 @@ export class ProfileReminders {
     )
       this.profile.anchor.after(this.trigger);
     if (this.trigger) this.trigger.hidden = this.pinned;
-    this.toggle?.setAttribute(
-      "aria-expanded",
-      String(this.opened || this.pinned),
-    );
+    this.toggle?.setAttribute("aria-expanded", String(this.opened || this.pinned));
     const host = this.view?.host,
       profile = this.profile;
     if (!host || !profile) return;
-    if (host.matches(":popover-open") && (this.pinned || !this.opened))
-      host.hidePopover();
+    if (host.matches(":popover-open") && (this.pinned || !this.opened)) host.hidePopover();
     host.dataset.mode = this.pinned ? "widget" : "popup";
     this.pin.setAttribute(
       "aria-label",
@@ -249,10 +218,7 @@ export class ProfileReminders {
     } else {
       host.popover = "manual";
       host.setAttribute("role", "dialog");
-      host.setAttribute(
-        "aria-label",
-        `Private reminders for ${profile.handle}`,
-      );
+      host.setAttribute("aria-label", `Private reminders for ${profile.handle}`);
       host.hidden = !this.opened;
       if (!host.isConnected) document.body.append(host);
       if (this.opened) {

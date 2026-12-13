@@ -16,12 +16,7 @@ import {
   RELAY_LISTED,
   LISTING_WRITES,
 } from "../shared/page-relay";
-import {
-  fusionVerdict,
-  tierName,
-  type FamilyEffect,
-  type Verdict,
-} from "../shared/fusion-family";
+import { fusionVerdict, tierName, type FamilyEffect, type Verdict } from "../shared/fusion-family";
 import type { CardFamily, OwnedCopy, Settings } from "../shared/types";
 import { observePage } from "./page-changes";
 import { el } from "./ui";
@@ -34,10 +29,7 @@ const CONCURRENCY = 2;
 
 interface Reads {
   onAccountChange(listener: () => void): unknown;
-  familyCounts(
-    signal?: AbortSignal,
-    fresh?: boolean,
-  ): Promise<Map<string, number>>;
+  familyCounts(signal?: AbortSignal, fresh?: boolean): Promise<Map<string, number>>;
   invalidateFamilyCounts?(): void;
   familyCountsFor?(
     ids: string[],
@@ -142,8 +134,7 @@ export class FusionFamilyImpact {
         event.source !== this.win ||
         event.origin !== this.win.location.origin ||
         !isRelayMessage(event.data) ||
-        (!RELAY_FUSION.test(event.data.path) &&
-          !RELAY_VORTEX.test(event.data.path))
+        (!RELAY_FUSION.test(event.data.path) && !RELAY_VORTEX.test(event.data.path))
       )
         return;
       this.receive(event.data.path, event.data.data);
@@ -162,13 +153,7 @@ export class FusionFamilyImpact {
       { rootMargin: "50% 0px" },
     );
     const unobserve = observePage(() => {
-      if (
-        this.hosts.size ||
-        this.loading ||
-        this.reading.size ||
-        this.enabled()
-      )
-        this.schedule();
+      if (this.hosts.size || this.loading || this.reading.size || this.enabled()) this.schedule();
     });
     // Cards can be gained or lost in another tab (packs, sales, gifts): re-read
     // counts when the player comes back to this one.
@@ -224,8 +209,7 @@ export class FusionFamilyImpact {
   receive(path: string, data: unknown) {
     try {
       if (RELAY_VORTEX.test(path)) this.invalidateOwnership();
-      else if (path === "/api/families")
-        this.milestones = parseMilestones(data);
+      else if (path === "/api/families") this.milestones = parseMilestones(data);
       else if (path === "/api/fusion") this.recipes = parseRecipes(data);
       else {
         let reload = false;
@@ -246,8 +230,7 @@ export class FusionFamilyImpact {
   enabled() {
     return (
       !!this.settings?.familyImpactOverlaysEnabled &&
-      ((this.settings.showFusionFamilyOverlay &&
-        this.win.location.pathname === "/fusion") ||
+      ((this.settings.showFusionFamilyOverlay && this.win.location.pathname === "/fusion") ||
         (this.settings.showTradeFamilyOverlay && this.trading()) ||
         (this.settings.showVortexFamilyOverlay && this.vortex()) ||
         (this.salesEnabled() && this.selling()))
@@ -257,9 +240,7 @@ export class FusionFamilyImpact {
   private trading() {
     return (
       this.win.location.pathname === "/trades/new" &&
-      !!this.win.document.querySelector(
-        'main .sx-new-trade [data-testid="trade-mine-filters"]',
-      )
+      !!this.win.document.querySelector('main .sx-new-trade [data-testid="trade-mine-filters"]')
     );
   }
 
@@ -268,16 +249,12 @@ export class FusionFamilyImpact {
   }
 
   private salesEnabled() {
-    return (
-      !!this.settings?.familyImpactOverlaysEnabled &&
-      this.settings.showSalesFamilyOverlay
-    );
+    return !!this.settings?.familyImpactOverlaysEnabled && this.settings.showSalesFamilyOverlay;
   }
 
   private selling() {
     return (
-      /^\/market\/sell(?:\/batch)?$/.test(this.win.location.pathname) ||
-      !!this.sales.activePicker()
+      /^\/market\/sell(?:\/batch)?$/.test(this.win.location.pathname) || !!this.sales.activePicker()
     );
   }
 
@@ -289,8 +266,7 @@ export class FusionFamilyImpact {
 
   private invalidateOwnership() {
     this.invalidateCounts();
-    for (const id of [...this.owned.keys(), ...this.reading])
-      this.freshOwned.add(id);
+    for (const id of [...this.owned.keys(), ...this.reading]) this.freshOwned.add(id);
     this.owned.clear();
   }
 
@@ -331,30 +307,21 @@ export class FusionFamilyImpact {
         : undefined;
     if (scope && !scope.length) {
       if (!this.wanted.size) return;
-      if (
-        this.countsStale &&
-        [...this.wanted].every((id) => this.families.has(id))
-      ) {
+      if (this.countsStale && [...this.wanted].every((id) => this.families.has(id))) {
         this.counts = undefined;
         this.countsStale = false;
       }
       this.counts ??= new Map();
     }
-    const missing = scope?.filter(
-      (id) => this.countsStale || !this.counts?.has(id),
-    );
-    const counts = missing
-        ? missing.length > 0
-        : !this.counts || this.countsStale,
+    const missing = scope?.filter((id) => this.countsStale || !this.counts?.has(id));
+    const counts = missing ? missing.length > 0 : !this.counts || this.countsStale,
       milestones = !this.milestones;
     if (this.loading || (!counts && !milestones)) return;
     // Never skip a refresh, only delay it, so a quick fusion still gets one.
     const wait =
       Math.max(
         this.failedAt,
-        counts && (this.countsStale || (!scope && this.counts))
-          ? this.countsAt
-          : 0,
+        counts && (this.countsStale || (!scope && this.counts)) ? this.countsAt : 0,
       ) +
       this.gap -
       this.now();
@@ -386,12 +353,8 @@ export class FusionFamilyImpact {
               if (signal.aborted || generation !== this.generation) return;
               this.countsAt = this.now();
               if (ownershipRevision !== this.ownershipRevision) return;
-              this.counts =
-                missing && this.counts
-                  ? new Map([...this.counts, ...next])
-                  : next;
-              if (missing?.some((id) => !next.has(id)))
-                this.failedAt = this.countsAt;
+              this.counts = missing && this.counts ? new Map([...this.counts, ...next]) : next;
+              if (missing?.some((id) => !next.has(id))) this.failedAt = this.countsAt;
             },
             (error: unknown) => {
               if (!signal.aborted) this.countsStale = true;
@@ -447,8 +410,7 @@ export class FusionFamilyImpact {
       if (
         this.reading.has(id) ||
         (this.families.has(id) &&
-          (!(this.trading() || this.vortex() || this.selling()) ||
-            this.owned.has(id)))
+          (!(this.trading() || this.vortex() || this.selling()) || this.owned.has(id)))
       )
         continue;
       if (this.now() - (this.failed.get(id) ?? 0) < this.gap) continue;
@@ -468,8 +430,7 @@ export class FusionFamilyImpact {
             ownershipRevision !== this.ownershipRevision
           )
             return;
-          if (card.copies && card.copiesKnown !== false)
-            this.owned.set(id, card.copies.length);
+          if (card.copies && card.copiesKnown !== false) this.owned.set(id, card.copies.length);
           else if (this.trading() || this.vortex() || this.selling())
             this.failed.set(id, this.now());
           this.freshOwned.delete(id);
@@ -500,9 +461,7 @@ export class FusionFamilyImpact {
   /** Subject ids in the game's tray, one per filled slot, in the order chosen. */
   private chosen() {
     const chosen: string[] = [];
-    for (const slot of this.win.document.querySelectorAll(
-      ".fu-slots .fu-slot-on .kc-article",
-    )) {
+    for (const slot of this.win.document.querySelectorAll(".fu-slots .fu-slot-on .kc-article")) {
       const id = slot
         .querySelector("img.kc-img")
         ?.getAttribute("src")
@@ -544,9 +503,7 @@ export class FusionFamilyImpact {
       if (i < fusedN) fused.set(id, (fused.get(id) ?? 0) + 1);
     });
     const tiles: [HTMLElement, FusionCard][] = [];
-    for (const pick of this.win.document.querySelectorAll<HTMLElement>(
-      ".pick",
-    )) {
+    for (const pick of this.win.document.querySelectorAll<HTMLElement>(".pick")) {
       const article = pick.querySelector<HTMLElement>(".kc-article");
       const context = article && resolveCard(article, this.win.document);
       const card = context && this.cards.get(context.subjectId);
@@ -568,9 +525,7 @@ export class FusionFamilyImpact {
     // Families are read for cards near the screen and in the tray only.
     this.wanted = new Set([
       ...chosen,
-      ...tiles
-        .filter(([article]) => this.visible.has(article))
-        .map(([, card]) => card.subjectId),
+      ...tiles.filter(([article]) => this.visible.has(article)).map(([, card]) => card.subjectId),
     ]);
     this.readFamilies();
     this.load(this.wanted);
@@ -584,8 +539,7 @@ export class FusionFamilyImpact {
         if (!card || n < card.quantity) continue;
         const families = this.families.get(id);
         if (!families) return null;
-        for (const f of families)
-          leaving.set(f.id, (leaving.get(f.id) ?? 0) + 1);
+        for (const f of families) leaving.set(f.id, (leaving.get(f.id) ?? 0) + 1);
       }
       return leaving;
     };
@@ -609,13 +563,7 @@ export class FusionFamilyImpact {
       const others = new Map(base);
       if (counted >= card.quantity)
         for (const f of families) others.set(f.id, (others.get(f.id) ?? 1) - 1);
-      const verdict = fusionVerdict(
-        families,
-        leaves,
-        this.counts,
-        others,
-        this.milestones,
-      );
+      const verdict = fusionVerdict(families, leaves, this.counts, others, this.milestones);
       if (!verdict) continue;
       seen.add(article);
       this.draw(article, verdict, {
@@ -644,9 +592,7 @@ export class FusionFamilyImpact {
       after?: HTMLElement;
     }[] = [];
     if (picker) {
-      for (const article of picker.querySelectorAll<HTMLElement>(
-        ".pick .kc-article",
-      )) {
+      for (const article of picker.querySelectorAll<HTMLElement>(".pick .kc-article")) {
         const card = resolveCard(article, doc);
         if (card)
           tiles.push({
@@ -702,9 +648,7 @@ export class FusionFamilyImpact {
     }
     this.wanted = new Set([
       ...picked.keys(),
-      ...tiles
-        .filter((tile) => this.visible.has(tile.root))
-        .map((tile) => tile.id),
+      ...tiles.filter((tile) => this.visible.has(tile.root)).map((tile) => tile.id),
     ]);
     if (accountReady) {
       this.readFamilies();
@@ -718,24 +662,19 @@ export class FusionFamilyImpact {
       this.countsStale ||
       this.loading
     )
-      return pendingAll(
-        this.failedAt && !this.loading ? "Impact unavailable" : undefined,
-      );
+      return pendingAll(this.failedAt && !this.loading ? "Impact unavailable" : undefined);
     const leaving = new Map<string, number>();
     for (const [id, n] of picked) {
       const families = this.families.get(id),
         quantity = this.owned.get(id);
       if (!families || !quantity || n > quantity)
         return pendingAll(
-          this.failed.has(id) ||
-            quantity === 0 ||
-            (quantity !== undefined && n > quantity)
+          this.failed.has(id) || quantity === 0 || (quantity !== undefined && n > quantity)
             ? "Impact unavailable"
             : undefined,
         );
       if (n < quantity) continue;
-      for (const family of families)
-        leaving.set(family.id, (leaving.get(family.id) ?? 0) + 1);
+      for (const family of families) leaving.set(family.id, (leaving.get(family.id) ?? 0) + 1);
     }
     for (const tile of tiles) {
       const families = this.families.get(tile.id),
@@ -743,9 +682,7 @@ export class FusionFamilyImpact {
       if (!families || !quantity) {
         pending(
           tile,
-          this.failed.has(tile.id) || quantity === 0
-            ? "Impact unavailable"
-            : undefined,
+          this.failed.has(tile.id) || quantity === 0 ? "Impact unavailable" : undefined,
         );
         continue;
       }
@@ -757,8 +694,7 @@ export class FusionFamilyImpact {
       }
       const others = new Map(leaving);
       if (chosenN >= quantity)
-        for (const family of families)
-          others.set(family.id, (others.get(family.id) ?? 1) - 1);
+        for (const family of families) others.set(family.id, (others.get(family.id) ?? 1) - 1);
       // Keep an already-crossed threshold visible when several cards from the
       // same family leave together, rather than judging only the final step.
       const verdict = fusionVerdict(
@@ -807,18 +743,12 @@ export class FusionFamilyImpact {
         this.intersection?.unobserve(article);
       }
     this.wanted = new Set(
-      tiles
-        .filter(([article]) => this.visible.has(article))
-        .map(([, id]) => id),
+      tiles.filter(([article]) => this.visible.has(article)).map(([, id]) => id),
     );
     this.readFamilies();
     if (this.client.familyCountsFor) this.load(this.wanted);
     const seen = new Set<HTMLElement>();
-    if (
-      this.counts &&
-      this.milestones &&
-      (!vortex || (!this.countsStale && !this.loading))
-    )
+    if (this.counts && this.milestones && (!vortex || (!this.countsStale && !this.loading)))
       for (const [article, id] of tiles) {
         const families = this.families.get(id),
           quantity = this.owned.get(id);
@@ -868,11 +798,9 @@ export class FusionFamilyImpact {
     // badges skip the match, and enabling it never starts another card read.
     let blacklisted = false;
     if (verdict?.safe && this.settings?.useFamilyBlacklist) {
-      const blocked = new Set(
-        this.settings.familyBlacklist.map(foldFamilyName),
-      );
-      const matches = (this.cardFamilies.get(state.subjectId) ?? []).filter(
-        (family) => blocked.has(foldFamilyName(family.name)),
+      const blocked = new Set(this.settings.familyBlacklist.map(foldFamilyName));
+      const matches = (this.cardFamilies.get(state.subjectId) ?? []).filter((family) =>
+        blocked.has(foldFamilyName(family.name)),
       );
       if (matches.length) {
         blacklisted = true;
@@ -887,9 +815,7 @@ export class FusionFamilyImpact {
       ?.querySelector<HTMLButtonElement>('button[type="submit"]');
     const warning = submit?.previousElementSibling;
     const before = warning?.matches(SALES_SUMMARY_WARNING) ? warning : submit;
-    const after = saleAfter?.nextElementSibling?.matches(
-      "[data-kosmore-sales-overlay]",
-    )
+    const after = saleAfter?.nextElementSibling?.matches("[data-kosmore-sales-overlay]")
       ? saleAfter.nextElementSibling
       : saleAfter;
     const anchor =
@@ -973,10 +899,7 @@ export function describe(
       parts: [
         ["fixed", "⚠ Loses"],
         ["name", first.name],
-        [
-          "fixed",
-          `${tierName(first.tierBefore)}${rest.length ? ` +${rest.length}` : ""}`,
-        ],
+        ["fixed", `${tierName(first.tierBefore)}${rest.length ? ` +${rest.length}` : ""}`],
       ],
       label: `${wait}Not safe: ${state.action === "vortex" ? "losing" : state.action === "trade" ? "trading" : state.action === "sell" ? "selling" : picked ? "fusing" : "picking"} this card${state.action === "vortex" ? " in the Vortex" : state.action === "sell" ? " with the rest of the sale selection" : ""} drops ${verdict.drops.map(lost).join(", and ")}.`,
     };

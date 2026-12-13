@@ -1,10 +1,16 @@
-import { listingCopyId } from "./kosmora/my-listings";
+import { transferReceipt } from "./shared/transfer-receipt";
+import { validPersonalListing } from "./kosmora/my-listings";
+import { mergeSample, type Sample } from "./shared/market-resolver";
 import {
-  object,
-  parseHistory,
-  parseInsights,
-  parseOpening,
-} from "./kosmora/contracts";
+  copyStacks,
+  stackCounts,
+  mergeStacks,
+  fusionStacks,
+  type StackCounts,
+} from "./shared/finish-ownership";
+import type { GridCount, FinishCounts } from "./shared/collection-ownership";
+import { listingCopyId } from "./kosmora/my-listings";
+import { object, parseHistory, parseInsights, parseOpening } from "./kosmora/contracts";
 import { validCardId } from "./shared/services";
 import { finishOf } from "./shared/sale-observations";
 import { targetCopy, type PricingCopy } from "./shared/pricing-card";
@@ -17,14 +23,16 @@ import type {
 } from "./shared/types";
 import { validFinish } from "./shared/sale-status";
 import { openingCopy } from "./shared/observed-copies";
-import {
-  mergeOwnership,
-  type OwnershipObservation,
-} from "./shared/ownership-observation";
+import { mergeOwnership, type OwnershipObservation } from "./shared/ownership-observation";
 import type { PolicyTarget } from "./shared/policy-inputs";
 
 type ObservationSource =
-  "collection detail" | "collection grid" | "collection badge" | "pack opening" | "album" | "fusion";
+  | "collection detail"
+  | "collection grid"
+  | "collection badge"
+  | "pack opening"
+  | "album"
+  | "fusion";
 interface CollectionRecord {
   source?: ObservationSource;
   fieldSources?: Partial<Record<keyof PricingCopy, ObservationSource>>;
@@ -35,54 +43,20 @@ interface CollectionRecord {
   at: number;
   native?: CardInsights;
   ownership?: OwnershipObservation;
+  stacks?: StackCounts;
   ownershipFinish?: string;
+  latestGridAt?: number;
   removed?: boolean;
   slot?: number;
   target?: PricingCopy;
   fieldTimes?: Partial<Record<keyof PricingCopy, number>>;
 }
-let database: Promise<IDBDatabase> | undefined;
-function open() {
-  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("kosmore.pricing-collection", 4);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains("observed")) {
-        const store = req.result.createObjectStore("observed", {
-          keyPath: ["account", "subject", "key"],
-        });
-        store.createIndex("account", "account");
-      }
-      for (const name of [
-        "marketSales",
-        "markets",
-        "openings",
-        "albums",
-        "fusionReceipts",
-      ]) {
-        if (!req.result.objectStoreNames.contains(name))
-          req.result.createObjectStore(name);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  }).catch((err) => {
-    database = undefined;
-    throw err;
-  }));
-}
+import { openObservations as open } from "./observation-store";
 function gridCopies(raw: unknown) {
-  if (
-    !raw ||
-    typeof raw !== "object" ||
-    !("items" in raw) ||
-    !Array.isArray(raw.items)
-  )
-    return [];
+  if (!raw || typeof raw !== "object" || !("items" in raw) || !Array.isArray(raw.items)) return [];
   return raw.items.flatMap((item) => {
     const c = item?.card;
-    const subject = Number.isSafeInteger(c?.subjectId)
-      ? String(c.subjectId)
-      : c?.subjectId;
+    const subject = Number.isSafeInteger(c?.subjectId) ? String(c.subjectId) : c?.subjectId;
     if (
       !c ||
       !validCardId(subject) ||
@@ -109,29 +83,61 @@ function gridCopies(raw: unknown) {
               ? item.serial === 1
               : undefined,
     };
-    const quantity =
-      Number.isSafeInteger(item.quantity) && item.quantity >= 1
-        ? item.quantity
-        : 1;
+    const quantity = Number.isSafeInteger(item.quantity) && item.quantity >= 1 ? item.quantity : 1;
     return [{ target, quantity }];
   });
 }
-function putObservation(
-  store: IDBObjectStore,
-  row: CollectionRecord,
-  changed: Set<string>,
-) {
+// Read existing profiles lazily. A legacy subject total alone says nothing
+// about which finish is duplicated. Recover only attributable quantities.
+export function observedStacks(count?: CollectionRecord, details?: CollectionRecord) {
+  if (count?.stacks) return count.stacks;
+  const native = details?.native;
+  const known =
+    native && native.copiesKnown !== false ? copyStacks(native.copies, details!.at) : undefined;
+  if (!count?.ownership || (details && details.at > count.at)) return known;
+  const { finishes, minimum, exact, ids } = count.ownership;
+  if (!finishes) {
+    if (count.source === "fusion") return {};
+    return known;
+  }
+  const complete =
+    !!(exact || ids) && Object.values(finishes).reduce((sum, n) => sum + n, 0) === minimum;
+  return mergeStacks(known, stackCounts(finishes, count.at, complete));
+}
+function putObservation(store: IDBObjectStore, row: CollectionRecord, changed: Set<string>) {
   const read = store.get([row.account, row.subject, row.key]);
   read.onsuccess = () => {
     const previous: CollectionRecord | undefined = read.result;
     if (row.ownership) {
-      // A filtered grid can show fewer copies than the retained subject-wide
-      // count. Only a complete observation or a membership change can lower it.
-      if ((row.source === "collection grid" || row.source === "collection badge") && previous?.ownership &&
-          row.ownership.minimum <= previous.ownership.minimum &&
-          (previous.ownership.ids || (previous.ownershipFinish && previous.ownershipFinish !== row.ownershipFinish))) return;
-      if ((previous?.ownership?.base?.at ?? previous?.at ?? -1) > row.at)
-        return;
+      const oldStacks = observedStacks(previous);
+      const stacks = mergeStacks(oldStacks, row.stacks ?? {});
+      const keepMembership = () => {
+        if (!previous) return;
+        const latestGridAt = Math.max(previous.latestGridAt ?? -1, row.at);
+        if (stacks !== oldStacks) changed.add(row.subject);
+        if (stacks !== oldStacks || latestGridAt > (previous.latestGridAt ?? previous.at))
+          store.put({ ...previous, stacks, latestGridAt });
+      };
+      // A row can update one finish even if the full set of copy IDs is
+      // still unknown, or another finish was observed more recently.
+      if ((previous?.latestGridAt ?? -1) > row.at) return keepMembership();
+      const partial =
+        (row.source === "collection grid" || row.source === "collection badge") &&
+        !row.ownership.exact;
+      // Positive evidence cannot erase a duplicate. Remember when it was
+      // seen so a delayed, older response cannot erase it either.
+      if (partial && previous?.ownership && row.ownership.minimum <= previous.ownership.minimum) {
+        return keepMembership();
+      }
+      if ((previous?.ownership?.base?.at ?? previous?.at ?? -1) > row.at) return keepMembership();
+      if (
+        previous?.ownership?.ids &&
+        row.ownership.exact &&
+        !row.ownership.ids &&
+        previous.ownership.minimum === row.ownership.minimum &&
+        previous.at === row.at
+      )
+        return keepMembership();
       const ownership = mergeOwnership(
         previous?.ownership,
         previous?.at ?? -1,
@@ -141,6 +147,7 @@ function putObservation(
       store.put({
         ...(previous && previous.at > row.at ? previous : row),
         ownership,
+        stacks,
       });
     } else if (row.native && previous?.native) {
       const newer = row.at > previous.at ? row : previous;
@@ -155,8 +162,7 @@ function putObservation(
         incoming: unknown,
         set: (value: unknown) => void,
       ) {
-        const oldAt =
-          current == null ? -1 : (previous!.nativeTimes?.[key] ?? previous!.at);
+        const oldAt = current == null ? -1 : (previous!.nativeTimes?.[key] ?? previous!.at);
         if (incoming != null && row.at > oldAt) {
           set(incoming);
           times[key] = row.at;
@@ -175,12 +181,8 @@ function putObservation(
         retain(key, previous.native[key], row.native[key], (value) =>
           Object.assign(native, { [key]: value }),
         );
-      const oldCopies = new Map(
-        previous.native.copies.map((copy) => [copy.id, copy]),
-      );
-      const incomingCopies = new Map(
-        row.native.copies.map((copy) => [copy.id, copy]),
-      );
+      const oldCopies = new Map(previous.native.copies.map((copy) => [copy.id, copy]));
+      const incomingCopies = new Map(row.native.copies.map((copy) => [copy.id, copy]));
       for (const copy of native.copies) {
         const old = oldCopies.get(copy.id),
           incoming = incomingCopies.get(copy.id);
@@ -194,9 +196,7 @@ function putObservation(
           "variant",
         ] as const) {
           const known = (c: typeof old) =>
-            key === "variant" && c?.finishKnown === false
-              ? undefined
-              : c?.[key];
+            key === "variant" && c?.finishKnown === false ? undefined : c?.[key];
           retain(copy.id + ":" + key, known(old), known(incoming), (value) => {
             Object.assign(copy, { [key]: value });
             if (key === "variant") delete copy.finishKnown;
@@ -212,14 +212,11 @@ function putObservation(
       let updated = false;
       for (const [name, value] of Object.entries(row.target)) {
         const key = name as keyof PricingCopy;
-        const oldAt =
-          previous.target[key] === undefined ? -1 : (times[key] ?? previous.at);
+        const oldAt = previous.target[key] === undefined ? -1 : (times[key] ?? previous.at);
         if (
           value === undefined ||
           oldAt >= row.at ||
-          (key === "name" &&
-            value === "Card " + row.subject &&
-            previous.target.name !== value)
+          (key === "name" && value === "Card " + row.subject && previous.target.name !== value)
         )
           continue;
         Object.assign(merged, { [key]: value });
@@ -255,10 +252,17 @@ async function observe(
   detail: boolean,
   raw: unknown,
   displayed = false,
+  counts?: GridCount[],
 ) {
   const records: CollectionRecord[] = [];
   if (detail) {
     const native = parseInsights(raw);
+    const finishes: FinishCounts = {};
+    for (const copy of native.copies) {
+      if (copy.finishKnown === false) continue;
+      const finish = finishOf(copy.variant);
+      finishes[finish] = (finishes[finish] ?? 0) + 1;
+    }
     for (const copy of native.copies)
       if (copy.numberOne === undefined && copy.serial !== undefined)
         copy.numberOne = copy.serial === 1;
@@ -275,9 +279,11 @@ async function observe(
       at,
       subject: native.subjectId,
       key: "ownership",
+      stacks: copyStacks(native.copies, at),
       source: "collection detail",
       ownership: {
         minimum: native.copies.length,
+        finishes,
         ids: native.copies.map((c) => c.id.toLowerCase()),
       },
     });
@@ -287,49 +293,70 @@ async function observe(
       { quantity: number; copies: Set<string>; finishes: Map<string, number> }
     >();
     for (const { target, quantity } of gridCopies(raw)) {
-      const bound = bounds.get(target.subjectId) ?? {
-        quantity: 0,
-        copies: new Set<string>(),
-        finishes: new Map<string, number>(),
-      };
-      bound.quantity = Math.max(bound.quantity, quantity);
-      if (target.variant) {
-        const finish = finishOf(target.variant);
-        bound.finishes.set(
-          finish,
-          Math.max(bound.finishes.get(finish) ?? 0, quantity),
-        );
+      if (!counts) {
+        const bound = bounds.get(target.subjectId) ?? {
+          quantity: 0,
+          copies: new Set<string>(),
+          finishes: new Map<string, number>(),
+        };
+        bound.quantity = Math.max(bound.quantity, quantity);
+        if (target.variant) {
+          const finish = finishOf(target.variant);
+          bound.finishes.set(finish, Math.max(bound.finishes.get(finish) ?? 0, quantity));
+        }
+        if (target.copyId) bound.copies.add(target.copyId);
+        bounds.set(target.subjectId, bound);
       }
-      if (target.copyId) bound.copies.add(target.copyId);
-      bounds.set(target.subjectId, bound);
       records.push({
         account,
         at,
         subject: target.subjectId,
         source: displayed ? "collection badge" : "collection grid",
-        key:
-          target.copyId ??
-          "group:" + (target.variant ? finishOf(target.variant) : "unknown"),
+        key: target.copyId ?? "group:" + (target.variant ? finishOf(target.variant) : "unknown"),
         target,
       });
     }
-    for (const [subject, { quantity, copies, finishes }] of bounds) {
-      records.push({
-        account,
-        at,
-        subject,
-        key: "ownership",
-        ownershipFinish: finishes.size === 1 ? [...finishes.keys()][0] : undefined,
-        source: displayed ? "collection badge" : "collection grid",
-        ownership: {
-          minimum: Math.max(
-            quantity,
-            copies.size,
-            [...finishes.values()].reduce((a, b) => a + b, 0),
-          ),
-        },
-      });
-    }
+    if (counts) {
+      for (const count of counts) {
+        const { subject, at: observedAt, minimum, finishes, exact, ids } = count;
+        if (
+          !validCardId(subject) ||
+          !Number.isSafeInteger(observedAt) ||
+          observedAt > at ||
+          !Number.isSafeInteger(minimum) ||
+          minimum < 1
+        )
+          continue;
+        records.push({
+          account,
+          at: observedAt,
+          subject,
+          key: "ownership",
+          source: displayed ? "collection badge" : "collection grid",
+          stacks: count.stacks,
+          ownership: { minimum, exact, finishes, ids },
+        });
+      }
+    } else
+      for (const [subject, { quantity, copies, finishes }] of bounds) {
+        records.push({
+          account,
+          at,
+          subject,
+          key: "ownership",
+          stacks: stackCounts(Object.fromEntries(finishes), at, false),
+          ownershipFinish: finishes.size === 1 ? [...finishes.keys()][0] : undefined,
+          source: displayed ? "collection badge" : "collection grid",
+          ownership: {
+            finishes: Object.fromEntries(finishes),
+            minimum: Math.max(
+              quantity,
+              copies.size,
+              [...finishes.values()].reduce((a, b) => a + b, 0),
+            ),
+          },
+        });
+      }
   }
   if (!records.length) return [];
   const changed = new Set<string>();
@@ -345,12 +372,9 @@ async function observe(
 }
 // Keep just the latest individual sale in each finish and #1 group. Public market
 // observations can then be used by the policy tester and by other game tabs.
-async function rememberSales(
-  subject: string,
-  history: MarketHistory,
-  at: number,
-) {
+async function rememberSales(subject: string, history: MarketHistory, at: number) {
   const sales = history.sales;
+  let changed = false;
   const db = await open();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(["marketSales", "markets"], "readwrite");
@@ -358,44 +382,47 @@ async function rememberSales(
     const key = [subject, history.finish];
     const previous = markets.get(key);
     previous.onsuccess = () => {
-      if (!previous.result || previous.result.at < at)
-        markets.put({ at, history }, key);
+      const merged = mergeSample({ at, history }, previous.result);
+      changed =
+        changed || JSON.stringify(previous.result?.history) !== JSON.stringify(merged.history);
+      if (changed || merged.at !== previous.result?.at) markets.put(merged, key);
     };
     const store = tx.objectStore("marketSales");
     const read = store.get(subject);
     read.onsuccess = () => {
       const latest: MarketSale[] = read.result ?? [];
+      let updated = false;
       for (const sale of sales) {
         const index = latest.findIndex(
           (s) => s.finish === sale.finish && !!s.numberOne === !!sale.numberOne,
         );
-        if (index < 0) latest.push(sale);
-        else if (Date.parse(latest[index].soldAt) < Date.parse(sale.soldAt))
+        if (index < 0) {
+          latest.push(sale);
+          updated = true;
+        } else if (Date.parse(latest[index].soldAt) < Date.parse(sale.soldAt)) {
           latest[index] = sale;
+          updated = true;
+        }
       }
-      store.put(latest, subject);
+      if (updated) {
+        store.put(latest, subject);
+        changed = true;
+      }
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error);
   });
+  return changed;
 }
-export async function cachedMarketSales(
-  subject: string,
-): Promise<MarketSale[]> {
+export async function cachedMarketSales(subject: string): Promise<MarketSale[]> {
   const db = await open();
   return new Promise((resolve, reject) => {
-    const req = db
-      .transaction("marketSales")
-      .objectStore("marketSales")
-      .get(subject);
+    const req = db.transaction("marketSales").objectStore("marketSales").get(subject);
     req.onsuccess = () => resolve(req.result ?? []);
     req.onerror = () => reject(req.error);
   });
 }
-async function stored<T>(
-  name: string,
-  key: IDBValidKey,
-): Promise<T | undefined> {
+async function stored<T>(name: string, key: IDBValidKey): Promise<T | undefined> {
   const db = await open();
   return new Promise((resolve, reject) => {
     const req = db.transaction(name).objectStore(name).get(key);
@@ -403,20 +430,28 @@ async function stored<T>(
     req.onerror = () => reject(req.error);
   });
 }
+export async function marketSamples(subjects: string[]) {
+  const db = await open();
+  const store = db.transaction("markets").objectStore("markets");
+  return Promise.all(
+    subjects.map(
+      (subject) =>
+        new Promise<Sample[]>((resolve, reject) => {
+          const query = store.getAll(IDBKeyRange.bound([subject], [subject, []]), 3);
+          query.onsuccess = () => resolve(query.result);
+          query.onerror = () => reject(query.error);
+        }),
+    ),
+  );
+}
 export function observedMarket(subject: string, finish: string) {
-  return stored<{ at: number; history: MarketHistory }>("markets", [
-    subject,
-    finish,
-  ]);
+  return stored<{ at: number; history: MarketHistory }>("markets", [subject, finish]);
 }
 export function observedRecord(account: string, subject: string, key: string) {
   return stored<CollectionRecord>("observed", [account, subject, key]);
 }
 export function observedOpening(account: string, id: string) {
-  return stored<{ at: number; cards: OpeningCard[] }>("openings", [
-    account,
-    id.toLowerCase(),
-  ]);
+  return stored<{ at: number; cards: OpeningCard[] }>("openings", [account, id.toLowerCase()]);
 }
 async function rememberOpening(account: string, raw: unknown, at: number) {
   const cards = parseOpening(raw);
@@ -429,10 +464,13 @@ async function rememberOpening(account: string, raw: unknown, at: number) {
       previous = store.get(key);
     const changed = new Set<string>();
     previous.onsuccess = () => {
-      if (previous.result && previous.result.at >= at) return;
-      for (const card of (previous.result?.cards ?? []) as OpeningCard[])
-        changed.add(card.subjectId);
-      store.put({ at, cards }, key);
+      if (
+        previous.result?.cards?.length &&
+        (previous.result.completed || previous.result.cards.length >= cards.length)
+      )
+        return;
+
+      store.put({ at, cards, completed: object(raw).state === "presentation_complete" }, key);
       for (const card of cards) {
         changed.add(card.subjectId);
         const key = card.instanceId.toLowerCase();
@@ -451,8 +489,7 @@ async function rememberOpening(account: string, raw: unknown, at: number) {
               rarity: card.rarity,
               variant: card.finishKnown === false ? undefined : card.variant,
               serial: card.serial,
-              numberOne:
-                card.serial !== undefined ? card.serial === 1 : undefined,
+              numberOne: card.serial !== undefined ? card.serial === 1 : undefined,
             },
           },
           changed,
@@ -473,8 +510,7 @@ type AlbumPages = Record<string, AlbumPage>;
 function responseCopy(raw: unknown, album: boolean): PricingCopy | undefined {
   if (!raw || typeof raw !== "object") return;
   const row = object(raw);
-  const card =
-    row.card && typeof row.card === "object" ? object(row.card) : row;
+  const card = row.card && typeof row.card === "object" ? object(row.card) : row;
   const id = String(row.subjectId ?? card.subjectId ?? "");
   if (!validCardId(id)) return;
   const veil = row.veil ?? card.veil;
@@ -489,9 +525,7 @@ function responseCopy(raw: unknown, album: boolean): PricingCopy | undefined {
         ? { veil: veil === true, fullArt: card.fullArt === true }
         : undefined,
     serial:
-      typeof row.serial === "number" && Number.isSafeInteger(row.serial)
-        ? row.serial
-        : undefined,
+      typeof row.serial === "number" && Number.isSafeInteger(row.serial) ? row.serial : undefined,
   };
 }
 export function observedAlbum(account: string, album: string) {
@@ -520,12 +554,7 @@ export function albumCopy(pages: AlbumPages | undefined, target: PricingCopy) {
   }
   return matches.length === 1 ? matches[0] : undefined;
 }
-async function rememberAlbum(
-  account: string,
-  album: string,
-  at: number,
-  raw: unknown,
-) {
+async function rememberAlbum(account: string, album: string, at: number, raw: unknown) {
   const r = object(raw);
   if (
     (r.owner !== undefined && String(r.owner).toLowerCase() !== account) ||
@@ -552,11 +581,7 @@ async function rememberAlbum(
       read = store.get(key);
     read.onsuccess = () => {
       const pages: AlbumPages = read.result ?? {};
-      if (
-        (pages["p:" + cursor]?.at ?? -1) >= at ||
-        (pages["p:"]?.at ?? -1) > at
-      )
-        return;
+      if ((pages["p:" + cursor]?.at ?? -1) >= at || (pages["p:"]?.at ?? -1) > at) return;
       for (const [k, old] of Object.entries(pages)) {
         if (k === "p:" + cursor || (!cursor && old.at <= at)) {
           old.items.forEach(({ target }) => changed.add(target.subjectId));
@@ -586,13 +611,10 @@ async function rememberAlbum(
     tx.onabort = () => reject(tx.error);
   });
 }
-async function rememberFusion(account: string, at: number, raw: unknown) {
+async function rememberMutation(account: string, at: number, raw: unknown, eventId?: string) {
   const r = object(raw);
   if (!Array.isArray(r.cards) || !Array.isArray(r.consumed)) return [];
-  const changes = new Map<
-    string,
-    { gained: PricingCopy[]; lost: PricingCopy[] }
-  >();
+  const changes = new Map<string, { gained: PricingCopy[]; lost: PricingCopy[] }>();
   const unresolved = new Set<string>();
   let unknownInputs = r.inputsComplete !== true;
   for (const [rows, gain] of [
@@ -605,9 +627,7 @@ async function rememberFusion(account: string, at: number, raw: unknown) {
         const id =
           !gain &&
           listingCopyId(
-            typeof row === "string"
-              ? row
-              : (row?.instanceId ?? row?.copyId ?? row?.copy),
+            typeof row === "string" ? row : (row?.instanceId ?? row?.copyId ?? row?.copy),
           );
         if (id) unresolved.add(id);
         else if (!gain) unknownInputs = true;
@@ -619,36 +639,41 @@ async function rememberFusion(account: string, at: number, raw: unknown) {
     }
   }
   if (unresolved.size) {
-    // Old database records can hold the instance only inside a full detail response.
-    // Scan this account once for all unresolved IDs, stopping as soon as they are found.
     const db = await open();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction("observed"),
-        cursor = tx
-          .objectStore("observed")
-          .index("account")
-          .openCursor(account);
-      cursor.onsuccess = () => {
-        if (!cursor.result) return;
-        const record: CollectionRecord = cursor.result.value;
-        const ids = record.native?.copies.map((c) => c.id.toLowerCase()) ?? [
-          record.key,
-        ];
-        for (const id of ids)
-          if (unresolved.delete(id)) {
-            const change = changes.get(record.subject) ?? {
-              gained: [],
-              lost: [],
-            };
-            change.lost.push({
-              subjectId: record.subject,
-              copyId: id,
-              name: "Card " + record.subject,
-            });
-            changes.set(record.subject, change);
-          }
-        if (unresolved.size) cursor.result.continue();
-      };
+        store = tx.objectStore("observed");
+      function found(record: CollectionRecord, id: string) {
+        if (!unresolved.delete(id)) return;
+        const change = changes.get(record.subject) ?? {
+          gained: [],
+          lost: [],
+        };
+        change.lost.push({
+          subjectId: record.subject,
+          copyId: id,
+          name: "Card " + record.subject,
+          variant: record.target?.variant,
+        });
+        changes.set(record.subject, change);
+      }
+      // New copy rows have an indexed account/copy key. Only legacy snapshots
+      // that embedded the ID inside details require the fallback scan.
+      let remaining = unresolved.size;
+      for (const id of unresolved) {
+        const lookup = store.index("byCopy").get([account, id]);
+        lookup.onsuccess = () => {
+          if (lookup.result) found(lookup.result, id);
+          if (--remaining || !unresolved.size) return;
+          const cursor = store.index("byCopy").openCursor([account, "details"]);
+          cursor.onsuccess = () => {
+            if (!cursor.result) return;
+            const record: CollectionRecord = cursor.result.value;
+            for (const copy of record.native?.copies ?? []) found(record, copy.id.toLowerCase());
+            if (unresolved.size) cursor.result.continue();
+          };
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
     });
@@ -661,8 +686,7 @@ async function rememberFusion(account: string, at: number, raw: unknown) {
   const receiptFor = (copies: PricingCopy[]) =>
     copies.flatMap((c) => (c.copyId ? [c.copyId] : [])).sort()[0];
   const outputReceipt = receiptFor(all.flatMap((change) => change.gained));
-  const receipt =
-    outputReceipt ?? receiptFor(all.flatMap((change) => change.lost));
+  const receipt = eventId ?? outputReceipt ?? receiptFor(all.flatMap((change) => change.lost));
   return new Promise<string[]>((resolve, reject) => {
     const tx = db.transaction(["observed", "fusionReceipts"], "readwrite");
     const store = tx.objectStore("observed");
@@ -674,21 +698,14 @@ async function rememberFusion(account: string, at: number, raw: unknown) {
         detail.onsuccess = () => {
           const previous: CollectionRecord | undefined = read.result,
             legacy: CollectionRecord | undefined = detail.result;
-          if (
-            !previous &&
-            !legacy &&
-            !gained.length &&
-            !lost.some((copy) => copy.copyId)
-          )
-            return;
+          if (!previous && !legacy && !gained.length && !lost.some((copy) => copy.copyId)) return;
           const oldAt = previous?.at ?? legacy?.at ?? -1;
           const legacyIds =
             legacy?.native?.copiesKnown !== false
               ? legacy?.native?.copies.map((c) => c.id.toLowerCase())
               : undefined;
           const baseline =
-            previous?.ownership ??
-            (legacyIds && { ids: legacyIds, minimum: legacyIds.length });
+            previous?.ownership ?? (legacyIds && { ids: legacyIds, minimum: legacyIds.length });
           const incomplete =
             unknownInputs ||
             unresolved.size > 0 ||
@@ -742,6 +759,22 @@ async function rememberFusion(account: string, at: number, raw: unknown) {
             key: "ownership",
             at: Math.max(oldAt, at),
             source: "fusion",
+            stacks: fusionStacks(
+              observedStacks(previous, legacy),
+              at,
+              incomplete,
+              gained
+                .filter((c) => !c.copyId || !baseline?.ids?.includes(c.copyId))
+                .map((c) => c.variant),
+              lost
+                .filter((c) => !c.copyId || !baseline?.ids || baseline.ids.includes(c.copyId))
+                .map((c) => {
+                  const copy = legacy?.native?.copies.find(
+                    (item) => item.id.toLowerCase() === c.copyId,
+                  );
+                  return c.variant ?? (copy?.finishKnown !== false ? copy?.variant : undefined);
+                }),
+            ),
             ownership,
           } satisfies CollectionRecord);
           changed.add(subject);
@@ -773,6 +806,10 @@ function notify(account: string, ids: string[]) {
     notifyTimer = undefined;
     const changes = [...pendingChanges];
     pendingChanges.clear();
+    for (const [account, ids] of changes)
+      void chrome.runtime
+        .sendMessage({ op: "policyObservationsChanged", account, ids: [...ids] })
+        .catch(() => {});
     void chrome.tabs
       .query({ url: "https://kosmora.io/*" })
       .then((tabs) =>
@@ -797,38 +834,52 @@ function notify(account: string, ids: string[]) {
       .catch(() => {});
   }, 25);
 }
-async function tooltipObservation(
-  account: string,
-  target: PolicyTarget & { reveal?: boolean },
-) {
+// Keep historical metadata in storage, but never choose an arbitrary survivor
+// when the grid proves there are fewer copies in a finish than the old IDs.
+export function currentCollectionDetails(
+  details: CollectionRecord | undefined,
+  count: CollectionRecord | undefined,
+): CardInsights | undefined {
+  const native = details?.native;
+  const membership = count?.ownership;
+  if (!details || !native || !count || count.at <= details.at || !membership?.exact) return native;
+  const ids = membership.ids && new Set(membership.ids);
+  const old: FinishCounts = {};
+  for (const copy of native.copies) {
+    if (copy.finishKnown === false) continue;
+    const finish = finishOf(copy.variant);
+    old[finish] = (old[finish] ?? 0) + 1;
+  }
+  const copies = native.copies.filter((copy) => {
+    if (ids) return ids.has(copy.id.toLowerCase());
+    if (copy.finishKnown === false) return native.copies.length <= membership.minimum;
+    const finish = finishOf(copy.variant);
+    return (old[finish] ?? 0) <= (membership.finishes?.[finish] ?? 0);
+  });
+  if (copies.length === native.copies.length && copies.length === membership.minimum) return native;
+  return { ...native, copies, copiesKnown: false };
+}
+async function tooltipObservation(account: string, target: PolicyTarget & { reveal?: boolean }) {
   const [details, ownership, album, openings] = await Promise.all([
     observedRecord(account, target.subjectId, "details"),
     observedRecord(account, target.subjectId, "ownership"),
     target.albumId ? observedAlbum(account, target.albumId) : undefined,
-    Promise.all(
-      (target.openingIds ?? []).map((id) => observedOpening(account, id)),
-    ),
+    Promise.all((target.openingIds ?? []).map((id) => observedOpening(account, id))),
   ]);
   const opened = openingCopy(target, openings);
-  const id =
-    target.copyId ??
-    albumCopy(album, target)?.copyId ??
-    opened?.card.instanceId;
+  const id = target.copyId ?? albumCopy(album, target)?.copyId ?? opened?.card.instanceId;
   const membership = ownership?.ownership;
   const detailAt = details?.at ?? -1;
   const currentIds =
-    membership?.ids && ownership!.at >= detailAt
-      ? new Set(membership.ids)
-      : undefined;
+    membership?.ids && ownership!.at >= detailAt ? new Set(membership.ids) : undefined;
   const copies = new Map<string, OwnedCopy>();
-  for (const copy of details?.native?.copies ?? []) {
+  const current = currentCollectionDetails(details, ownership);
+  for (const copy of current?.copies ?? []) {
     const key = copy.id.toLowerCase();
     if (!currentIds || currentIds.has(key)) copies.set(key, copy);
   }
   // A Fusion delta can establish an exact set even before another detail response arrives.
-  const needed = new Set(
-    currentIds ? [...currentIds].filter((key) => !copies.has(key)) : [],
-  );
+  const needed = new Set(currentIds ? [...currentIds].filter((key) => !copies.has(key)) : []);
   for (const [key, change] of Object.entries(membership?.changes ?? {})) {
     if (change.at < detailAt) continue;
     if (change.owned) needed.add(key);
@@ -846,6 +897,7 @@ async function tooltipObservation(
         return;
       }
       if (currentIds && !currentIds.has(key) && ownership!.at >= row.at) return;
+      if (membership?.exact && row.at < ownership!.at && !copies.has(key)) return;
       const known = copies.get(key),
         item = row.target;
       const variant =
@@ -864,8 +916,7 @@ async function tooltipObservation(
     }),
   );
   const complete = currentIds
-    ? [...currentIds].every((key) => copies.has(key)) &&
-      copies.size === currentIds.size
+    ? [...currentIds].every((key) => copies.has(key)) && copies.size === currentIds.size
     : !!details?.native &&
       details.native.copiesKnown !== false &&
       (!ownership || ownership.at <= detailAt);
@@ -873,9 +924,66 @@ async function tooltipObservation(
     copies: [...copies.values()],
     at,
     complete,
+    superseded: current !== details?.native,
     id,
     openingKnown: openings.length > 0 && openings.every(Boolean),
   };
+}
+async function applyReceipt(account: string, at: number, source: string, raw: unknown) {
+  if (source === "fusion") return rememberMutation(account, at, raw);
+  if (
+    source === "sale" &&
+    validPersonalListing(raw) &&
+    raw.copyId &&
+    raw.state === "sold" &&
+    raw.group === "sold" &&
+    Date.parse(raw.endsAt) <= at
+  ) {
+    return rememberMutation(
+      account,
+      Date.parse(raw.endsAt),
+      {
+        cards: [],
+        consumed: [
+          {
+            subjectId: raw.subjectId,
+            copyId: raw.copyId,
+            veil: raw.finish === "veil",
+            fullArt: raw.finish === "fullart",
+          },
+        ],
+        inputsComplete: true,
+      },
+      "sale:" + raw.id,
+    );
+  }
+  const transfer = source === "transfer" ? transferReceipt(raw) : undefined;
+  if (transfer && transfer.handle === account)
+    return rememberMutation(
+      account,
+      at,
+      { cards: transfer.received, consumed: transfer.sent, inputsComplete: true },
+      "transfer:" + transfer.id,
+    );
+  return [];
+}
+async function recordOpening(account: string, raw: unknown, at: number, acquired: boolean) {
+  const cards = parseOpening(raw);
+  if (
+    !cards.length ||
+    new Set(cards.map((c) => c.slot)).size !== cards.length ||
+    new Set(cards.map((c) => c.instanceId.toLowerCase())).size !== cards.length
+  )
+    return [];
+  const ids = await rememberOpening(account, raw, at);
+  if (!acquired || object(raw).state !== "presentation_complete") return ids;
+  const changes = await rememberMutation(
+    account,
+    at,
+    { cards: object(raw).cards, consumed: [], inputsComplete: true },
+    "opening:" + cards[0].openingId.toLowerCase(),
+  );
+  return [...new Set([...changes, ...ids])];
 }
 export function installPricingCollection() {
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -890,8 +998,17 @@ export function installPricingCollection() {
       /^[a-z0-9_]{1,24}$/.test(m.account) &&
       validCardId(m.target?.subjectId)
     ) {
-      void tooltipObservation(m.account, m.target).then(reply, () =>
-        reply(null),
+      void tooltipObservation(m.account, m.target).then(reply, () => reply(null));
+      return true;
+    }
+    if (m?.op === "cachedOpening" && /^[a-z0-9_]{1,24}$/.test(m.account) && listingCopyId(m.id)) {
+      void observedOpening(m.account, m.id).then(reply, () => reply(null));
+      return true;
+    }
+    if (m?.op === "marketSamples" && validCardId(m.id)) {
+      void marketSamples([m.id]).then(
+        ([samples]) => reply(samples),
+        () => reply([]),
       );
       return true;
     }
@@ -909,8 +1026,8 @@ export function installPricingCollection() {
       void Promise.resolve()
         .then(() => rememberSales(m.id, parseHistory(m.raw, m.finish), m.at))
         .then(
-          () => {
-            notify("", [m.id]);
+          (changed) => {
+            if (changed) notify("", [m.id]);
             reply(true);
           },
           () => reply(false),
@@ -930,12 +1047,10 @@ export function installPricingCollection() {
       m.op === "cardResponseObserved"
         ? m.source === "album" && listingCopyId(m.album)
           ? rememberAlbum(m.account, m.album.toLowerCase(), m.at, m.raw)
-          : m.source === "fusion"
-            ? rememberFusion(m.account, m.at, m.raw)
-            : Promise.resolve([])
+          : applyReceipt(m.account, m.at, m.source, m.raw)
         : m.op === "pricingOpeningObserved"
-          ? rememberOpening(m.account, m.raw, m.at)
-          : observe(m.account, m.at, m.detail, m.raw, m.displayed === true);
+          ? recordOpening(m.account, m.raw, m.at, m.acquired === true)
+          : observe(m.account, m.at, m.detail, m.raw, m.displayed === true, m.counts);
     void write.then(
       (ids) => {
         notify(m.account, ids);
@@ -953,16 +1068,18 @@ export interface TestCopy {
 export async function cachedCopies(account: string): Promise<TestCopy[]> {
   const db = await open();
   const rows = await new Promise<CollectionRecord[]>((resolve, reject) => {
-    const req = db
-      .transaction("observed")
-      .objectStore("observed")
-      .index("account")
-      .getAll(account);
+    const req = db.transaction("observed").objectStore("observed").index("account").getAll(account);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+  const counts = new Map(rows.filter((r) => r.ownership).map((r) => [r.subject, r]));
   const details = new Map(
-    rows.filter((r) => r.native).map((r) => [r.subject, r]),
+    rows
+      .filter((r) => r.native)
+      .map((r) => [
+        r.subject,
+        { ...r, native: currentCollectionDetails(r, counts.get(r.subject)) },
+      ]),
   );
   const copies = new Map<string, TestCopy>();
   for (const row of details.values())
@@ -985,8 +1102,7 @@ export async function cachedCopies(account: string): Promise<TestCopy[]> {
     if (existing && detail) {
       for (const [name, value] of Object.entries(row.target)) {
         const field = name as keyof PricingCopy;
-        const detailAt =
-          detail.nativeTimes?.[row.target.copyId + ":" + field] ?? detail.at;
+        const detailAt = detail.nativeTimes?.[row.target.copyId + ":" + field] ?? detail.at;
         if (
           value !== undefined &&
           (existing.target[field] === undefined ||
@@ -998,18 +1114,22 @@ export async function cachedCopies(account: string): Promise<TestCopy[]> {
       continue;
     }
     if (detail && detail.at >= row.at) continue;
+    const count = counts.get(row.subject);
+    if (
+      count?.ownership?.exact &&
+      row.at < count.at &&
+      row.target.copyId &&
+      !count.ownership.ids?.includes(row.key)
+    )
+      continue;
     if (
       !row.target.copyId &&
       detail?.native?.copies.some(
-        (c) =>
-          row.target?.variant &&
-          finishOf(c.variant) === finishOf(row.target.variant),
+        (c) => row.target?.variant && finishOf(c.variant) === finishOf(row.target.variant),
       )
     )
       continue;
     copies.set(key, { target: row.target });
   }
-  return [...copies.values()].sort((a, b) =>
-    a.target.name.localeCompare(b.target.name),
-  );
+  return [...copies.values()].sort((a, b) => a.target.name.localeCompare(b.target.name));
 }

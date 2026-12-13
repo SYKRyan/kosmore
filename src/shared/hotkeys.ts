@@ -76,9 +76,7 @@ export interface Shortcut {
   shift: boolean;
   meta: boolean;
 }
-export type Hotkeys<Id extends string = NavigationId> = Partial<
-  Record<Id, Shortcut>
->;
+export type Hotkeys<Id extends string = NavigationId> = Partial<Record<Id, Shortcut>>;
 export type PinnedAlbumHotkeys = Record<string, Hotkeys<string>>;
 export type ShortcutAction<Id extends string> = {
   id: Id;
@@ -92,10 +90,7 @@ export function validShortcutCode(code: unknown, pack = false): code is string {
       (pack && /^(Arrow(?:Up|Down|Left|Right)|Home|End)$/.test(code)))
   );
 }
-export function shortcutFromEvent(
-  event: KeyboardEvent,
-  pack = false,
-): Shortcut | undefined {
+export function shortcutFromEvent(event: KeyboardEvent, pack = false): Shortcut | undefined {
   if (
     event.isComposing ||
     event.repeat ||
@@ -149,12 +144,16 @@ export function hotkeyConflict(
   for (const account of new Set([...Object.keys(albumHotkeys), ...Object.keys(views)])) {
     const albums = Object.hasOwn(albumHotkeys, account) ? albumHotkeys[account] : {};
     const conflict = checkConflicts(
-      [...Object.entries(albums).map(([id, shortcut]) => ({
-        label: albumNames?.get(id) ?? `Pinned album ${id} (${account})`,
-        shortcut,
-      })), ...(Object.hasOwn(views, account) ? views[account].views : []).map(view => ({
-        label: "Collection View · " + view.name, shortcut: view.shortcut,
-      }))],
+      [
+        ...Object.entries(albums).map(([id, shortcut]) => ({
+          label: albumNames?.get(id) ?? `Pinned album ${id} (${account})`,
+          shortcut,
+        })),
+        ...(Object.hasOwn(views, account) ? views[account].views : []).map((view) => ({
+          label: "Collection View · " + view.name,
+          shortcut: view.shortcut,
+        })),
+      ],
       new Map(used),
     );
     if (conflict) return conflict;
@@ -221,9 +220,7 @@ export function parseHoverTooltipHotkeys(
   return parseBindings(
     value,
     HOVER_TOOLTIP,
-    new Set(
-      [...Object.values(navigation), ...Object.values(pack)].map(shortcutKey),
-    ),
+    new Set([...Object.values(navigation), ...Object.values(pack)].map(shortcutKey)),
     true,
   );
 }
@@ -242,9 +239,7 @@ function parseBindings<Id extends string>(
     const v = raw as Partial<Shortcut>;
     if (
       !validShortcutCode(v.code, pack) ||
-      ![v.ctrl, v.alt, v.shift, v.meta].every(
-        (flag) => typeof flag === "boolean",
-      )
+      ![v.ctrl, v.alt, v.shift, v.meta].every((flag) => typeof flag === "boolean")
     )
       continue;
     const shortcut = {
@@ -268,8 +263,6 @@ export function isTyping(event: KeyboardEvent): boolean {
       (target) =>
         target instanceof HTMLElement &&
         (target.isContentEditable ||
-          target.matches(
-            "input, textarea, select, [role='textbox'], [role='combobox']",
-          )),
+          target.matches("input, textarea, select, [role='textbox'], [role='combobox']")),
     );
 }

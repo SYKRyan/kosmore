@@ -15,8 +15,7 @@ export function object(v: unknown): Obj {
   return v as Obj;
 }
 export function text(v: unknown): string {
-  if (typeof v !== "string")
-    throw new Error("Kosmora returned an unfamiliar text value.");
+  if (typeof v !== "string") throw new Error("Kosmora returned an unfamiliar text value.");
   return v;
 }
 export function count(v: unknown): number {
@@ -65,8 +64,7 @@ export function parseInsights(v: unknown): CardInsights {
     id = subjectId(d.subjectId),
     interest = d.interest ? object(d.interest) : undefined,
     pop = d.popularity ? object(d.popularity) : undefined;
-  if (!Array.isArray(d.copies))
-    throw new Error("Owned copies are unavailable.");
+  if (!Array.isArray(d.copies)) throw new Error("Owned copies are unavailable.");
   const offeredCopies = new Set(
     (Array.isArray(d.trades) ? d.trades : []).flatMap((trade) =>
       trade && typeof trade === "object" && typeof trade.copy === "string"
@@ -85,10 +83,7 @@ export function parseInsights(v: unknown): CardInsights {
     name: text(d.name),
     rarity: text(d.rarity),
     families,
-    interested:
-      interest && typeof interest.count === "number"
-        ? count(interest.count)
-        : null,
+    interested: interest && typeof interest.count === "number" ? count(interest.count) : null,
     readership:
       pop &&
       typeof pop.medianDailyViews === "number" &&
@@ -96,8 +91,7 @@ export function parseInsights(v: unknown): CardInsights {
       pop.medianDailyViews >= 0
         ? pop.medianDailyViews
         : null,
-    readershipSource:
-      pop && typeof pop.source === "string" ? pop.source : undefined,
+    readershipSource: pop && typeof pop.source === "string" ? pop.source : undefined,
     copies: d.copies.map((v) => {
       const c = object(v);
       return {
@@ -105,7 +99,7 @@ export function parseInsights(v: unknown): CardInsights {
         subjectId: id,
         state: text(c.state),
         auctionId: c.auction_id == null ? undefined : uuid(c.auction_id),
-        ...(Object.hasOwn(c,"inAlbum") ? { lockedInAlbum: !!c.inAlbum } : {}),
+        ...(Object.hasOwn(c, "inAlbum") ? { lockedInAlbum: !!c.inAlbum } : {}),
         ...(typeof c.exclusive === "boolean" ? { exclusive: c.exclusive } : {}),
         ...(Array.isArray(d.trades) && typeof c.id === "string"
           ? { inTrade: offeredCopies.has(c.id.toLowerCase()) }
@@ -114,8 +108,7 @@ export function parseInsights(v: unknown): CardInsights {
         ...(typeof c.veil !== "boolean" && !c.fullArt && { finishKnown: false as const }),
         serial: typeof c.serial === "number" ? c.serial : undefined,
         ...(typeof c.numberOne === "boolean" && { numberOne: c.numberOne }),
-        acquiredAt:
-          typeof c.acquired_at === "string" ? c.acquired_at : undefined,
+        acquiredAt: typeof c.acquired_at === "string" ? c.acquired_at : undefined,
       };
     }),
   };
@@ -127,8 +120,7 @@ export function parseHistory(v: unknown, finish: Finish): MarketHistory {
     throw new Error(
       "The market reporting window changed. History is unavailable until the integration is updated.",
     );
-  if (!Array.isArray(p.sales))
-    throw new Error("Market history is unavailable.");
+  if (!Array.isArray(p.sales)) throw new Error("Market history is unavailable.");
   const sales = p.sales.map((v) => {
     const s = object(v);
     return {
@@ -160,17 +152,13 @@ export function parseAlbums(v: unknown): Album[] {
       name: text(a.name),
       items: count(a.items),
       contains: typeof a.contains === "boolean" ? a.contains : undefined,
-      containsCount:
-        typeof a.containsCount === "number"
-          ? count(a.containsCount)
-          : undefined,
+      containsCount: typeof a.containsCount === "number" ? count(a.containsCount) : undefined,
     };
   });
 }
 export function parseReadyPackIds(value: unknown): string[] {
   const { packs } = object(value);
-  if (!Array.isArray(packs))
-    throw new Error("Kosmora returned an unfamiliar pack inventory.");
+  if (!Array.isArray(packs)) throw new Error("Kosmora returned an unfamiliar pack inventory.");
   return [
     ...new Set(
       packs.flatMap((value) => {
@@ -192,7 +180,7 @@ export function parseOpening(v: unknown): OpeningCard[] {
       face = c.card ? object(c.card) : {};
     return {
       openingId: id,
-      ...(typeof c.veil !== "boolean" && !face.fullArt && {finishKnown: false as const}),
+      ...(typeof c.veil !== "boolean" && !face.fullArt && { finishKnown: false as const }),
       ...(typeof c.serial === "number" && Number.isSafeInteger(c.serial) && { serial: c.serial }),
       slot: count(c.slot),
       subjectId: subjectId(c.subjectId),

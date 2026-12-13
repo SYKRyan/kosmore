@@ -1,7 +1,9 @@
 import { compile, evaluate, scriptRun, type ScriptStep } from "./expressions";
 import { functionLibrary, type PricingFunction } from "./pricing-functions";
 import {
-  decimalText, highlightVariables, pricingVariables,
+  decimalText,
+  highlightVariables,
+  pricingVariables,
   functions,
   rarityFields,
   type Catalog,
@@ -10,11 +12,7 @@ import {
   type ScriptVariables,
 } from "./expression-values";
 import { SALE_MINIMUMS, settingMicros, type SaleRarity } from "./sales-prices";
-import {
-  variantMinimums,
-  type MinimumCategory,
-  type PricingPolicy,
-} from "./pricing-policies";
+import { variantMinimums, type MinimumCategory, type PricingPolicy } from "./pricing-policies";
 import type { Settings } from "./types";
 
 import { defaultHighlightColor } from "./highlight-colors";
@@ -31,7 +29,8 @@ group("text", {
   Rarity: "Subject rarity, e.g. Legendary.",
   Finish: "Market finish of this copy: Standard, Shiny, or Full art.",
   State: "Current state of this owned copy.",
-  LastSaleDate: "Matching sale timestamp, or midnight UTC on the daily median date. Unavailable for a #1 without a matching sale.",
+  LastSaleDate:
+    "Matching sale timestamp, or midnight UTC on the daily median date. Unavailable for a #1 without a matching sale.",
   AcquiredAt: "Date and time this copy was acquired (ISO text).",
 });
 group("list", {
@@ -52,18 +51,19 @@ group("boolean", {
   IsAlbumLocked: "This copy is locked in an album.",
   IsInTrade: "This copy is in a trade.",
   IsExclusive: "Exclusive copy.",
-  IsEligibleForDiscount:
-    "Personal listing history meets the configured discount threshold.",
+  IsEligibleForDiscount: "Personal listing history meets the configured discount threshold.",
 });
 for (const [field, rarity] of rarityFields)
   fields[field] = { type: "boolean", description: "True when Card.Rarity is " + rarity + "." };
 group("decimal", {
   Serial: "Serial number of this copy.",
-  OwnedCopyCount: "Total owned copies of this subject. A grouped collection quantity can also prove a comparison such as > 1.",
+  OwnedCopyCount:
+    "Owned copies of this card in the displayed finish. Standard, shiny and full art count separately.",
   Interest: "Players interested in the subject.",
   Readership: "Readership count for the subject.",
   Median: "Median sale price for this finish over 30 days, in Kosmo.",
-  LastSale: "Latest sale for the same finish and #1 status, in Kosmo. A #1 requires a confirmed #1 sale. Ordinary or unknown copies can use the latest populated day's median for this finish.",
+  LastSale:
+    "Latest sale for the same finish and #1 status, in Kosmo. A #1 requires a confirmed #1 sale. Ordinary or unknown copies can use the latest populated day's median for this finish.",
   LowestListed: "Lowest active price for this finish, in Kosmo.",
   LowSale: "Low sale price from market history for this finish, in Kosmo.",
   HighSale: "High sale price from market history for this finish, in Kosmo.",
@@ -75,19 +75,29 @@ group("decimal", {
   DiscountPrice: "Starting price after your configured discount, in Kosmo.",
 });
 export const pricingCatalog: Catalog = {
-  fields: { ...fields, ...pricingVariables }, functions, returns: "decimal", scriptKind: "rule",
+  fields: { ...fields, ...pricingVariables },
+  functions,
+  returns: "decimal",
+  scriptKind: "rule",
 };
 export const highlightCatalog: Catalog = {
-  fields: { ...fields, ...highlightVariables }, functions, returns: "boolean", scriptKind: "rule",
+  fields: { ...fields, ...highlightVariables },
+  functions,
+  returns: "boolean",
+  scriptKind: "rule",
 };
-export function listingSuccessText(source: string, displayed: string, batch: boolean, custom?: string | null) {
+export function listingSuccessText(
+  source: string,
+  displayed: string,
+  batch: boolean,
+  custom?: string | null,
+) {
   if (custom?.trim()) return custom;
-  return batch ? `${source} · ${displayed} Kosmo` : `Starting price set to ${displayed} Kosmo (${source}).`;
+  return batch
+    ? `${source} · ${displayed} Kosmo`
+    : `Starting price set to ${displayed} Kosmo (${source}).`;
 }
-export type FloorSettings = Pick<
-  Settings,
-  "salesCustomMinimumsEnabled" | "salesCustomMinimums"
->;
+export type FloorSettings = Pick<Settings, "salesCustomMinimumsEnabled" | "salesCustomMinimums">;
 export function minimumFor(
   category: MinimumCategory,
   policy: PricingPolicy,
@@ -95,9 +105,7 @@ export function minimumFor(
 ) {
   const override = policy.minimums?.[category];
   if (Object.hasOwn(variantMinimums, category))
-    return (
-      override ?? variantMinimums[category as keyof typeof variantMinimums]
-    );
+    return override ?? variantMinimums[category as keyof typeof variantMinimums];
   const rarity = category as SaleRarity;
   return Math.max(
     SALE_MINIMUMS[rarity],
@@ -107,12 +115,7 @@ export function minimumFor(
         : SALE_MINIMUMS[rarity]),
   );
 }
-function applyFloor(
-  raw: bigint,
-  values: Values,
-  policy: PricingPolicy,
-  settings: FloorSettings,
-) {
+function applyFloor(raw: bigint, values: Values, policy: PricingPolicy, settings: FloorSettings) {
   let applied = raw,
     winner = "";
   const possible: { minimum: bigint; field: string }[] = [];
@@ -130,34 +133,25 @@ function applyFloor(
   else {
     const rarities = Object.keys(SALE_MINIMUMS) as SaleRarity[];
     const lowest = rarities.reduce((a, b) =>
-      minimumFor(a, policy, settings) <= minimumFor(b, policy, settings)
-        ? a
-        : b,
+      minimumFor(a, policy, settings) <= minimumFor(b, policy, settings) ? a : b,
     );
     check(lowest, true, "Rarity");
     if (winner) winner = "Rarity";
     for (const r of rarities) check(r, false, "Rarity");
   }
-  for (const category of Object.keys(
-    variantMinimums,
-  ) as (keyof typeof variantMinimums)[]) {
+  for (const category of Object.keys(variantMinimums) as (keyof typeof variantMinimums)[]) {
     const field = "Is" + category,
       value = values["Card." + field];
     if (value !== false) check(category, value === true, field);
   }
-  const missing = [
-    ...new Set(possible.filter((x) => x.minimum > applied).map((x) => x.field)),
-  ];
+  const missing = [...new Set(possible.filter((x) => x.minimum > applied).map((x) => x.field))];
   if (missing.length)
     return {
-      message:
-        "Cannot determine the minimum without " + missing.join(", ") + ".",
+      message: "Cannot determine the minimum without " + missing.join(", ") + ".",
       price: undefined,
     };
   const label =
-    ({ NumberOne: "#1", FullArt: "Full art" } as Record<string, string>)[
-      winner
-    ] ?? winner;
+    ({ NumberOne: "#1", FullArt: "Full art" } as Record<string, string>)[winner] ?? winner;
   return {
     minimum: winner ? label : undefined,
     message: winner
@@ -172,7 +166,11 @@ function applyFloor(
     price: decimalText(applied),
   };
 }
-export function preparePolicy(policy: PricingPolicy, definitions: PricingFunction[] = [], base = pricingCatalog) {
+export function preparePolicy(
+  policy: PricingPolicy,
+  definitions: PricingFunction[] = [],
+  base = pricingCatalog,
+) {
   const { catalog } = functionLibrary(base, definitions);
   const fields = new Set<string>();
   const rules = policy.rules.map((rule) => {
@@ -237,11 +235,15 @@ export function* runPolicy(
       const v = evaluate(
         compiled.body,
         prepared.catalog,
-        values, run, steps ? step => steps.push(step) : undefined,
+        values,
+        run,
+        steps ? (step) => steps.push(step) : undefined,
       );
       let outcome: string | null = null;
       if (highlights && typeof v === "boolean") {
-        color = v ? variables.HighlightColor ?? prepared.policy.defaultColor ?? defaultHighlightColor : undefined;
+        color = v
+          ? (variables.HighlightColor ?? prepared.policy.defaultColor ?? defaultHighlightColor)
+          : undefined;
         outcome = "Returned " + v;
       } else if (typeof v === "bigint") {
         outcome = "Returned " + decimalText(v) + " Kosmo";
@@ -252,10 +254,7 @@ export function* runPolicy(
         yield {
           index,
           state: "skipped",
-          message:
-            v === undefined
-              ? "No return path"
-              : "Returned an unavailable value",
+          message: v === undefined ? "No return path" : "Returned an unavailable value",
           steps,
         };
         continue;
@@ -281,7 +280,13 @@ export function* runPolicy(
       };
     }
   }
-  if (highlights) return { color, exit, variables, message: color ? "Highlight " + color : "No custom highlight" };
+  if (highlights)
+    return {
+      color,
+      exit,
+      variables,
+      message: color ? "Highlight " + color : "No custom highlight",
+    };
   const current = variables.CurrentPrice;
   return current === null
     ? { exit, variables, message: run.failureReason ?? "No rule returned a price." }

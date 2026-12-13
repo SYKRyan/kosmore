@@ -9,22 +9,43 @@ import { auction } from "../fixtures/auctions";
 import { card, COPY_A, COPY_B, me } from "../fixtures/data";
 import { myListing, myListingPage } from "../fixtures/my-listings";
 
-const withoutListings = <T extends { listings: unknown }>({
-  listings: _listings,
-  ...summary
-}: T) => summary;
+const withoutListings = <T extends { listings: unknown }>({ listings: _listings, ...summary }: T) =>
+  summary;
 
 afterEach(() => vi.restoreAllMocks());
 
 it("opens the displayed most-bid owned auction for the finish using its native ID", async () => {
   const rows = [
-    myListing(1, "42", { state: "open", group: "selling", startPrice: "1", bids: 2, endsAt: "2099-01-01" }),
-    myListing(2, "42", { state: "open", group: "selling", startPrice: "1", bids: 11, endsAt: "2099-01-01" }),
-    myListing(3, "42", { state: "open", group: "selling", startPrice: "2", bids: 15, endsAt: "2099-01-01", veil: true }),
+    myListing(1, "42", {
+      state: "open",
+      group: "selling",
+      startPrice: "1",
+      bids: 2,
+      endsAt: "2099-01-01",
+    }),
+    myListing(2, "42", {
+      state: "open",
+      group: "selling",
+      startPrice: "1",
+      bids: 11,
+      endsAt: "2099-01-01",
+    }),
+    myListing(3, "42", {
+      state: "open",
+      group: "selling",
+      startPrice: "2",
+      bids: 15,
+      endsAt: "2099-01-01",
+      veil: true,
+    }),
   ];
   const detail = card();
   const copies = [COPY_A, COPY_B].map((id, i) => ({
-    ...detail.copies[0], id, auction_id: rows[i].id, veil: false, fullArt: null,
+    ...detail.copies[0],
+    id,
+    auction_id: rows[i].id,
+    veil: false,
+    fullArt: null,
   }));
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     if (input === "/api/me") return Response.json(me);
@@ -34,11 +55,26 @@ it("opens the displayed most-bid owned auction for the finish using its native I
   });
   const client = new GameClient(fetcher);
   const signal = new AbortController().signal;
-  const displayed = { id: "a".repeat(24), finish: "plain" as const, startPrice: "1", endsAt: "2099-01-01", bids: 11 };
-  expect(await client.ownAuctionFor("42", "plain", "fixtureplayer", signal, displayed)).toBe(rows[1].id);
+  const displayed = {
+    id: "a".repeat(24),
+    finish: "plain" as const,
+    startPrice: "1",
+    endsAt: "2099-01-01",
+    bids: 11,
+  };
+  expect(await client.ownAuctionFor("42", "plain", "fixtureplayer", signal, displayed)).toBe(
+    rows[1].id,
+  );
   expect(await client.ownAuctionFor("42", "plain", "fixtureplayer", signal)).toBe(rows[1].id);
-  await expect(client.ownAuctionFor("42", "plain", "fixtureplayer", signal, { ...displayed, startPrice: "42" })).rejects.toThrow("no longer available");
-  await expect(client.ownAuctionFor("42", "plain", "anotherplayer", signal)).rejects.toThrow("account changed");
+  await expect(
+    client.ownAuctionFor("42", "plain", "fixtureplayer", signal, {
+      ...displayed,
+      startPrice: "42",
+    }),
+  ).rejects.toThrow("no longer available");
+  await expect(client.ownAuctionFor("42", "plain", "anotherplayer", signal)).rejects.toThrow(
+    "account changed",
+  );
 });
 
 it("finds the lowest current listing price using bids before starting prices and exact active subjects", async () => {
@@ -66,9 +102,7 @@ it("finds the lowest current listing price using bids before starting prices and
   const summary = await activeAuctionSummary("42", "Card", read);
   expect(summary).toMatchObject({ count: 3, lowestPrice: "12000000" });
   // Only exact-subject, open, unexpired listings are exposed for observation.
-  expect(summary.listings.map((l) => l.id)).toEqual(
-    [1, 5, 6].map((n) => auction(n).id),
-  );
+  expect(summary.listings.map((l) => l.id)).toEqual([1, 5, 6].map((n) => auction(n).id));
   expect(summary.listings[0]).toMatchObject({
     subjectId: "42",
     finish: "plain",
@@ -107,11 +141,7 @@ it("counts exact-card open listings across all pages and finishes without counti
   const read = vi
     .fn()
     .mockResolvedValueOnce({
-      items: [
-        auction(1),
-        auction(2, "43"),
-        auction(3, "42", { state: "sold" }),
-      ],
+      items: [auction(1), auction(2, "43"), auction(3, "42", { state: "sold" })],
       nextOffset: 3,
       total: 99,
     })
@@ -144,9 +174,7 @@ it("returns zero only after a successful complete search", async () => {
     .fn()
     .mockResolvedValueOnce({ items: [auction(1)], nextOffset: 1 })
     .mockRejectedValueOnce(new Error("unavailable"));
-  await expect(countActiveAuctions("42", "Card", read)).rejects.toThrow(
-    "unavailable",
-  );
+  await expect(countActiveAuctions("42", "Card", read)).rejects.toThrow("unavailable");
 });
 it("rejects malformed results and pagination without returning a partial count", async () => {
   for (const page of [
@@ -170,44 +198,42 @@ it("filters elapsed auctions from the Services snapshot and refreshes the tab vi
     expect(input).toBe("/api/me");
     return Response.json({ handle });
   });
-  const send = vi.fn(
-    async ({ requestId }: { requestId: string; account: string }) => ({
-      requestId,
-      ok: true,
-      data: {
-        "42": {
-          stale: false,
-          listings: [],
-          listingsUntil: Date.now() + 300_000,
-          until: Date.now() + 300_000,
-          card: {
-            auctions: [
-              { finish: "plain", price: "10", endsAt: "2000-01-01T00:00:00Z" },
-              { finish: "veil", price: "2", endsAt: "2099-01-01T00:00:00Z" },
-              { finish: "plain", price: "30", bids: 8, endsAt: "2099-01-01T00:00:00Z" },
-              { finish: "plain", price: "20", bids: 1, endsAt: "2099-01-01T00:00:00Z" },
-            ],
-          },
+  const send = vi.fn(async ({ requestId }: { requestId: string; account: string }) => ({
+    requestId,
+    ok: true,
+    data: {
+      "42": {
+        stale: false,
+        listings: [],
+        listingsUntil: Date.now() + 300_000,
+        until: Date.now() + 300_000,
+        card: {
+          auctions: [
+            { finish: "plain", price: "10", endsAt: "2000-01-01T00:00:00Z" },
+            { finish: "veil", price: "2", endsAt: "2099-01-01T00:00:00Z" },
+            { finish: "plain", price: "30", bids: 8, endsAt: "2099-01-01T00:00:00Z" },
+            { finish: "plain", price: "20", bids: 1, endsAt: "2099-01-01T00:00:00Z" },
+          ],
         },
       },
-    }),
-  );
+    },
+  }));
   vi.stubGlobal("chrome", { runtime: { sendMessage: send } });
   try {
     const client = new GameClient(fetcher as typeof fetch);
     await client.account();
     expect(await client.activeAuctions("42", "plain")).toBe(2);
-    expect(client.peekAuction("42", "plain")?.value.lowestListing).toEqual({price: "20", bids: 1});
-    expect(await client.lowestListing("42", "veil")).toEqual({price: "2", bids: undefined});
+    expect(client.peekAuction("42", "plain")?.value.lowestListing).toEqual({
+      price: "20",
+      bids: 1,
+    });
+    expect(await client.lowestListing("42", "veil")).toEqual({ price: "2", bids: undefined });
     expect(await client.activeAuctions("42", "fullart")).toBe(0);
     handle = "SecondPlayer";
     await client.account();
     expect(client.peekAuction("42", "plain")).toBeUndefined();
-    expect(await client.lowestListing("42", "plain")).toEqual({price: "20", bids: 1});
-    expect(send.mock.calls.map(([call]) => call.account)).toEqual([
-      "firstplayer",
-      "secondplayer",
-    ]);
+    expect(await client.lowestListing("42", "plain")).toEqual({ price: "20", bids: 1 });
+    expect(send.mock.calls.map(([call]) => call.account)).toEqual(["firstplayer", "secondplayer"]);
     expect(fetcher).toHaveBeenCalledTimes(2);
   } finally {
     vi.unstubAllGlobals();

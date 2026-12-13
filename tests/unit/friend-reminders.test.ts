@@ -9,18 +9,16 @@ import {
 } from "../../src/shared/friend-reminders";
 afterEach(() => vi.unstubAllGlobals());
 it("keeps account/friend pairs distinct while normalizing handle case", () => {
-  expect(friendReminderKey("Player_A", "Batu")).toBe(
-    friendReminderKey("PLAYER_A", "batu"),
-  );
-  expect(friendReminderKey("Player_A", "batu")).not.toBe(
-    friendReminderKey("Player_B", "batu"),
-  );
+  expect(friendReminderKey("Player_A", "Batu")).toBe(friendReminderKey("PLAYER_A", "batu"));
+  expect(friendReminderKey("Player_A", "batu")).not.toBe(friendReminderKey("Player_B", "batu"));
   expect(() => friendReminderKey("../account", "batu")).toThrow();
 });
 it("normalizes, deduplicates and preserves ordered family tokens", () => {
-  expect(
-    addFamilyTokens(["Pop Singers"], " pop singers, Ships   and Boats\nFish "),
-  ).toEqual(["Pop Singers", "Ships and Boats", "Fish"]);
+  expect(addFamilyTokens(["Pop Singers"], " pop singers, Ships   and Boats\nFish ")).toEqual([
+    "Pop Singers",
+    "Ships and Boats",
+    "Fish",
+  ]);
   expect(() => addFamilyTokens([], "x".repeat(257))).toThrow("256");
   expect(() =>
     addFamilyTokens(
@@ -31,12 +29,8 @@ it("normalizes, deduplicates and preserves ordered family tokens", () => {
 });
 it("does not silently overwrite unsupported or malformed saved data", () => {
   expect(parseFriendReminder(undefined)).toEqual(emptyFriendReminder());
-  expect(() =>
-    parseFriendReminder({ schemaVersion: 2, notes: "keep", families: [] }),
-  ).toThrow();
-  expect(() =>
-    parseFriendReminder({ schemaVersion: 1, notes: "keep", families: [42] }),
-  ).toThrow();
+  expect(() => parseFriendReminder({ schemaVersion: 2, notes: "keep", families: [] })).toThrow();
+  expect(() => parseFriendReminder({ schemaVersion: 1, notes: "keep", families: [42] })).toThrow();
   expect(() =>
     parseFriendReminder({
       schemaVersion: 1,

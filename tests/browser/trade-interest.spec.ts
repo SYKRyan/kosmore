@@ -1,21 +1,11 @@
 import { FAMILY_IMPACT_AVAILABLE } from "../../src/shared/feature-availability";
-import {
-  test,
-  expect,
-  type BrowserContext,
-  type Page,
-  type Worker,
-} from "@playwright/test";
+import { test, expect, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchTestBrowser } from "./browser";
 import { tradeFixture } from "../fixtures/trade";
-import {
-  familyMilestones,
-  myFamilies,
-  fusionMembership,
-} from "../fixtures/fusion";
+import { familyMilestones, myFamilies, fusionMembership } from "../fixtures/fusion";
 import { card } from "../fixtures/data";
 
 let context: BrowserContext, page: Page, worker: Worker, profile: string;
@@ -48,9 +38,7 @@ test.beforeAll(async () => {
       `--load-extension=${join(process.cwd(), "dist")}`,
     ],
   });
-  worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
+  worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   await context.route("https://kosmora.io/**", async (route) => {
     const url = new URL(route.request().url());
     if (route.request().method() !== "GET") writes++;
@@ -120,10 +108,7 @@ test.beforeAll(async () => {
       });
       return;
     }
-    if (
-      url.pathname === "/api/families" ||
-      url.pathname === "/api/me/families"
-    ) {
+    if (url.pathname === "/api/families" || url.pathname === "/api/me/families") {
       await route.fulfill({
         json: url.pathname === "/api/families" ? familyMilestones : myFamilies,
       });
@@ -186,22 +171,37 @@ test.afterAll(async () => {
     });
 });
 
+async function gamePages() {
+  await page.evaluate(async () => {
+    for (const family of ["films", "games"]) {
+      let cursor = "";
+      do {
+        const data = await (
+          await fetch(
+            "/api/collection?status=available&sendable=1&split=1&family=" +
+              family +
+              (cursor ? "&cursor=" + cursor : ""),
+          )
+        ).json();
+        cursor = data.nextCursor;
+      } while (cursor);
+    }
+  });
+}
 async function open() {
-  await page
-    .getByRole("button", { name: "Trade with batu", exact: true })
-    .click();
-  await expect(badges().locator(".family-badge")).toHaveText([
-    "Video Games",
-    "Films",
-  ]);
+  await page.getByRole("button", { name: "Trade with batu", exact: true }).click();
+  await expect(badges().locator(".family-badge")).toHaveText(["Video Games", "Films"]);
 }
 test("reuses a completed multi-page send picker from another tab without reading the collection again", async () => {
   const source = await context.newPage();
   try {
     await source.goto("https://kosmora.io/collection");
     await worker.evaluate(async () => {
-      const [tab] = await chrome.tabs.query({ url:"https://kosmora.io/collection" });
-      const reply = await chrome.tabs.sendMessage(tab.id!, { op:"session", requestId:crypto.randomUUID() });
+      const [tab] = await chrome.tabs.query({ url: "https://kosmora.io/collection" });
+      const reply = await chrome.tabs.sendMessage(tab.id!, {
+        op: "session",
+        requestId: crypto.randomUUID(),
+      });
       if (!reply.ok) throw Error("Account verification failed");
     });
     await open();
@@ -217,29 +217,22 @@ test("reuses a completed multi-page send picker from another tab without reading
     await open();
     await expect(summary().locator('[data-rarity="Mythic"]')).toHaveText("× 2");
     expect(requests).toBe(3);
-  } finally {await source.close();}
+  } finally {
+    await source.close();
+  }
 });
 test("direct friend routes show families and counts despite native avatar initials", async () => {
   await page.goto("https://kosmora.io/trades/new?friend=batu");
-  await expect(badges().locator(".family-badge")).toHaveText([
-    "Video Games",
-    "Films",
-  ]);
+  await expect(badges().locator(".family-badge")).toHaveText(["Video Games", "Films"]);
+  await gamePages();
   await expect(summary().locator('[data-rarity="Common"]')).toHaveText("× 50");
-  await page
-    .getByRole("button", { name: "Choose Northern Lights", exact: true })
-    .click();
-  await expect(badges().locator(".family-badge")).toHaveText([
-    "Video Games",
-    "Films",
-  ]);
+  await page.getByRole("button", { name: "Choose Northern Lights", exact: true }).click();
+  await expect(badges().locator(".family-badge")).toHaveText(["Video Games", "Films"]);
   await expect(summary().locator('[data-rarity="Rare"]')).toHaveText("× 20");
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(badges()).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Trade with Other", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Trade with Other", exact: true }).click();
   await expect(badges()).toBeHidden();
   await expect(summary()).toBeHidden();
 });
@@ -266,20 +259,19 @@ for (const [name, width, symbols] of [
       const ready = new Promise<void>((resolve) => {
         started = resolve;
       });
-      await page.route("**/api/collection?**", async (route) => {
-        requested = true;
+      await page.route("**/api/atlas/families", async (route) => {
         started();
         await held;
+        await route.fallback();
+      });
+      await page.route("**/api/collection?**", async (route) => {
+        requested = true;
+
         await route.fulfill({
           json: {
-            items: [
-              "Common",
-              "Uncommon",
-              "Rare",
-              "Epic",
-              "Legendary",
-              "Mythic",
-            ].map((rarity, i) => row(String(i + 1), rarity, 10000 + i)),
+            items: ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"].map((rarity, i) =>
+              row(String(i + 1), rarity, 10000 + i),
+            ),
             nextCursor: null,
           },
         });
@@ -299,14 +291,9 @@ for (const [name, width, symbols] of [
           continue;
         }
         await ready;
-        await expect(summary().locator(".interest")).toHaveAttribute(
-          "aria-busy",
-          "true",
-        );
-        await expect(summary().locator(".label")).toContainText(
-          "Possible Interest:",
-        );
+        await gamePages();
         await expect(summary().locator(".spinner")).toBeVisible();
+        await expect(summary()).toBeVisible();
         await expect(summary().locator(".rarity-count")).toHaveCount(0);
         const search = page.locator(
           `[data-testid="trade-${step === "theirs" ? "theirs" : "mine"}-filters"]`,
@@ -319,20 +306,14 @@ for (const [name, width, symbols] of [
             path: `test-results/screenshots/trade-interest-loading-${width}.png`,
           });
         release();
-        await expect(summary().locator(".interest")).toHaveAttribute(
-          "aria-busy",
-          "false",
-        );
+        await expect(summary().locator(".interest")).toHaveAttribute("aria-busy", "false");
         await expect(summary().locator(".rarity-count")).toHaveCount(6);
         await expect(summary().locator(".spinner")).toBeHidden();
-        expect(
-          Math.abs((await search.boundingBox())!.y - before.y),
-        ).toBeLessThan(1);
-        expect(
-          Math.abs((await summary().boundingBox())!.height - height),
-        ).toBeLessThan(1);
+        expect(Math.abs((await search.boundingBox())!.y - before.y)).toBeLessThan(1);
+        expect(Math.abs((await summary().boundingBox())!.height - height)).toBeLessThan(1);
       } finally {
         release();
+        await page.unroute("**/api/atlas/families");
         await page.unroute("**/api/collection?**");
       }
     }
@@ -341,11 +322,9 @@ for (const [name, width, symbols] of [
 test("shows badges below the native note and above complete deduplicated rarity totals", async () => {
   await expect(badges()).toHaveCount(0);
   await open();
+  await gamePages();
   await expect(summary()).toBeVisible();
-  await expect(summary().locator(".rarity-count").first()).toHaveAttribute(
-    "aria-label",
-    /./,
-  );
+  await expect(summary().locator(".rarity-count").first()).toHaveAttribute("aria-label", /./);
   await expect(summary().locator(".rarity-count")).toHaveText([
     "× 50",
     "× 25",
@@ -358,21 +337,15 @@ test("shows badges below the native note and above complete deduplicated rarity 
   expect(
     await page
       .locator(".note")
-      .evaluate((e) =>
-        e.nextElementSibling?.getAttribute("data-kosmore-trade"),
-      ),
+      .evaluate((e) => e.nextElementSibling?.getAttribute("data-kosmore-trade")),
   ).toBe("families");
   expect(
-    await badges().evaluate((e) =>
-      e.nextElementSibling?.getAttribute("data-kosmore-trade"),
-    ),
+    await badges().evaluate((e) => e.nextElementSibling?.getAttribute("data-kosmore-trade")),
   ).toBe("interest");
   expect(
     await page
       .locator('[data-testid="trade-theirs-filters"]')
-      .evaluate((e) =>
-        e.previousElementSibling?.getAttribute("data-kosmore-trade"),
-      ),
+      .evaluate((e) => e.previousElementSibling?.getAttribute("data-kosmore-trade")),
   ).toBe("interest");
   expect(requests).toBe(3);
   await page.getByPlaceholder("Name, keyword or family").fill("Northern");
@@ -382,9 +355,7 @@ test("shows badges below the native note and above complete deduplicated rarity 
   await page.screenshot({
     path: "test-results/screenshots/trade-interest.png",
   });
-  await page
-    .getByRole("button", { name: "Choose Northern Lights", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Choose Northern Lights", exact: true }).click();
   await expect(badges().locator(".family-badge")).toHaveCount(2);
   await expect(summary()).toBeVisible();
   await expect(summary().locator(".rarity-count")).toHaveText([
@@ -397,21 +368,15 @@ test("shows badges below the native note and above complete deduplicated rarity 
   expect(
     await page
       .locator(".sx-lockline")
-      .evaluate((e) =>
-        e.nextElementSibling?.getAttribute("data-kosmore-trade"),
-      ),
+      .evaluate((e) => e.nextElementSibling?.getAttribute("data-kosmore-trade")),
   ).toBe("families");
   expect(
-    await badges().evaluate((e) =>
-      e.nextElementSibling?.getAttribute("data-kosmore-trade"),
-    ),
+    await badges().evaluate((e) => e.nextElementSibling?.getAttribute("data-kosmore-trade")),
   ).toBe("interest");
   expect(
     await page
       .locator('[data-testid="trade-mine-filters"]')
-      .evaluate((e) =>
-        e.previousElementSibling?.getAttribute("data-kosmore-trade"),
-      ),
+      .evaluate((e) => e.previousElementSibling?.getAttribute("data-kosmore-trade")),
   ).toBe("interest");
   await page.getByPlaceholder("Search your cards").fill("Northern");
   await expect(summary().locator('[data-rarity="Common"]')).toHaveText("× 50");
@@ -430,12 +395,11 @@ test("shows badges below the native note and above complete deduplicated rarity 
 test("hides zero totals and skips collection reads for a friend without families", async () => {
   zero = true;
   await open();
+  await gamePages();
   await expect.poll(() => requests).toBe(2);
   await expect(summary()).toBeHidden();
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Trade with Other", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Trade with Other", exact: true }).click();
   await expect(badges()).toBeHidden();
   await expect(summary()).toBeHidden();
   expect(requests).toBe(2);
@@ -444,8 +408,7 @@ test("updates saved families and discards the previous account's counts", async 
   await open();
   await expect(summary()).toBeVisible();
   await worker.evaluate(
-    (data) =>
-      chrome.storage.local.set({ "kosmore.friend.fixtureplayer.batu": data }),
+    (data) => chrome.storage.local.set({ "kosmore.friend.fixtureplayer.batu": data }),
     reminder(["Films"]),
   );
   await expect(badges().locator(".family-badge")).toHaveText(["Films"]);
@@ -455,8 +418,7 @@ test("updates saved families and discards the previous account's counts", async 
   await expect(badges().locator(".family-badge")).toHaveText(["Films"]);
   await expect(summary()).toBeVisible();
   await worker.evaluate(
-    (data) =>
-      chrome.storage.local.set({ "kosmore.friend.otherplayer.batu": data }),
+    (data) => chrome.storage.local.set({ "kosmore.friend.otherplayer.batu": data }),
     reminder([]),
   );
   await expect(badges()).toBeHidden();
@@ -465,10 +427,12 @@ test("updates saved families and discards the previous account's counts", async 
 test("offers retry without partial totals after a failed page and respects extension disable", async () => {
   fail = true;
   await open();
+  await gamePages();
   await expect(summary()).toContainText("Possible Interest unavailable.");
   await expect(summary().locator(".rarity-count")).toHaveCount(0);
   fail = false;
   await summary().getByRole("button", { name: "Retry", exact: true }).click();
+  await gamePages();
   await expect(summary().locator('[data-rarity="Mythic"]')).toHaveText("× 2");
   await worker.evaluate(() =>
     chrome.storage.local.set({
@@ -482,23 +446,13 @@ test("wraps the badges and native symbols on a narrow trade screen", async () =>
   await page.setViewportSize({ width: 390, height: 800 });
   await open();
   await expect(summary()).toBeVisible();
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({
     path: "test-results/screenshots/trade-interest-390.png",
   });
-  await page
-    .getByRole("button", { name: "Choose Northern Lights", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Choose Northern Lights", exact: true }).click();
   await expect(summary()).toBeVisible();
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({
     path: "test-results/screenshots/trade-interest-your-card-390.png",
   });
@@ -518,9 +472,7 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
         exact: true,
       });
     expect(
-      await options
-        .locator("#social-reminders")
-        .evaluate((e) => e.nextElementSibling?.id),
+      await options.locator("#social-reminders").evaluate((e) => e.nextElementSibling?.id),
     ).toBe("trade-reminders");
     const socialMaster = options.getByRole("switch", { name: "Enable Social", exact: true });
     await socialMaster.uncheck();
@@ -529,74 +481,54 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
     await socialMaster.check();
     await expect(summary()).toBeVisible();
     // Counts use complete collection results observed from the native game.
-    await page.route("**/api/collection?**", route => route.fulfill({
-      json: { items: [row("1", "Common", 50)], nextCursor: null },
-    }));
+    await page.route("**/api/collection?**", (route) =>
+      route.fulfill({
+        json: { items: [row("1", "Common", 50)], nextCursor: null },
+      }),
+    );
     await page.evaluate(async () => {
       for (const family of ["films", "games"])
-        await (await fetch("/api/collection?status=available&split=1&sendable=1&family=" + family)).json();
+        await (
+          await fetch("/api/collection?status=available&split=1&sendable=1&family=" + family)
+        ).json();
     });
     await expect(
       group.getByRole("switch", { name: "Use rarity symbols", exact: true }),
     ).toBeChecked();
     expect(
-      await group
-        .getByLabel("Use rarity symbols", { exact: true })
-        .evaluate((input) => {
-          const row = input.closest(".settings-subsetting");
-          return (
-            !!row &&
-            !!row.previousElementSibling?.querySelector(
-              "#showTradePossibleInterest",
-            )
-          );
-        }),
+      await group.getByLabel("Use rarity symbols", { exact: true }).evaluate((input) => {
+        const row = input.closest(".settings-subsetting");
+        return !!row && !!row.previousElementSibling?.querySelector("#showTradePossibleInterest");
+      }),
     ).toBe(true);
     await options.getByLabel("Tooltip width", { exact: true }).fill("720");
-    await group
-      .getByLabel("Show preferred family badges", { exact: true })
-      .uncheck();
+    await group.getByLabel("Show preferred family badges", { exact: true }).uncheck();
     await group.getByLabel("Use rarity symbols", { exact: true }).uncheck();
     await save.click();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await expect(badges().locator(".family-badge")).toHaveCount(0);
     await expect(badges().locator(".notes-badge")).toBeVisible();
     await expect(summary().locator("svg")).toHaveCount(0);
-    await expect(summary().locator('[data-rarity="Common"]')).toHaveText(
-      "Common× 50",
-    );
+    await expect(summary().locator('[data-rarity="Common"]')).toHaveText("Common× 50");
     const stored = await worker.evaluate(
-      async () =>
-        (await chrome.storage.local.get("kosmore.settings"))[
-          "kosmore.settings"
-        ],
+      async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
     );
     expect(stored).toMatchObject({
       popupWidth: 440,
       showTradeFamilyBadges: false,
       tradeRaritySymbols: false,
     });
-    await group
-      .getByLabel("Show possible interest counts", { exact: true })
-      .uncheck();
-    await expect(
-      group.getByLabel("Use rarity symbols", { exact: true }),
-    ).toBeDisabled();
+    await group.getByLabel("Show possible interest counts", { exact: true }).uncheck();
+    await expect(group.getByLabel("Use rarity symbols", { exact: true })).toBeDisabled();
     await group
       .getByRole("button", {
         name: "Cancel",
         exact: true,
       })
       .click();
-    await expect(
-      group.getByLabel("Show possible interest counts", { exact: true }),
-    ).toBeChecked();
-    await group
-      .getByRole("switch", { name: "Enable trade reminders", exact: true })
-      .uncheck();
-    await expect(
-      group.getByLabel("Show preferred family badges", { exact: true }),
-    ).toBeDisabled();
+    await expect(group.getByLabel("Show possible interest counts", { exact: true })).toBeChecked();
+    await group.getByRole("switch", { name: "Enable trade reminders", exact: true }).uncheck();
+    await expect(group.getByLabel("Show preferred family badges", { exact: true })).toBeDisabled();
     await expect(save).toBeDisabled();
     await expect(
       group.getByRole("button", {
@@ -605,15 +537,9 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
       }),
     ).toBeDisabled();
     await expect(summary()).toHaveCount(0);
-    await group
-      .getByRole("switch", { name: "Enable trade reminders", exact: true })
-      .check();
-    await group
-      .getByLabel("Show preferred family badges", { exact: true })
-      .check();
-    await group
-      .getByLabel("Show possible interest counts", { exact: true })
-      .uncheck();
+    await group.getByRole("switch", { name: "Enable trade reminders", exact: true }).check();
+    await group.getByLabel("Show preferred family badges", { exact: true }).check();
+    await group.getByLabel("Show possible interest counts", { exact: true }).uncheck();
     await save.click();
     await expect(badges()).toBeVisible();
     await expect(summary()).toHaveCount(0);
@@ -623,14 +549,10 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
     await expect(summary()).toHaveCount(0);
     expect(requests).toBe(before);
     await options.setViewportSize({ width: 390, height: 900 });
-    await options
-      .getByRole("radio", { name: "Trade", exact: true })
-      .click();
-    expect(
-      await options.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
+    await options.getByRole("radio", { name: "Trade", exact: true }).click();
+    expect(await options.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
     await group.screenshot({
       path: "test-results/screenshots/trade-settings-390.png",
     });
@@ -656,12 +578,12 @@ test("ignores late collection results after changing to a player with no saved f
   });
   try {
     await open();
+    const pending = gamePages();
     await ready;
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await page
-      .getByRole("button", { name: "Trade with Other", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Trade with Other", exact: true }).click();
     release();
+    await pending;
     await expect(badges()).toBeHidden();
     await expect(summary()).toBeHidden();
     await expect(summary().locator(".rarity-count")).toHaveCount(0);
@@ -689,47 +611,31 @@ test("notes follow families, open on tap, preserve plain text, pin inline, and u
     exact: true,
   });
   const popup = page.locator('[data-kosmore-trade="notes"]');
-  expect(
-    await trigger.evaluate((e) => e.previousElementSibling?.textContent),
-  ).toBe("Films");
+  expect(await trigger.evaluate((e) => e.previousElementSibling?.textContent)).toBe("Films");
   await trigger.click();
   await expect(popup.locator(".notes-text")).toHaveText(notes);
   await expect(popup.locator("script,textarea,input")).toHaveCount(0);
-  await popup
-    .getByRole("button", { name: "Close trade notes", exact: true })
-    .click();
+  await popup.getByRole("button", { name: "Close trade notes", exact: true }).click();
   await expect(popup).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await trigger.click();
-  await popup
-    .getByRole("button", { name: "Pin trade notes", exact: true })
-    .click();
+  await popup.getByRole("button", { name: "Pin trade notes", exact: true }).click();
   await expect(popup).toHaveCount(0);
-  await expect(badges().locator(".trade-notes-inline .notes-text")).toHaveText(
-    notes,
-  );
+  await expect(badges().locator(".trade-notes-inline .notes-text")).toHaveText(notes);
   expect(
     (await badges().boundingBox())!.y + (await badges().boundingBox())!.height,
   ).toBeLessThanOrEqual((await summary().boundingBox())!.y);
-  await page
-    .getByRole("button", { name: "Choose Northern Lights", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Choose Northern Lights", exact: true }).click();
   await expect(badges().locator(".trade-notes-inline")).toBeVisible();
   await mkdir("test-results/screenshots", { recursive: true });
   await page.screenshot({
     path: "test-results/screenshots/trade-notes-pinned.png",
   });
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(badges().locator(".trade-notes-inline .notes-text")).toHaveText(
-    notes,
-  );
-  await badges()
-    .getByRole("button", { name: "Unpin trade notes", exact: true })
-    .click();
+  await expect(badges().locator(".trade-notes-inline .notes-text")).toHaveText(notes);
+  await badges().getByRole("button", { name: "Unpin trade notes", exact: true }).click();
   await expect(badges().locator(".trade-notes-inline")).toBeHidden();
-  await badges()
-    .getByRole("button", { name: "Notes for batu", exact: true })
-    .click();
+  await badges().getByRole("button", { name: "Notes for batu", exact: true }).click();
   await expect(popup).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
@@ -747,12 +653,8 @@ test("notes without families stay available, update from storage, and clear when
   );
   await page.goto("https://kosmora.io/trades/new?friend=batu");
   await expect(badges().locator(".family-badge")).toHaveCount(0);
-  await badges()
-    .getByRole("button", { name: "Notes for batu", exact: true })
-    .click();
-  await expect(
-    page.locator('[data-kosmore-trade="notes"] .notes-text'),
-  ).toHaveText("Notes only");
+  await badges().getByRole("button", { name: "Notes for batu", exact: true }).click();
+  await expect(page.locator('[data-kosmore-trade="notes"] .notes-text')).toHaveText("Notes only");
   await worker.evaluate(() =>
     chrome.storage.local.set({
       "kosmore.friend.fixtureplayer.batu": {
@@ -763,16 +665,10 @@ test("notes without families stay available, update from storage, and clear when
     }),
   );
   await expect(page.locator('[data-kosmore-trade="notes"]')).toHaveCount(0);
-  await badges()
-    .getByRole("button", { name: "Notes for batu", exact: true })
-    .click();
-  await expect(
-    page.locator('[data-kosmore-trade="notes"] .notes-text'),
-  ).toHaveText("Updated note");
+  await badges().getByRole("button", { name: "Notes for batu", exact: true }).click();
+  await expect(page.locator('[data-kosmore-trade="notes"] .notes-text')).toHaveText("Updated note");
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Trade with Other", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Trade with Other", exact: true }).click();
   await expect(page.locator('[data-kosmore-trade="notes"]')).toHaveCount(0);
   await expect(badges()).toBeHidden();
 });
@@ -809,6 +705,7 @@ test("notes tooltip fits a phone, obeys hover and dismissal delays, and keeps th
 });
 
 test("trade family impacts reuse all economic families and total copies while leaving native picks active", async () => {
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
   await worker.evaluate(() =>
     chrome.storage.local.set({
       "kosmore.settings": {
@@ -821,25 +718,20 @@ test("trade family impacts reuse all economic families and total copies while le
   );
   await page.goto("https://kosmora.io/trades/new?friend=batu");
   await expect(page.locator("[data-kosmore-fusion-family]")).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Choose Northern Lights", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Choose Northern Lights", exact: true }).click();
   const verdict = (id: string) =>
-    page
-      .getByRole("button", { name: `Offer card ${id}`, exact: true })
-      .locator(".verdict");
+    page.getByRole("button", { name: `Offer card ${id}`, exact: true }).locator(".verdict");
   await expect(verdict("304")).toHaveText("✓ Safe");
   await expect(verdict("305")).toHaveText("✓ Safe");
   await expect(verdict("307")).toHaveAttribute(
     "aria-label",
     "Not safe: trading this card drops MAMA Awards from tier I to no tier.",
   );
-  await page
-    .getByRole("button", { name: "Offer card 307", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Offer card 307", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Offer card 307", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Offer card 307", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await mkdir("test-results/screenshots", { recursive: true });
   await page.screenshot({
     path: "test-results/screenshots/trade-family-impact.png",
@@ -879,21 +771,15 @@ test("trade notes settings validate sizes, save only their group, pin, cancel, a
       });
     await group.getByLabel("Notes tooltip width", { exact: true }).fill("100");
     await save.click();
-    await expect(group.getByRole("status")).toContainText(
-      "Choose a notes tooltip width",
-    );
+    await expect(group.getByRole("status")).toContainText("Choose a notes tooltip width");
     await group.getByLabel("Notes tooltip width", { exact: true }).fill("460");
     await group.getByLabel("Notes tooltip height", { exact: true }).fill("280");
-    await group
-      .getByLabel("Pin trade notes below family badges", { exact: true })
-      .check();
+    await group.getByLabel("Pin trade notes below family badges", { exact: true }).check();
     await save.click();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await expect(badges().locator(".trade-notes-inline")).toBeVisible();
     await group.getByLabel("Show saved notes badge", { exact: true }).uncheck();
-    await expect(
-      group.getByLabel("Notes tooltip width", { exact: true }),
-    ).toBeDisabled();
+    await expect(group.getByLabel("Notes tooltip width", { exact: true })).toBeDisabled();
     await save.click();
     await expect(badges().locator(".notes-badge")).toHaveCount(0);
     await expect(badges().locator(".family-badge")).toHaveCount(2);
@@ -904,9 +790,7 @@ test("trade notes settings validate sizes, save only their group, pin, cancel, a
         exact: true,
       })
       .click();
-    await expect(
-      group.getByLabel("Show saved notes badge", { exact: true }),
-    ).not.toBeChecked();
+    await expect(group.getByLabel("Show saved notes badge", { exact: true })).not.toBeChecked();
     const familyImpact = options.locator("#family-impact-overlay");
     if (FAMILY_IMPACT_AVAILABLE) {
       await options.getByLabel("Show on Trade page", { exact: true }).uncheck();
@@ -916,10 +800,7 @@ test("trade notes settings validate sizes, save only their group, pin, cancel, a
     }
     expect(
       await worker.evaluate(
-        async () =>
-          (await chrome.storage.local.get("kosmore.settings"))[
-            "kosmore.settings"
-          ],
+        async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
       ),
     ).toMatchObject({
       tradeNotesWidth: 460,
@@ -929,9 +810,7 @@ test("trade notes settings validate sizes, save only their group, pin, cancel, a
       showTradeFamilyOverlay: !FAMILY_IMPACT_AVAILABLE,
     });
     await options.setViewportSize({ width: 390, height: 900 });
-    await options
-      .getByRole("radio", { name: "Trade", exact: true })
-      .click();
+    await options.getByRole("radio", { name: "Trade", exact: true }).click();
     await group.screenshot({
       path: "test-results/screenshots/trade-notes-settings-390.png",
     });

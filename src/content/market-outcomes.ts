@@ -5,8 +5,7 @@ import { observePage, type PageChanges } from "./page-changes";
 import type { SaleObservationStore } from "./sale-observation-store";
 
 const TILE = "li.mk-pr-tile[data-ended]";
-const AUCTION_ID =
-  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const AUCTION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 export interface TileOutcome {
   auctionId: string;
@@ -16,13 +15,9 @@ export interface TileOutcome {
 }
 
 /** Reads a Market tile whose listing has ended (`data-ended="sold"|"noSale"`). */
-export function readTileOutcome(
-  tile: Element,
-  doc: Document = document,
-): TileOutcome | null {
+export function readTileOutcome(tile: Element, doc: Document = document): TileOutcome | null {
   const ended = tile.getAttribute("data-ended");
-  const outcome =
-    ended === "sold" ? "sold" : ended === "noSale" ? "unsold" : null;
+  const outcome = ended === "sold" ? "sold" : ended === "noSale" ? "unsold" : null;
   if (!outcome) return null;
   const link = tile
     .querySelector<HTMLAnchorElement>('a[href^="/market/"]')
@@ -64,8 +59,7 @@ export class MarketOutcomes {
   scan(changes: PageChanges) {
     if (!this.doc.location.pathname.startsWith("/market")) return;
     const tiles = new Set<Element>();
-    if (changes.full)
-      for (const tile of this.doc.querySelectorAll(TILE)) tiles.add(tile);
+    if (changes.full) for (const tile of this.doc.querySelectorAll(TILE)) tiles.add(tile);
     for (const root of changes.roots) {
       const enclosing = root.closest(TILE);
       if (enclosing) tiles.add(enclosing);

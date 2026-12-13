@@ -1,16 +1,8 @@
 import { beforeEach, it, expect } from "vitest";
-import {
-  cardOverlayTargets,
-  contextKey,
-  resolveCard,
-} from "../../src/kosmora/dom";
+import { cardOverlayTargets, contextKey, resolveCard } from "../../src/kosmora/dom";
 import { face, OPENING } from "../fixtures/data";
 import { batchSellRow, sellPickerTile } from "../fixtures/sell-many";
-import {
-  activityRow,
-  journalRow,
-  marketActivityFixture,
-} from "../fixtures/market-activity";
+import { activityRow, journalRow, marketActivityFixture } from "../fixtures/market-activity";
 beforeEach(() => {
   document.body.innerHTML = "";
   history.replaceState(null, "", "/collection");
@@ -30,7 +22,8 @@ it("reads a grouped quantity only on its own tile in the collection or album's c
     ["/friends/other/collection", "card-grid col-grid-select", undefined],
   ] as const) {
     history.replaceState(null, "", path);
-    document.body.innerHTML = '<ul class="' + grid + '"><li>' + face("1") + "</li><li>" + face("2") + "</li></ul>";
+    document.body.innerHTML =
+      '<ul class="' + grid + '"><li>' + face("1") + "</li><li>" + face("2") + "</li></ul>";
     const [first, second] = document.querySelectorAll(".kc");
     second.insertAdjacentHTML("beforeend", '<span class="chip-count">×3</span>');
     expect(resolveCard(first)?.displayedOwnedMinimum).toBeUndefined();
@@ -71,7 +64,7 @@ it("excludes fusion animation faces from overlays and hover while keeping review
     <div class="fu-stage"><div class="fu-fly">${face("103")}</div></div>
     <ul data-testid="mf-list"><li>${face("104")}</li></ul>
     <div class="fh-grid">${face("105")}</div>`;
-  expect([...cardOverlayTargets().values()].map(card => card.subjectId)).toEqual(["104", "105"]);
+  expect([...cardOverlayTargets().values()].map((card) => card.subjectId)).toEqual(["104", "105"]);
   for (const image of document.querySelectorAll(".mf-peek img,.mf-flight img,.fu-fly img"))
     expect(resolveCard(image)).toBeNull();
   document.querySelector(".mf")!.classList.remove("is-running");
@@ -99,9 +92,7 @@ it("reads copy identifiers from card links without inferring ownership", () => {
 });
 it("enumerates visual cards once while ignoring plain card links and hidden backs", () => {
   document.body.innerHTML = `<a href="/card/42">${face()}</a><a href="/card/99">A history entry</a><div hidden>${face("43")}</div>`;
-  expect([...cardOverlayTargets().values()].map((c) => c.subjectId)).toEqual([
-    "42",
-  ]);
+  expect([...cardOverlayTargets().values()].map((c) => c.subjectId)).toEqual(["42"]);
 });
 it("re-identifies an unlinked recap card when its face is replaced", () => {
   history.replaceState(null, "", `/packs/open?id=${OPENING}&recap=1`);
@@ -124,11 +115,7 @@ it("resolves thumbnails, names and summaries in the three market activity sectio
   ] as const) {
     const root = document.querySelector(`[data-testid='${section}']`)!;
     const link = root.querySelector("a")!;
-    for (const target of [
-      link,
-      root.querySelector("img")!,
-      root.querySelector(".ui-line")!,
-    ]) {
+    for (const target of [link, root.querySelector("img")!, root.querySelector(".ui-line")!]) {
       expect(resolveCard(target)).toMatchObject({
         subjectId: id,
         name,
@@ -139,13 +126,9 @@ it("resolves thumbnails, names and summaries in the three market activity sectio
       expect(resolveCard(target)?.copyId).toBeUndefined();
     }
   }
-  expect(
-    [...cardOverlayTargets().values()].map((context) => context.subjectId),
-  ).toEqual([]);
+  expect([...cardOverlayTargets().values()].map((context) => context.subjectId)).toEqual([]);
   document.body.insertAdjacentHTML("beforeend", face("99", "Ordinary card"));
-  expect(
-    [...cardOverlayTargets().values()].map((context) => context.subjectId),
-  ).toEqual(["99"]);
+  expect([...cardOverlayTargets().values()].map((context) => context.subjectId)).toEqual(["99"]);
 });
 it("does not treat auction IDs or action controls as card identity", () => {
   history.replaceState(null, "", "/market?tab=overview&view=mine");
@@ -190,8 +173,7 @@ it("keeps hidden rows, mystery backs and unrelated decorative cards excluded", (
   document.body.innerHTML = `<div aria-hidden="true">${face()}</div>`;
   expect(resolveCard(document.querySelector("img")!)).toBeNull();
   document.body.innerHTML = activityRow("42", "Mystery card");
-  document.querySelector(".kc-article")!.outerHTML =
-    '<div class="kc-back">Mystery card</div>';
+  document.querySelector(".kc-article")!.outerHTML = '<div class="kc-back">Mystery card</div>';
   expect(resolveCard(document.querySelector(".mk-act-name")!)).toBeNull();
 });
 it("resolves Sell Many picker hit targets and keyboard focus to the underlying face", () => {
@@ -204,18 +186,12 @@ it("resolves Sell Many picker hit targets and keyboard focus to the underlying f
     variant: { veil: true, fullArt: false },
     anchor: document.querySelector(".pick"),
   });
-  expect(resolveCard(document.querySelector(".kc-img")!)?.anchor).toBe(
-    resolveCard(hit)?.anchor,
-  );
+  expect(resolveCard(document.querySelector(".kc-img")!)?.anchor).toBe(resolveCard(hit)?.anchor);
   document.querySelector(".kc-article")!.remove();
   expect(resolveCard(hit)).toBeNull();
 });
 it("resolves shared multi-select overlays outside the Sell picker", () => {
-  for (const path of [
-    "/collection",
-    "/albums/fixture",
-    "/friends/batu/collection",
-  ]) {
+  for (const path of ["/collection", "/albums/fixture", "/friends/batu/collection"]) {
     history.replaceState(null, "", path);
     document.body.innerHTML = `<ul>${sellPickerTile("42", "Northern Lights", "kc-veil")}${sellPickerTile("46", "Andromeda", "kc-fa")}</ul>`;
     const picks = document.querySelectorAll<HTMLElement>(".pick");
@@ -227,12 +203,7 @@ it("resolves shared multi-select overlays outside the Sell picker", () => {
         hit = pick.querySelector("button")!;
       hit.innerHTML = '<span aria-hidden="true">Select</span>';
       hit.setAttribute("aria-pressed", index === 0 ? "true" : "false");
-      for (const target of [
-        pick,
-        hit,
-        hit.firstElementChild!,
-        pick.querySelector("img")!,
-      ])
+      for (const target of [pick, hit, hit.firstElementChild!, pick.querySelector("img")!])
         expect(resolveCard(target)).toMatchObject({
           subjectId: id,
           variant,

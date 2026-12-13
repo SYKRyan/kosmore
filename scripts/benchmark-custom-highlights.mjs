@@ -6,12 +6,10 @@ import { face, me } from "../tests/fixtures/data.ts";
 import { serviceRow } from "../tests/fixtures/services.ts";
 
 const rounds = Number(process.argv[2] ?? 12);
-if (!Number.isInteger(rounds) || rounds < 1)
-  throw new Error("Expected a positive round count");
+if (!Number.isInteger(rounds) || rounds < 1) throw new Error("Expected a positive round count");
 const modes = ["off", "shiny", "market"];
 const scope = process.argv[3] ?? "all";
-if (!["all", "badges", "standalone"].includes(scope))
-  throw new Error("Unknown scenario group");
+if (!["all", "badges", "standalone"].includes(scope)) throw new Error("Unknown scenario group");
 const scenarios = [
   ["collection", true],
   ["album", true],
@@ -33,17 +31,10 @@ try {
     channel: "chromium",
     headless: true,
     viewport: { width: 1000, height: 600 },
-    args: [
-      `--disable-extensions-except=${bundle}`,
-      `--load-extension=${bundle}`,
-    ],
+    args: [`--disable-extensions-except=${bundle}`, `--load-extension=${bundle}`],
   });
-  const worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
-  const version = await worker.evaluate(
-    () => chrome.runtime.getManifest().version,
-  );
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  const version = await worker.evaluate(() => chrome.runtime.getManifest().version);
   const browser = await context.newCDPSession(await context.newPage());
   const browserVersion = (await browser.send("Browser.getVersion")).product;
   await browser.detach();
@@ -51,9 +42,8 @@ try {
   const cdp = await context.newCDPSession(game);
   await cdp.send("Performance.enable");
   const taskMs = async () =>
-    (await cdp.send("Performance.getMetrics")).metrics.find(
-      (m) => m.name === "TaskDuration",
-    ).value * 1000;
+    (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "TaskDuration")
+      .value * 1000;
 
   await worker.evaluate(
     ({ service, row }) => {
@@ -61,12 +51,9 @@ try {
       let state;
       chrome.permissions.contains = async () => true;
       chrome.identity.launchWebAuthFlow = async () =>
-        chrome.identity.getRedirectURL("kosmore-services") +
-        "?code=fixture&state=" +
-        state;
+        chrome.identity.getRedirectURL("kosmore-services") + "?code=fixture&state=" + state;
       globalThis.fetch = async (input, init) => {
-        if (!String(input).startsWith(service + "/"))
-          throw new Error("Unmocked benchmark request");
+        if (!String(input).startsWith(service + "/")) throw new Error("Unmocked benchmark request");
         const path = String(input).slice(service.length);
         const body = init?.body && JSON.parse(String(init.body));
         requests.push({ path, ids: body?.ids ?? [] });
@@ -222,11 +209,7 @@ try {
     await game.waitForTimeout(80);
     const startCpu = await taskMs();
     const tiles = ids.map((id, i) =>
-      face(
-        id,
-        "Card " + id,
-        "kc-rare" + (i % 4 === 0 ? " kc-veil" : ""),
-      ).replace(/<img[^>]*>/, ""),
+      face(id, "Card " + id, "kc-rare" + (i % 4 === 0 ? " kc-veil" : "")).replace(/<img[^>]*>/, ""),
     );
     const html =
       surface === "pack"
@@ -238,15 +221,11 @@ try {
       async ({ surface, mode, badges, html }) => {
         // Use the same frame sampler in every arm, including off. Observe the
         // rendered sale badge and the attribute that applies the card glow.
-        const frame = () =>
-          new Promise((resolve) => requestAnimationFrame(resolve));
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
         async function sample(first, n, action) {
           const start = performance.now();
           await action();
-          const cards = [...document.querySelectorAll("article")].slice(
-            first,
-            first + n,
-          );
+          const cards = [...document.querySelectorAll("article")].slice(first, first + n);
           let firstBadge = null,
             allBadges = null,
             allGlows = null,
@@ -307,9 +286,7 @@ try {
             allBadges,
             allGlows,
             elapsed,
-            p95Frame: frames.sort((a, b) => a - b)[
-              Math.ceil(frames.length * 0.95) - 1
-            ],
+            p95Frame: frames.sort((a, b) => a - b)[Math.ceil(frames.length * 0.95) - 1],
           };
         }
         const open = await sample(0, surface === "pack" ? 20 : 16, async () => {
@@ -318,9 +295,7 @@ try {
           document.querySelector("main").innerHTML = html;
         });
         const scroll =
-          surface === "pack"
-            ? null
-            : await sample(16, 16, () => window.scrollTo(0, 600));
+          surface === "pack" ? null : await sample(16, 16, () => window.scrollTo(0, 600));
         return { open, scroll };
       },
       { surface, mode, badges, html },
@@ -360,27 +335,17 @@ try {
           if (round >= 0) rows.push(row);
         }
       }
-    console.log(
-      round < 0 ? "Warm-up complete" : "Completed round " + (round + 1),
-    );
+    console.log(round < 0 ? "Warm-up complete" : "Completed round " + (round + 1));
     await writeFile(
       join(folder, scope + "-results.json"),
-      JSON.stringify(
-        { version, browserVersion, rounds, latencyMs: 35, rows },
-        null,
-        2,
-      ),
+      JSON.stringify({ version, browserVersion, rounds, latencyMs: 35, rows }, null, 2),
     );
   }
   const median = (values) => {
     const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
     if (!sorted.length) return null;
     const mid = Math.floor(sorted.length / 2);
-    return Number(
-      ((sorted[mid] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2).toFixed(
-        1,
-      ),
-    );
+    return Number(((sorted[mid] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2).toFixed(1));
   };
   const summary = [];
   for (const [surface, badges] of scenarios) {
@@ -388,10 +353,7 @@ try {
       for (const mode of modes) {
         const group = rows.filter(
           (r) =>
-            r.surface === surface &&
-            r.badges === badges &&
-            r.cache === cache &&
-            r.mode === mode,
+            r.surface === surface && r.badges === badges && r.cache === cache && r.mode === mode,
         );
         summary.push({
           surface,

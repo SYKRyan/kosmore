@@ -17,8 +17,7 @@ import type { Finish, MarketHistory } from "../../src/shared/types";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-11-05T12:00:00Z");
-const id = (n: number) =>
-  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const obs = (
   outcome: Observation["outcome"],
   daysAgo = 1,
@@ -32,11 +31,7 @@ const obs = (
 });
 const log = (...entries: Observation[]): Observations =>
   new Map(entries.map((o, i) => [id(i + 1), o]));
-const history = (
-  finish: Finish,
-  auctionIds: string[] = [],
-  complete = true,
-): MarketHistory => ({
+const history = (finish: Finish, auctionIds: string[] = [], complete = true): MarketHistory => ({
   finish,
   days: 30,
   count: auctionIds.length,
@@ -54,9 +49,7 @@ const history = (
 
 it("round-trips the compact stored form and drops malformed or older-format entries", () => {
   const observations = log(obs("sold"), obs("unsold", 2, "veil", "7"));
-  expect(parseObservations(serializeObservations(observations))).toEqual(
-    observations,
-  );
+  expect(parseObservations(serializeObservations(observations))).toEqual(observations);
   expect(
     parseObservations({
       v: 2,
@@ -71,12 +64,7 @@ it("round-trips the compact stored form and drops malformed or older-format entr
       },
     }),
   ).toEqual(
-    new Map([
-      [
-        id(1),
-        { subjectId: "42", finish: "fullart", outcome: "sold", endsAt: NOW },
-      ],
-    ]),
+    new Map([[id(1), { subjectId: "42", finish: "fullart", outcome: "sold", endsAt: NOW }]]),
   );
   for (const bad of [undefined, null, "x", { v: 1, a: {} }, { v: 2 }])
     expect(parseObservations(bad).size).toBe(0);
@@ -97,20 +85,15 @@ it("never downgrades a resolved listing back to open", () => {
   expect(observations.get(id(1))).toEqual(obs("sold", 1));
   expect(recordObservation(observations, id(1), obs("sold", 1))).toBe(false);
   expect(recordObservation(observations, "bad", obs("sold"))).toBe(false);
-  expect(
-    recordObservation(observations, id(2), { ...obs("open"), endsAt: NaN }),
-  ).toBe(false);
+  expect(recordObservation(observations, id(2), { ...obs("open"), endsAt: NaN })).toBe(false);
 });
 
 it("prunes listings older than 35 days and caps the log size, reporting touched days", () => {
   const observations = log(obs("sold", 1), obs("sold", 36));
-  expect(pruneObservations(observations, NOW)).toEqual(
-    new Set([bucketKey(NOW - 36 * DAY)]),
-  );
+  expect(pruneObservations(observations, NOW)).toEqual(new Set([bucketKey(NOW - 36 * DAY)]));
   expect([...observations.keys()]).toEqual([id(1)]);
   const big: Observations = new Map();
-  for (let i = 0; i < 20_005; i++)
-    big.set(id(i), { ...obs("sold"), endsAt: NOW - i });
+  for (let i = 0; i < 20_005; i++) big.set(id(i), { ...obs("sold"), endsAt: NOW - i });
   pruneObservations(big, NOW);
   expect(big.size).toBe(20_000);
   expect(big.has(id(0))).toBe(true);
@@ -128,34 +111,21 @@ it("settles a listing only from conclusive evidence for its own finish", () => {
   const fetched = NOW;
   // A sale proves itself from any finish's history (auction IDs are unique).
   expect(
-    resolveWithHistory(
-      observations,
-      "42",
-      history("fullart", [id(1)], false),
-      fetched,
-    ),
+    resolveWithHistory(observations, "42", history("fullart", [id(1)], false), fetched),
   ).toEqual([id(1)]);
   // A complete Standard history cannot settle a Shiny listing as unsold.
-  expect(
-    resolveWithHistory(observations, "42", history("plain"), fetched),
-  ).toEqual([id(3)]);
+  expect(resolveWithHistory(observations, "42", history("plain"), fetched)).toEqual([id(3)]);
   expect(observations.get(id(2))!.outcome).toBe("open");
   expect(observations.get(id(3))!.outcome).toBe("unsold");
   // Just ended (inside the 10-minute margin) and other cards stay open.
   expect(observations.get(id(4))!.outcome).toBe("open");
   expect(observations.get(id(5))!.outcome).toBe("open");
   // An incomplete Shiny history cannot prove "no sale"; a complete one can.
-  expect(
-    resolveWithHistory(observations, "42", history("veil", [], false), fetched),
-  ).toEqual([]);
-  expect(
-    resolveWithHistory(observations, "42", history("veil"), fetched),
-  ).toEqual([id(2)]);
+  expect(resolveWithHistory(observations, "42", history("veil", [], false), fetched)).toEqual([]);
+  expect(resolveWithHistory(observations, "42", history("veil"), fetched)).toEqual([id(2)]);
   // A history fetched before the listing ended proves nothing.
   const late = log(obs("open", 0.001, "plain"));
-  expect(resolveWithHistory(late, "42", history("plain"), NOW - DAY)).toEqual(
-    [],
-  );
+  expect(resolveWithHistory(late, "42", history("plain"), NOW - DAY)).toEqual([]);
 });
 
 it("reports each card's own rate per finish over 30 days, ignoring other cards", () => {
@@ -188,12 +158,9 @@ it("combines stale daily counts and observations without counting the same marke
     { day: "2026-11-04", count: 3, low: "1", median: "2", high: "3" },
     { day: "2026-10-01", count: 50, low: "1", median: "2", high: "3" },
   ];
-  const result = saleRates(
-    log(obs("sold"), obs("unsold"), obs("open", -1)),
-    "42",
-    NOW,
-    { plain: { history: h, open: 2 } },
-  );
+  const result = saleRates(log(obs("sold"), obs("unsold"), obs("open", -1)), "42", NOW, {
+    plain: { history: h, open: 2 },
+  });
   expect(result.plain).toEqual({ sold: 3, total: 6, percent: 50 });
 });
 
@@ -204,9 +171,7 @@ function memoryStorage(initial: Record<string, unknown> = {}) {
       structuredClone(
         keys === null
           ? data
-          : Object.fromEntries(
-              keys.filter((k) => k in data).map((k) => [k, data[k]]),
-            ),
+          : Object.fromEntries(keys.filter((k) => k in data).map((k) => [k, data[k]])),
       ),
     ),
     set: vi.fn(async (items: Record<string, unknown>) => {
@@ -261,9 +226,7 @@ it("saves only the days that changed, without dropping entries from other tabs",
     // Other tabs' changes arrive per day.
     store.external({
       [older]: {
-        newValue: serializeObservations(
-          new Map([[id(60), { ...obs("sold", 3, "plain", "7") }]]),
-        ),
+        newValue: serializeObservations(new Map([[id(60), { ...obs("sold", 3, "plain", "7") }]])),
       },
       "kosmore.settings": { newValue: {} },
     });
@@ -286,9 +249,7 @@ it("rewrites the day a listing leaves when its end time moves", async () => {
     store.record(id(1), { ...obs("sold"), endsAt: NOW });
     await vi.advanceTimersByTimeAsync(3_500);
     expect(data[bucketKey(NOW + DAY)]).toBeUndefined();
-    expect(parseObservations(data[bucketKey(NOW)]).get(id(1))!.outcome).toBe(
-      "sold",
-    );
+    expect(parseObservations(data[bucketKey(NOW)]).get(id(1))!.outcome).toBe("sold");
   } finally {
     vi.useRealTimers();
   }

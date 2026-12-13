@@ -1,3 +1,13 @@
+import { transferReceipt } from "./shared/transfer-receipt";
+import { decoded, observeXHR, relayDiagnostics, type PageResponse } from "./page-response";
+import {
+  RELAY_LIMIT,
+  gameFacts,
+  RELAY_FACTS,
+  FACT_PATHS,
+  ALBUM_WRITE,
+  type FactMessage,
+} from "./shared/game-observations";
 import { validCardId } from "./shared/services";
 import { parseOpening } from "./kosmora/contracts";
 import { salesTargets } from "./kosmora/sales";
@@ -7,21 +17,7 @@ import {
   listingSubjectId,
   saleSubjects,
 } from "./kosmora/listing-capture";
-/**
- * KosMore page-world relay, installed by src/page-hook.ts (MAIN world, document_start).
- *
- * Kosmora's auction search never reports listings that ended unsold, so the Sale
- * Rate stat needs to see the listings the game shows you. Fusion family impact
- * needs the recipes and cards the Fusion page loads. This script passes copies of
- * the game's own successful `GET /api/auctions`, `GET /api/auctions/{id}`,
- * `GET /api/fusion`, `GET /api/fusion/cards`, `GET /api/families`, and
- * `GET /api/vortex/lobby` responses to
- * the content script. Native batch reads and draft updates also pass selection
- * identities only, so family checks include filtered-out entries. Successful
- * native single/batch listing submissions also
- * emit an invalidation-only notification, without their request body or prices.
- * The observer sends no requests and returns the page's response untouched.
- */
+// Page-world observer only. Never initiate, replace or retry a game request.
 import {
   RELAY_BUFFER,
   RELAY_ALBUMS,
@@ -62,7 +58,11 @@ export function installPageRelay(win: Window = window) {
   if (win.__kosmoreRelay) return;
   win.__kosmoreRelay = true;
   const original = win.fetch;
+  const local = (res: PageResponse) => !res.url || new URL(res.url).origin === win.location.origin;
+  const usable = (res: PageResponse) => res.ok && local(res);
   const buffer: (
+    | FactMessage
+    | { type: typeof RELAY_LIMIT; retry: string | null; at: number }
     | RelayMessage
     | AlbumRelayMessage
     | ListingChangedMessage
@@ -82,18 +82,33 @@ export function installPageRelay(win: Window = window) {
     while (subjects.size > 1000) subjects.delete(subjects.keys().next().value!);
   };
   const decodingSubjects = new Set<Promise<unknown>>();
-  function decodeSource(response: Response) {
-    const decoding = response.clone().json();
+  function decodeSource(response: PageResponse) {
+    const decoding = decoded(response);
     decodingSubjects.add(decoding);
-    void decoding
-      .finally(() => decodingSubjects.delete(decoding))
-      .catch(() => {});
+    void decoding.finally(() => decodingSubjects.delete(decoding)).catch(() => {});
     return decoding;
   }
   let ready = false;
   let preferences: RelayPreferences | undefined;
+  let reportedFailed = 0,
+    reportedInvalid = 0,
+    diagnosticTimer = 0;
+  const report = () => {
+    if (!preferences?.diagnostics || diagnosticTimer) return;
+    diagnosticTimer = win.setTimeout(() => {
+      diagnosticTimer = 0;
+      const failed = relayDiagnostics.failed - reportedFailed,
+        invalid = relayDiagnostics.invalid - reportedInvalid;
+      if (!failed && !invalid) return;
+      reportedFailed += failed;
+      reportedInvalid += invalid;
+      win.postMessage({ type: "kosmore.observationCounts", failed, invalid }, win.location.origin);
+    }, 300);
+  };
   const send = (
     message:
+      | FactMessage
+      | { type: typeof RELAY_LIMIT; retry: string | null; at: number }
       | RelayMessage
       | AlbumRelayMessage
       | ListingChangedMessage
@@ -104,6 +119,8 @@ export function installPageRelay(win: Window = window) {
   ) => win.postMessage(message, win.location.origin);
   const relay = (
     message:
+      | FactMessage
+      | { type: typeof RELAY_LIMIT; retry: string | null; at: number }
       | RelayMessage
       | AlbumRelayMessage
       | ListingChangedMessage
@@ -115,7 +132,10 @@ export function installPageRelay(win: Window = window) {
     if (ready) send(message);
     else {
       buffer.push(message);
-      if (buffer.length > RELAY_BUFFER) buffer.shift();
+      if (buffer.length > RELAY_BUFFER) {
+        buffer.shift();
+        relayDiagnostics.dropped++;
+      }
     }
   };
   win.addEventListener("message", (event) => {
@@ -126,6 +146,7 @@ export function installPageRelay(win: Window = window) {
     )
       return;
     preferences = event.data.preferences;
+    report();
     if (ready) return;
     ready = true;
     for (const item of buffer.splice(0))
@@ -160,71 +181,269 @@ export function installPageRelay(win: Window = window) {
         win.location.pathname === "/market/sell/batch"
       ) {
         const url = new URL(input.url);
-        if (
-          url.origin === win.location.origin &&
-          url.pathname === "/api/market/sell-draft"
-        )
+        if (url.origin === win.location.origin && url.pathname === "/api/market/sell-draft")
           draftRequest = input.clone();
       }
     } catch {}
     const response = original.apply(this, args);
+    dispatch(args, response, submittedAt, listingRequest, draftRequest);
+    return response;
+  } as typeof fetch;
+  observeXHR(win, (url, method, body, response, at) =>
+    dispatch([url.href, { method, body }], Promise.resolve(response), at),
+  );
+  function dispatch(
+    args: Parameters<typeof fetch>,
+    response: Promise<PageResponse>,
+    submittedAt: number,
+    listingRequest?: Request,
+    draftRequest?: Request,
+  ) {
     try {
       const [input, init] = args;
-      const url = new URL(
-        input instanceof Request ? input.url : String(input),
-        win.location.href,
-      );
+      const url = new URL(input instanceof Request ? input.url : String(input), win.location.href);
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
+      if (url.origin !== win.location.origin || !url.pathname.startsWith("/api/")) return;
+      const fact = method === "GET" && FACT_PATHS.includes(url.pathname);
+      const albumWrite = ALBUM_WRITE.exec(url.pathname);
+      if (fact || (albumWrite && (method === "POST" || method === "DELETE"))) {
+        void response
+          .then(async (res) => {
+            if (!usable(res)) return;
+            if (albumWrite) {
+              let subject = albumWrite[2];
+              if (method === "POST" && typeof init?.body === "string") {
+                const ids = JSON.parse(init.body)?.subjectIds;
+                if (Array.isArray(ids) && ids.length === 1 && validCardId(String(ids[0])))
+                  subject = String(ids[0]);
+              }
+              const reply =
+                res.status === 204 ? undefined : await decoded(res).catch(() => undefined);
+              relay({
+                type: RELAY_FACTS,
+                path: url.pathname,
+                startedAt: submittedAt,
+                data: {
+                  subject,
+                  added: reply?.added,
+                  removed:
+                    method === "DELETE" &&
+                    (res.status === 204 || !!reply?.copyId || reply?.removed === true),
+                },
+              });
+            } else {
+              const data = gameFacts(url.href, await decoded(res));
+              if (data)
+                relay({
+                  type: RELAY_FACTS,
+                  path: url.pathname + (url.pathname === "/api/me/families" ? url.search : ""),
+                  data,
+                  startedAt: submittedAt,
+                });
+            }
+          })
+          .catch(() => {
+            relayDiagnostics.invalid++;
+          });
+      }
+      if (
+        !fact &&
+        !albumWrite &&
+        !CARD_FEED_PATH.test(url.pathname) &&
+        !RELAY_PATH.test(url.pathname) &&
+        !LISTING_WRITES.test(url.pathname) &&
+        ![
+          "/api/albums",
+          "/api/me",
+          "/api/packs/inventory",
+          "/api/market/sell-draft",
+          "/api/fusion/mass",
+        ].includes(url.pathname) &&
+        !url.pathname.startsWith("/api/albums/")
+      )
+        relayDiagnostics.unknown++;
+      void response.then(
+        (res) => {
+          if (!usable(res)) relayDiagnostics.failed++;
+          report();
+          if (res.status === 429 && local(res))
+            relay({
+              type: RELAY_LIMIT,
+              retry: res.headers?.get("Retry-After") ?? null,
+              at: Date.now(),
+            });
+        },
+        () => {
+          relayDiagnostics.failed++;
+          report();
+        },
+      );
       const copySubject = CARD_DETAILS_PATH.exec(url.pathname)?.[1];
       const album = /^\/api\/albums\/([a-f0-9-]{36})$/i.exec(url.pathname)?.[1];
-      if (album && method === "GET" && url.origin === win.location.origin &&
-          win.location.pathname === "/albums/" + album) {
-        void response.then(async res => {
-          if (!res.ok) return;
-          const view = await res.clone().json();
-          if (view?.id !== album || !Array.isArray(view.items)) return;
-          const ids = view.items.map((item: { card?: { subjectId?: unknown } } | null) => item?.card?.subjectId);
-          relay({ type: RELAY_ALBUMS, album, data: ids, startedAt: submittedAt, confirmedAt: Date.now(),
-            page: { items: view.items, cursor: url.searchParams.get("cursor") ?? "", next: view.nextCursor ?? null,
-              owner: view.owner?.handle ?? view.ownerHandle ?? view.owner } });
-        }).catch(() => {});
+      if (
+        album &&
+        method === "GET" &&
+        url.origin === win.location.origin &&
+        win.location.pathname === "/albums/" + album
+      ) {
+        void response
+          .then(async (res) => {
+            if (!usable(res)) return;
+            const view = await decoded(res);
+            if (view?.id !== album || !Array.isArray(view.items)) return;
+            const ids = view.items.map(
+              (item: { card?: { subjectId?: unknown } } | null) => item?.card?.subjectId,
+            );
+            relay({
+              type: RELAY_ALBUMS,
+              album,
+              data: ids,
+              startedAt: submittedAt,
+              confirmedAt: Date.now(),
+              page: {
+                items: view.items,
+                cursor: url.searchParams.get("cursor") ?? "",
+                next: view.nextCursor ?? null,
+                owner: view.owner?.handle ?? view.ownerHandle ?? view.owner,
+              },
+            });
+          })
+          .catch(() => {});
       }
-      if (method === "GET" && url.origin === win.location.origin && url.pathname === "/api/albums" &&
-          (!url.search || /^\?contains=\d+$/.test(url.search))) {
-        void response.then(async res => {
-          if (res.ok) relay({ type: RELAY_ALBUMS, data: await res.clone().json(),
-            subject: url.searchParams.get("contains") ?? undefined, startedAt: submittedAt, confirmedAt: Date.now() });
-        }).catch(() => {});
+      if (
+        method === "GET" &&
+        url.origin === win.location.origin &&
+        url.pathname === "/api/albums" &&
+        (!url.search || /^\?contains=\d+$/.test(url.search))
+      ) {
+        void response
+          .then(async (res) => {
+            if (usable(res))
+              relay({
+                type: RELAY_ALBUMS,
+                data: await decoded(res),
+                subject: url.searchParams.get("contains") ?? undefined,
+                startedAt: submittedAt,
+                confirmedAt: Date.now(),
+              });
+          })
+          .catch(() => {});
       }
-      const policyResponse = !!copySubject || CARD_PRICES_PATH.test(url.pathname) ||
-        AUCTION_DETAILS_PATH.test(url.pathname) || url.pathname === "/api/me/auctions" || url.pathname === "/api/collection";
+      if (
+        ["POST", "PATCH", "PUT"].includes(method) &&
+        /^\/api\/(?:gifts?|trades?)(?:\/|$)/.test(url.pathname)
+      ) {
+        void response
+          .then(async (res) => {
+            if (!usable(res) || res.status === 204) return;
+            const receipt = transferReceipt(await decoded(res));
+            if (receipt)
+              relay({
+                type: RELAY_FACTS,
+                path: "/api/transfer-receipt",
+                startedAt: submittedAt,
+                data: receipt,
+              });
+          })
+          .catch(() => {
+            relayDiagnostics.invalid++;
+          });
+      }
+      const trade = /^\/api\/trades?(?:\/|$)/.test(url.pathname);
+      const policyResponse =
+        trade ||
+        url.pathname === "/api/fusion/cards" ||
+        !!copySubject ||
+        CARD_PRICES_PATH.test(url.pathname) ||
+        AUCTION_DETAILS_PATH.test(url.pathname) ||
+        url.pathname === "/api/me/auctions" ||
+        url.pathname === "/api/collection";
       const keepObservation = () => policyResponse && preferences?.pricingCollection === true;
       const trackCopies = copySubject && preferences?.listingPrices !== false;
-      const collectionGrid = method === "GET" && url.origin === win.location.origin &&
-        url.pathname === "/api/collection" && /^\/collection\/?$/.test(win.location.pathname) && url.searchParams.get("sendable") !== "1";
-      if (collectionGrid && (!ready || preferences?.pricingCollection)) {
+      const collectionGrid =
+        method === "GET" &&
+        url.origin === win.location.origin &&
+        url.pathname === "/api/collection" &&
+        /^\/collection\/?$/.test(win.location.pathname) &&
+        url.searchParams.get("sendable") !== "1";
+      if (collectionGrid) {
+        // Preserve pagination evidence even for a final empty page. A missing
+        // cursor property is different from an explicit end-of-results marker.
+        const gridPage = (data: { items: unknown[]; nextCursor?: unknown; hasMore?: unknown }) => ({
+          items: data.items.map((value) => {
+            if (!value || typeof value !== "object" || !("card" in value)) return null;
+            const { card, quantity, available, copy, veil, oneCopy, serial, numberOne } =
+              value as Record<string, unknown>;
+            if (!card || typeof card !== "object") return null;
+            const face = card as Record<string, unknown>;
+            return {
+              card: {
+                subjectId: face.subjectId,
+                name: face.name,
+                rarity: face.rarity,
+                fullArt: !!face.fullArt,
+                numberOne: face.numberOne,
+              },
+              quantity,
+              available,
+              copy,
+              veil,
+              oneCopy,
+              serial,
+              numberOne,
+            };
+          }),
+          nextCursor: data.nextCursor,
+          hasMore: data.hasMore,
+        });
         // Observe the game's own decode. Cloning and parsing the first page a
         // second time competes with collection paint on large grids.
-        void response.then(res => {
-          if (!res.ok) return;
-          const json = res.json;
-          res.json = function () {
-            const parsed = json.call(this);
-            void parsed.then(data => {
-              const deliver = () => {
-                if (!preferences?.pricingCollection || !Array.isArray(data?.items)) return;
-                const items = data.items.filter((item: {quantity?:number; available?:number; oneCopy?:boolean} | null) =>
-                  item && ((item.quantity ?? item.available ?? 0) > 0 || item.oneCopy === true));
-                if (items.length) relay({type:RELAY_CARDS,path:url.pathname + url.search,ids:[],startedAt:submittedAt,data:{items}});
-              };
-              if (ready) win.setTimeout(deliver,0);
-              else {buffer.push(deliver);if(buffer.length>RELAY_BUFFER)buffer.shift();}
-            }).catch(()=>{});
-            return parsed;
-          };
-        }).catch(()=>{});
+        void response
+          .then(async (res) => {
+            if (!usable(res)) return;
+            if (!res.clone) {
+              const data = await decoded(res);
+              if (Array.isArray(data?.items))
+                relay({
+                  type: RELAY_CARDS,
+                  path: url.pathname + url.search,
+                  ids: [],
+                  startedAt: submittedAt,
+                  data: gridPage(data),
+                });
+              return;
+            }
+            const json = res.json;
+            res.json = function () {
+              const parsed = json.call(this);
+              void parsed
+                .then((data) => {
+                  const deliver = () => {
+                    if (!preferences?.pricingCollection || !Array.isArray(data?.items)) return;
+                    relay({
+                      type: RELAY_CARDS,
+                      path: url.pathname + url.search,
+                      ids: [],
+                      startedAt: submittedAt,
+                      data: gridPage(data),
+                    });
+                  };
+                  if (ready) win.setTimeout(deliver, 0);
+                  else {
+                    buffer.push(deliver);
+                    if (buffer.length > RELAY_BUFFER) {
+                      buffer.shift();
+                      relayDiagnostics.dropped++;
+                    }
+                  }
+                })
+                .catch(() => {});
+              return parsed;
+            };
+          })
+          .catch(() => {});
       }
       if (
         method === "POST" &&
@@ -232,30 +451,42 @@ export function installPageRelay(win: Window = window) {
         (url.pathname === "/api/fusion/mass" || url.pathname === "/api/fusion") &&
         (!ready || preferences?.servicesCards || preferences?.pricingCollection)
       ) {
-        void response.then(async (res) => {
-          if (!res.ok || (ready && !preferences?.servicesCards && !preferences?.pricingCollection)) return;
-          const data = await res.clone().json();
-          const cards = data?.cards ?? (data?.card ? [data.card] : undefined);
-          if (!Array.isArray(cards)) return;
-          const ids = new Set<string>();
-          for (const row of cards) {
-            const subject = row?.subjectId ?? row?.card?.subjectId;
-            const id = Number.isSafeInteger(subject) ? String(subject) : subject;
-            if (validCardId(id)) ids.add(id);
-          }
-          const results = [...ids];
-          // The haul initially renders only its first twelve new cards.
-          for (let i = 0; i < Math.max(1, results.length); i += 500)
-            relay({
-              type: RELAY_FUSION_RESULTS,
-              ids: results.slice(i, i + 500),
-              ...(i === 0 && {startedAt: submittedAt, result: { cards, consumed: Array.isArray(data.consumed) ? data.consumed : [],
-                inputsComplete: Array.isArray(data.consumed) }}),
-            });
-        }).catch(() => {});
+        void response
+          .then(async (res) => {
+            if (
+              !usable(res) ||
+              (ready && !preferences?.servicesCards && !preferences?.pricingCollection)
+            )
+              return;
+            const data = await decoded(res);
+            const cards = data?.cards ?? (data?.card ? [data.card] : undefined);
+            if (!Array.isArray(cards)) return;
+            const ids = new Set<string>();
+            for (const row of cards) {
+              const subject = row?.subjectId ?? row?.card?.subjectId;
+              const id = Number.isSafeInteger(subject) ? String(subject) : subject;
+              if (validCardId(id)) ids.add(id);
+            }
+            const results = [...ids];
+            // The haul initially renders only its first twelve new cards.
+            for (let i = 0; i < Math.max(1, results.length); i += 500)
+              relay({
+                type: RELAY_FUSION_RESULTS,
+                ids: results.slice(i, i + 500),
+                ...(i === 0 && {
+                  startedAt: submittedAt,
+                  result: {
+                    cards,
+                    consumed: Array.isArray(data.consumed) ? data.consumed : [],
+                    inputsComplete: Array.isArray(data.consumed),
+                  },
+                }),
+              });
+          })
+          .catch(() => {});
       }
       if (
-        method === "GET" &&
+        (method === "GET" || (trade && ["POST", "PUT", "PATCH", "DELETE"].includes(method))) &&
         url.origin === win.location.origin &&
         CARD_FEED_PATH.test(url.pathname) &&
         !collectionGrid &&
@@ -264,28 +495,19 @@ export function installPageRelay(win: Window = window) {
         void response
           .then(async (res) => {
             if (
-              !res.ok ||
+              !usable(res) ||
               (ready && !preferences?.servicesCards && !trackCopies && !keepObservation())
             )
               return;
             const ownListings =
-              AUCTION_DETAILS_PATH.test(url.pathname) ||
-              url.pathname === "/api/me/auctions";
-            const data =
-              trackCopies || ownListings
-                ? await decodeSource(res)
-                : await res.clone().json();
+              AUCTION_DETAILS_PATH.test(url.pathname) || url.pathname === "/api/me/auctions";
+            if (res.status === 204) return;
+            const data = trackCopies || ownListings ? await decodeSource(res) : await decoded(res);
             if (ownListings) {
-              const rows = Array.isArray(data?.items)
-                ? data.items
-                : [data?.auction];
+              const rows = Array.isArray(data?.items) ? data.items : [data?.auction];
               for (const row of rows) {
                 const subject = listingSubjectId(row?.card?.subjectId);
-                if (
-                  row?.yours === true &&
-                  typeof row.id === "string" &&
-                  subject
-                )
+                if (row?.yours === true && typeof row.id === "string" && subject)
                   auctionSubjects.set(row.id.toLowerCase(), subject);
               }
               if (Array.isArray(data?.relistAll?.items))
@@ -309,10 +531,7 @@ export function installPageRelay(win: Window = window) {
             ) {
               for (const copy of data.copies)
                 if (typeof copy?.auction_id === "string")
-                  auctionSubjects.set(
-                    copy.auction_id.toLowerCase(),
-                    copySubject,
-                  );
+                  auctionSubjects.set(copy.auction_id.toLowerCase(), copySubject);
               rememberSubjects({
                 items: data.copies.map((copy: { id?: unknown }) => ({
                   ...copy,
@@ -329,21 +548,20 @@ export function installPageRelay(win: Window = window) {
               CARD_DETAILS_PATH.test(url.pathname) ||
               (preferences?.listingPrices !== false &&
                 AUCTION_DETAILS_PATH.test(url.pathname) &&
-                (data as { auction?: { yours?: boolean } } | null)?.auction
-                  ?.yours === true) ||
+                (data as { auction?: { yours?: boolean } } | null)?.auction?.yours === true) ||
               CARD_PRICES_PATH.test(url.pathname) ||
-              ["/api/fusion/copies", "/api/me/auctions"].includes(
-                url.pathname,
-              ) ||
+              ["/api/fusion/cards", "/api/me/auctions"].includes(url.pathname) ||
               (url.pathname === "/api/collection" &&
-                (url.searchParams.get("sendable") === "1" || !ready || preferences?.pricingCollection));
+                (url.searchParams.get("sendable") === "1" ||
+                  !ready ||
+                  preferences?.pricingCollection));
             if (!ids.length && !needsNativeData) return;
             const deliver = () => {
               if (!preferences?.servicesCards && !keepObservation()) return;
               for (let start = 0; start < Math.max(1, ids.length); start += 500)
                 relay({
                   type: RELAY_CARDS,
-                  path: url.pathname + url.search,
+                  path: trade ? url.pathname : url.pathname + url.search,
                   ids: ids.slice(start, start + 500),
                   startedAt: submittedAt,
                   ...(needsNativeData && start === 0 && { data }),
@@ -352,7 +570,10 @@ export function installPageRelay(win: Window = window) {
             if (ready) deliver();
             else {
               buffer.push(deliver);
-              if (buffer.length > RELAY_BUFFER) buffer.shift();
+              if (buffer.length > RELAY_BUFFER) {
+                buffer.shift();
+                relayDiagnostics.dropped++;
+              }
             }
           })
           .catch(() => {});
@@ -360,21 +581,21 @@ export function installPageRelay(win: Window = window) {
       if (
         method === "GET" &&
         url.origin === win.location.origin &&
-        (url.pathname === "/api/me" ||
-          (url.pathname === "/api/packs/inventory" && !url.search))
+        (url.pathname === "/api/me" || (url.pathname === "/api/packs/inventory" && !url.search))
       ) {
         const href = win.location.href;
         const identity = url.pathname === "/api/me";
         void response
           .then(async (res) => {
-            if (!res.ok && !(identity && res.status === 401)) return;
+            if (!usable(res) && !(identity && res.status === 401 && local(res))) return;
             if (!identity && ready && !preferences?.inventory) return;
-            const data = res.ok ? await res.clone().json() : null;
+            const data = usable(res) ? await decoded(res) : null;
             const deliver = () => {
               if (identity)
                 relay({
                   type: RELAY_PACK,
                   kind: "identity",
+                  startedAt: submittedAt,
                   data: data?.handle
                     ? {
                         handle: data.handle,
@@ -395,21 +616,23 @@ export function installPageRelay(win: Window = window) {
                 relay({
                   type: RELAY_PACK,
                   kind: "inventory",
+                  startedAt: submittedAt,
                   href,
                   data: {
-                    packs: data.packs.map(
-                      (p: { status?: string; openingId?: string }) => ({
-                        status: p.status,
-                        openingId: p.openingId,
-                      }),
-                    ),
+                    packs: data.packs.map((p: { status?: string; openingId?: string }) => ({
+                      status: p.status,
+                      openingId: p.openingId,
+                    })),
                   },
                 });
             };
             if (ready) deliver();
             else {
               buffer.push(deliver);
-              if (buffer.length > RELAY_BUFFER) buffer.shift();
+              if (buffer.length > RELAY_BUFFER) {
+                buffer.shift();
+                relayDiagnostics.dropped++;
+              }
             }
           })
           .catch(() => {});
@@ -423,18 +646,17 @@ export function installPageRelay(win: Window = window) {
       ) {
         void response
           .then(async (res) => {
-            if (!res.ok) return;
-            const cards = parseOpening(await res.clone().json());
-            if (
-              cards.length &&
-              cards[0].openingId.toLowerCase() === packPath[1].toLowerCase()
-            )
+            if (!usable(res)) return;
+            const opening = await decoded(res);
+            const cards = parseOpening(opening);
+            if (cards.length && cards[0].openingId.toLowerCase() === packPath[1].toLowerCase())
               relay({
                 type: RELAY_PACK,
                 kind: "opening",
                 startedAt: submittedAt,
                 data: {
                   id: cards[0].openingId,
+                  state: opening.state === "presentation_complete" ? opening.state : undefined,
                   cards: cards.map((card) => ({
                     slot: card.slot,
                     subjectId: card.subjectId,
@@ -455,12 +677,14 @@ export function installPageRelay(win: Window = window) {
         url.origin === win.location.origin &&
         ((method === "GET" &&
           url.pathname === "/api/market/listings/batch" &&
-          (preferences?.saleMarketPrices || preferences?.saleFamily !== false ||
+          (preferences?.saleMarketPrices ||
+            preferences?.saleFamily !== false ||
             preferences?.listingPrices !== false)) ||
           (method === "PUT" &&
             win.location.pathname === "/market/sell/batch" &&
             url.pathname === "/api/market/sell-draft" &&
-            (preferences?.saleMarketPrices || preferences?.saleFamily !== false ||
+            (preferences?.saleMarketPrices ||
+              preferences?.saleFamily !== false ||
               preferences?.listingPrices !== false)))
       ) {
         const page = win.location.href,
@@ -469,7 +693,7 @@ export function installPageRelay(win: Window = window) {
         const source = method === "GET" ? "batch" : "draft";
         const data =
           source === "batch"
-            ? response.then((res) => (res.ok ? decodeSource(res) : undefined))
+            ? response.then((res) => (usable(res) ? decodeSource(res) : undefined))
             : typeof init?.body === "string"
               ? Promise.resolve().then(() => JSON.parse(init.body as string))
               : draftRequest
@@ -477,16 +701,15 @@ export function installPageRelay(win: Window = window) {
                 : Promise.resolve(undefined);
         void data
           .then((value: unknown) => {
-            if (value && preferences?.listingPrices !== false)
-              rememberSubjects(value);
+            if (value && preferences?.listingPrices !== false) rememberSubjects(value);
             if (!onBatchPage) return;
             const selection = saleSelection(value, source);
             if (!selection) return;
             const { keys, copies } = selection;
-            const includeCopies =
-              preferences?.listingPrices !== false && copies.length > 0;
+            const includeCopies = preferences?.listingPrices !== false && copies.length > 0;
             if (
-              preferences?.saleMarketPrices || preferences?.saleFamily !== false ||
+              preferences?.saleMarketPrices ||
+              preferences?.saleFamily !== false ||
               includeCopies ||
               (source === "draft" && preferences?.listingPrices !== false)
             )
@@ -501,17 +724,12 @@ export function installPageRelay(win: Window = window) {
           })
           .catch(() => {});
       }
-      const canceled =
-        method === "DELETE" && AUCTION_DETAILS_PATH.exec(url.pathname);
-      if (
-        canceled &&
-        url.origin === win.location.origin &&
-        preferences?.listingChanges !== false
-      ) {
+      const canceled = method === "DELETE" && AUCTION_DETAILS_PATH.exec(url.pathname);
+      if (canceled && url.origin === win.location.origin && preferences?.listingChanges !== false) {
         const auctionId = canceled[1].toLowerCase();
         void response
           .then(async (res) => {
-            if (!res.ok) return;
+            if (!usable(res)) return;
             const confirmedAt = Date.now();
             await Promise.allSettled(decodingSubjects);
             relay({
@@ -549,24 +767,15 @@ export function installPageRelay(win: Window = window) {
                 .catch(() => undefined)
             : listingRequest?.json().catch(() => undefined);
         const submission = Promise.resolve(body).then((request) => {
-          const submitted = listingSubmission(
-            url.pathname,
-            request,
-            subjects,
-            auctionSubjects,
-          );
-          const matchingForm = submitted.batch
-            ? "/market/sell/batch"
-            : "/market/sell";
+          const submitted = listingSubmission(url.pathname, request, subjects, auctionSubjects);
+          const matchingForm = submitted.batch ? "/market/sell/batch" : "/market/sell";
           if (
             trackPrices &&
             win.document &&
             sellPage.pathname === matchingForm &&
             win.location.href === sellPage.href &&
             (submitted.batch
-              ? Array.from(submitted.items.values()).some(
-                  (item) => !item.subjectId || !item.finish,
-                )
+              ? Array.from(submitted.items.values()).some((item) => !item.subjectId || !item.finish)
               : submitted.single?.copyId &&
                 (!submitted.single.subjectId || !submitted.single.finish) &&
                 !submitted.single.relistOf)
@@ -580,9 +789,17 @@ export function installPageRelay(win: Window = window) {
                     : target.copyId
                       ? submitted.items.get(target.copyId)
                       : undefined;
-                if (item && (!target.copyId || target.copyId === item.copyId) && (!item.subjectId || item.subjectId === target.context.subjectId)) {
+                if (
+                  item &&
+                  (!target.copyId || target.copyId === item.copyId) &&
+                  (!item.subjectId || item.subjectId === target.context.subjectId)
+                ) {
                   item.subjectId = target.context.subjectId;
-                  item.finish ??= target.context.variant.fullArt ? "fullart" : target.context.variant.veil ? "veil" : "plain";
+                  item.finish ??= target.context.variant.fullArt
+                    ? "fullart"
+                    : target.context.variant.veil
+                      ? "veil"
+                      : "plain";
                 }
               }
             } catch {
@@ -593,9 +810,9 @@ export function installPageRelay(win: Window = window) {
         });
         void response
           .then(async (res) => {
-            if (!res.ok) return;
+            if (!usable(res)) return;
             const confirmedAt = Date.now();
-            const result = await res.clone().json();
+            const result = await decoded(res);
             // A native sale may follow a collection read before its cloned body finishes decoding.
             if (trackPrices) await Promise.allSettled(decodingSubjects);
             const listings = listingConfirmations(
@@ -606,10 +823,7 @@ export function installPageRelay(win: Window = window) {
               auctionSubjects,
               copyFinishes,
             );
-            if (
-              listings.length ||
-              (url.pathname.endsWith("/batch") && result?.listed > 0)
-            )
+            if (listings.length || (url.pathname.endsWith("/batch") && result?.listed > 0))
               relay({
                 type: RELAY_LISTED,
                 path: url.pathname,
@@ -619,11 +833,7 @@ export function installPageRelay(win: Window = window) {
           })
           .catch(() => {});
       }
-      if (
-        method === "GET" &&
-        url.origin === win.location.origin &&
-        RELAY_PATH.test(url.pathname)
-      ) {
+      if (method === "GET" && url.origin === win.location.origin && RELAY_PATH.test(url.pathname)) {
         const auction = RELAY_AUCTIONS.test(url.pathname);
         const enabled = () =>
           auction ||
@@ -634,50 +844,29 @@ export function installPageRelay(win: Window = window) {
               : preferences?.fusion !== false);
         if (enabled())
           void response
-            .then((res) => {
-              if (!res.ok || !enabled()) return;
-              const copy = res.clone();
-              const forward = () => {
-                if (!enabled()) {
-                  void copy.body?.cancel().catch(() => {});
-                  return;
-                }
-                void copy
-                  .json()
-                  .then((data: unknown) => {
-                    if (enabled())
-                      relay({
-                        type: RELAY_DATA,
-                        path: url.pathname,
-                        data,
-                        ...(url.pathname === "/api/fusion/cards" && {
-                          fusionQuery: url.search,
-                        }),
-                      });
-                  })
-                  .catch(() => {});
-              };
-              if (auction && !ready) {
-                buffer.push(forward);
-                if (buffer.length > RELAY_BUFFER) buffer.shift();
-              } else forward();
+            .then(async (res) => {
+              if (!usable(res) || !enabled()) return;
+              const data = await decoded(res);
+              if (enabled())
+                relay({
+                  type: RELAY_DATA,
+                  path: url.pathname,
+                  data,
+                  ...(url.pathname === "/api/fusion/cards" && { fusionQuery: url.search }),
+                });
             })
             .catch(() => {});
       }
     } catch {
       // Relaying is best effort and must never affect the page's request.
     }
-    return response;
-  } as typeof fetch;
+  }
 }
 
 export function observedCardIds(path: string, data: unknown): string[] {
   const ids = new Set<string>();
   function add(value: unknown) {
-    const id =
-      typeof value === "number" && Number.isSafeInteger(value)
-        ? String(value)
-        : value;
+    const id = typeof value === "number" && Number.isSafeInteger(value) ? String(value) : value;
     if (validCardId(id)) ids.add(id);
   }
   const items = (data as { items?: unknown } | null)?.items;
@@ -691,8 +880,7 @@ export function observedCardIds(path: string, data: unknown): string[] {
   add(CARD_PRICES_PATH.exec(path)?.[1]);
   add(CARD_DETAILS_PATH.exec(path)?.[1]);
   function visit(value: unknown, depth: number, card = false) {
-    if (depth > 10 || !value || typeof value !== "object" || ids.size >= 500)
-      return;
+    if (depth > 10 || !value || typeof value !== "object" || ids.size >= 500) return;
     if (Array.isArray(value)) {
       for (const item of value.slice(0, 500)) visit(item, depth + 1, card);
       return;
@@ -701,11 +889,7 @@ export function observedCardIds(path: string, data: unknown): string[] {
     add(row.subjectId);
     if (card) add(row.id);
     for (const [name, nested] of Object.entries(row))
-      visit(
-        nested,
-        depth + 1,
-        name === "card" || (name === "cards" && path === "/api/cards"),
-      );
+      visit(nested, depth + 1, name === "card" || (name === "cards" && path === "/api/cards"));
   }
   visit(data, 0, path === "/api/cards");
   return [...ids];

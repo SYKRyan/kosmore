@@ -3,15 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { launchTestBrowser } from "./browser";
-import {
-  face,
-  card,
-  me,
-  COPY_A,
-  COPY_B,
-  OPENING,
-  ALBUM_A,
-} from "../fixtures/data";
+import { face, card, me, COPY_A, COPY_B, OPENING, ALBUM_A } from "../fixtures/data";
 import { parseInsights } from "../../src/kosmora/contracts";
 import { serviceRow } from "../fixtures/services";
 
@@ -21,15 +13,10 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
   const context = await launchTestBrowser(profile, {
     channel: "chromium",
     headless: true,
-    args: [
-      `--disable-extensions-except=${bundle}`,
-      `--load-extension=${bundle}`,
-    ],
+    args: [`--disable-extensions-except=${bundle}`, `--load-extension=${bundle}`],
   });
   try {
-    const worker =
-      context.serviceWorkers()[0] ??
-      (await context.waitForEvent("serviceworker"));
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
     const ids = Array.from({ length: 60 }, (_, i) => String(70000 + i));
     const native: string[] = [];
     await context.route("https://kosmora.io/**", (route) => {
@@ -62,25 +49,22 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
           return route.fulfill({
             json: {
               id: OPENING,
-              cards: [
-                COPY_A,
-                COPY_B,
-                "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-              ].map((instanceId, slot) => ({
-                slot,
-                subjectId: ids[slot === 2 ? 2 : 0],
-                instanceId,
-                serial: 872 + slot,
-                rarity: "Rare",
-                veil: false,
-                card: { fullArt: false },
-              })),
+              cards: [COPY_A, COPY_B, "cccccccc-cccc-4ccc-8ccc-cccccccccccc"].map(
+                (instanceId, slot) => ({
+                  slot,
+                  subjectId: ids[slot === 2 ? 2 : 0],
+                  instanceId,
+                  serial: 872 + slot,
+                  rarity: "Rare",
+                  veil: false,
+                  card: { fullArt: false },
+                }),
+              ),
             },
           });
         return route.fulfill({ status: 429, json: {} });
       }
-      if (url.pathname.startsWith("/media/"))
-        return route.fulfill({ status: 204 });
+      if (url.pathname.startsWith("/media/")) return route.fulfill({ status: 204 });
       const body =
         url.pathname === "/packs/open"
           ? '<div class="ko-summary"><ul class="ko-grid">' +
@@ -89,10 +73,7 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
                 (id) =>
                   "<li>" +
                   (id === ids[0]
-                    ? face(id, "Northern Lights", "kc-mythic").replace(
-                        ", Rare",
-                        ", Mythic",
-                      )
+                    ? face(id, "Northern Lights", "kc-mythic").replace(", Rare", ", Mythic")
                     : face(id)) +
                   '<button class="ko-grid-open"></button></li>',
               )
@@ -113,9 +94,7 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
         const original = globalThis.fetch;
         chrome.permissions.contains = async () => true;
         chrome.identity.launchWebAuthFlow = async () =>
-          chrome.identity.getRedirectURL("kosmore-services") +
-          "?code=test&state=" +
-          state;
+          chrome.identity.getRedirectURL("kosmore-services") + "?code=test&state=" + state;
         globalThis.fetch = async (input, init) => {
           if (!String(input).startsWith(base)) return original(input, init);
           const path = String(input).slice(base.length),
@@ -185,8 +164,12 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
               native: nativeCard,
             });
             tx.objectStore("observed").put({
-              account: "fixtureplayer", subject: nativeCard.subjectId, key: "ownership",
-              at: 2, source: "collection grid", ownership: { minimum: 1 },
+              account: "fixtureplayer",
+              subject: nativeCard.subjectId,
+              key: "ownership",
+              at: 2,
+              source: "collection grid",
+              ownership: { minimum: 1 },
             });
             tx.oncomplete = () => {
               req.result.close();
@@ -249,18 +232,13 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
                 name: "Test",
                 isDefault: true,
                 defaultColor: "#FF0000",
-                rules: [
-                  rule("first", source),
-                  rule("unreached", "return Card.HasInterest;"),
-                ],
+                rules: [rule("first", source), rule("unreached", "return Card.HasInterest;")],
               },
             ],
           },
         });
       }, source);
-    await usePolicy(
-      'if (Card.Id == "70000") { return Card.IsStandard; } return Available();',
-    );
+    await usePolicy('if (Card.Id == "70000") { return Card.IsStandard; } return Available();');
     const recap = await context.newPage();
     await recap.goto("https://kosmora.io/packs/open?id=" + OPENING);
     const glowing = recap.locator("[data-kosmore-custom-highlight]");
@@ -275,22 +253,16 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     await batches.evaluate((batch) => batch.release());
     await expect(glowing).toHaveCount(60);
     expect(
-      await batches.evaluate(({ log: rows }) =>
-        rows.flatMap((row) => row.ids).sort(),
-      ),
+      await batches.evaluate(({ log: rows }) => rows.flatMap((row) => row.ids).sort()),
     ).toEqual([...ids].sort());
     expect(
-      await batches.evaluate(({ log: rows }) =>
-        rows.every((row) => !row.includeMyListings),
-      ),
+      await batches.evaluate(({ log: rows }) => rows.every((row) => !row.includeMyListings)),
     ).toBe(true);
     await recap.reload();
     await expect(glowing).toHaveCount(60);
-    expect(
-      await batches.evaluate(
-        ({ log: rows }) => rows.flatMap((row) => row.ids).length,
-      ),
-    ).toBe(60);
+    expect(await batches.evaluate(({ log: rows }) => rows.flatMap((row) => row.ids).length)).toBe(
+      60,
+    );
     expect(native).toEqual([]);
 
     const source = await context.newPage();
@@ -314,11 +286,9 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     );
     await recap.bringToFront();
     await expect(glowing).toHaveCount(60);
-    expect(
-      await batches.evaluate(({ log }) =>
-        log.every((row) => !row.includeMyListings),
-      ),
-    ).toBe(true);
+    expect(await batches.evaluate(({ log }) => log.every((row) => !row.includeMyListings))).toBe(
+      true,
+    );
     expect(native).toEqual([]);
     await usePolicy("return Card.OwnedCopyCount == 1;");
     await expect(glowing).toHaveCount(1);
@@ -328,9 +298,7 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     // Two identical faces in adjacent slots must resolve to different copies.
     await recap.evaluate(() => {
       const tiles = document.querySelectorAll(".ko-grid li");
-      tiles[1].replaceChildren(
-        ...Array.from(tiles[0].cloneNode(true).childNodes),
-      );
+      tiles[1].replaceChildren(...Array.from(tiles[0].cloneNode(true).childNodes));
     });
     await usePolicy("return Card.Serial == 872;");
     await recap.bringToFront();
@@ -340,18 +308,12 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     }, OPENING);
     await expect(glowing).toHaveCount(1);
     await expect(
-      recap
-        .locator(".ko-grid li")
-        .first()
-        .locator("[data-kosmore-custom-highlight]"),
+      recap.locator(".ko-grid li").first().locator("[data-kosmore-custom-highlight]"),
     ).toHaveCount(1);
     expect(native).toEqual(["/api/openings/" + OPENING]);
     await usePolicy("return Card.Serial == 873;");
     await expect(
-      recap
-        .locator(".ko-grid li")
-        .nth(1)
-        .locator("[data-kosmore-custom-highlight]"),
+      recap.locator(".ko-grid li").nth(1).locator("[data-kosmore-custom-highlight]"),
     ).toHaveCount(1);
     await expect(glowing).toHaveCount(1);
 
@@ -359,10 +321,7 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
       'if (Card.Id == "70002") { return Card.Serial == 874 && Card.OwnedCopyCount == null; } return false;',
     );
     await expect(
-      recap
-        .locator(".ko-grid li")
-        .nth(2)
-        .locator("[data-kosmore-custom-highlight]"),
+      recap.locator(".ko-grid li").nth(2).locator("[data-kosmore-custom-highlight]"),
     ).toHaveCount(1);
 
     await usePolicy("return Card.Serial == 990;");
@@ -371,23 +330,25 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
       await (await fetch("/api/collection?page=1")).json();
     });
     await expect(
-      recap
-        .locator(".ko-grid li")
-        .nth(1)
-        .locator("[data-kosmore-custom-highlight]"),
+      recap.locator(".ko-grid li").nth(1).locator("[data-kosmore-custom-highlight]"),
     ).toHaveCount(1);
     await expect(glowing).toHaveCount(1);
 
     // A late response for an older request must not reverse a newer observation.
     await usePolicy("return Card.IsMythic && Card.OwnedCopyCount > 1;");
     await expect(
-      recap
-        .locator(".ko-grid li")
-        .nth(1)
-        .locator("[data-kosmore-custom-highlight]"),
+      recap.locator(".ko-grid li").nth(1).locator("[data-kosmore-custom-highlight]"),
     ).toHaveCount(1);
-    await usePolicy("return Card.OwnedCopyCount == 2;");
-    await expect(glowing).toHaveCount(0);
+    // A grouped row supplies a minimum. Guard an unavailable exact count so the
+    // fallback interest rule cannot win. Wait for a positive control on the last
+    // tile to avoid sampling a temporarily empty grid during the policy switch.
+    await usePolicy(
+      'return Card.Id == "70059" || (Card.OwnedCopyCount != null && Card.OwnedCopyCount == 2);',
+    );
+    await expect(
+      recap.locator(".ko-grid li").last().locator("[data-kosmore-custom-highlight]"),
+    ).toHaveCount(1);
+    await expect(glowing).toHaveCount(1);
     expect(native).toEqual(["/api/openings/" + OPENING, "/api/collection"]);
     let release!: () => void, started!: () => void;
     const firstStarted = new Promise<void>((done) => {
@@ -431,14 +392,23 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     await expect(glowing).toHaveCount(0);
     // A server-rendered collection can paint its count without a collection API
     // response. Only the subject on the tile carrying the chip should update.
-    await source.evaluate(html => {
-      document.querySelector("main")!.innerHTML = html;
-      const chip = document.createElement("span");
-      chip.className = "chip-count";
-      chip.textContent = "×3";
-      document.querySelector(".col-grid-select li:last-child .kc")!.append(chip);
-    }, '<ul class="card-grid col-grid-select"><li>' + face(ids[2]) + "</li><li>" + face(ids[3]) + "</li></ul>");
-    await expect(recap.locator(".ko-grid li").nth(3).locator("[data-kosmore-custom-highlight]")).toHaveCount(1);
+    await source.evaluate(
+      (html) => {
+        document.querySelector("main")!.innerHTML = html;
+        const chip = document.createElement("span");
+        chip.className = "chip-count";
+        chip.textContent = "×3";
+        document.querySelector(".col-grid-select li:last-child .kc")!.append(chip);
+      },
+      '<ul class="card-grid col-grid-select"><li>' +
+        face(ids[2]) +
+        "</li><li>" +
+        face(ids[3]) +
+        "</li></ul>",
+    );
+    await expect(
+      recap.locator(".ko-grid li").nth(3).locator("[data-kosmore-custom-highlight]"),
+    ).toHaveCount(1);
     await expect(glowing).toHaveCount(1);
     await recap.evaluate(() =>
       window.postMessage(
@@ -473,12 +443,8 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
                 const row = read.result;
                 row.fetchedAt = 1;
                 row.freshUntil = 2;
-                if (i === 0)
-                  row.card.auctions[0].endsAt = "2000-01-01T00:00:00Z";
-                else
-                  row.card.auctions[0].endsAt = new Date(
-                    Date.now() + 1500,
-                  ).toISOString();
+                if (i === 0) row.card.auctions[0].endsAt = "2000-01-01T00:00:00Z";
+                else row.card.auctions[0].endsAt = new Date(Date.now() + 1500).toISOString();
                 store.put(row);
               };
             }
@@ -503,16 +469,11 @@ test("60-card policy recap uses public batches and repaints from cross-tab obser
     );
     await expect(glowing).toHaveCount(59);
     await expect(
-      recap
-        .locator(".ko-grid li")
-        .nth(3)
-        .locator("[data-kosmore-custom-highlight]"),
+      recap.locator(".ko-grid li").nth(3).locator("[data-kosmore-custom-highlight]"),
     ).toHaveCount(1);
-    expect(
-      await batches.evaluate(
-        ({ log: rows }) => rows.flatMap((row) => row.ids).length,
-      ),
-    ).toBe(60);
+    expect(await batches.evaluate(({ log: rows }) => rows.flatMap((row) => row.ids).length)).toBe(
+      60,
+    );
     await expect(glowing).toHaveCount(58);
     expect(native.length).toBe(4);
   } finally {
@@ -527,15 +488,10 @@ test("album and Fusion observations resolve copies across tabs and ignore a repl
   const context = await launchTestBrowser(profile, {
     channel: "chromium",
     headless: true,
-    args: [
-      `--disable-extensions-except=${bundle}`,
-      `--load-extension=${bundle}`,
-    ],
+    args: [`--disable-extensions-except=${bundle}`, `--load-extension=${bundle}`],
   });
   try {
-    const worker =
-      context.serviceWorkers()[0] ??
-      (await context.waitForEvent("serviceworker"));
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
     let owner = "AnotherPlayer",
       failed = false;
     const calls: string[] = [];
@@ -584,8 +540,7 @@ test("album and Fusion observations resolve copies across tabs and ignore a repl
             consumed: [COPY_A],
           },
         });
-      if (path.startsWith("/api/"))
-        return route.fulfill({ status: 429, json: {} });
+      if (path.startsWith("/api/")) return route.fulfill({ status: 429, json: {} });
       if (route.request().isNavigationRequest())
         return route.fulfill({
           contentType: "text/html",
@@ -631,10 +586,7 @@ test("album and Fusion observations resolve copies across tabs and ignore a repl
         });
       }, source);
     await policy('return Card.CopyId == "' + COPY_B + '";');
-    const [writer, viewer] = await Promise.all([
-      context.newPage(),
-      context.newPage(),
-    ]);
+    const [writer, viewer] = await Promise.all([context.newPage(), context.newPage()]);
     const path = "/albums/" + ALBUM_A;
     await Promise.all([
       writer.goto("https://kosmora.io" + path),
@@ -653,11 +605,10 @@ test("album and Fusion observations resolve copies across tabs and ignore a repl
     });
     calls.length = 0;
     const fetchGame = (path: string, method = "GET") =>
-      writer.evaluate(
-        async ({ path, method }) =>
-          await (await fetch(path, { method })).json(),
-        { path, method },
-      );
+      writer.evaluate(async ({ path, method }) => await (await fetch(path, { method })).json(), {
+        path,
+        method,
+      });
     const glow = viewer.locator("[data-kosmore-custom-highlight]");
     await viewer.bringToFront();
     await policy("return true;");
@@ -681,8 +632,7 @@ test("album and Fusion observations resolve copies across tabs and ignore a repl
                 .transaction("albums")
                 .objectStore("albums")
                 .get(["fixtureplayer", album]);
-              req.onsuccess = () =>
-                resolve(req.result?.["p:"]?.items[0]?.target.copyId);
+              req.onsuccess = () => resolve(req.result?.["p:"]?.items[0]?.target.copyId);
               req.onerror = () => reject(req.error);
             });
           } finally {

@@ -14,9 +14,7 @@ function alertsButton(): HTMLButtonElement | undefined {
     ),
   ].find(
     (button) =>
-      !button.disabled &&
-      button.getClientRects().length > 0 &&
-      !button.closest("[inert]"),
+      !button.disabled && button.getClientRects().length > 0 && !button.closest("[inert]"),
   );
 }
 export class NavigationHotkeys {
@@ -37,15 +35,13 @@ export class NavigationHotkeys {
     document.addEventListener(
       "keydown",
       (event) => {
-        if (!this.enabled() || event.defaultPrevented || isTyping(event))
-          return;
+        if (!this.enabled() || event.defaultPrevented || isTyping(event)) return;
         const shortcut = shortcutFromEvent(event);
         if (!shortcut) return;
         const key = shortcutKey(shortcut),
           bindings = this.settings().hotkeys;
         const destination = NAVIGATION.find(
-          (item) =>
-            bindings[item.id] && shortcutKey(bindings[item.id]!) === key,
+          (item) => bindings[item.id] && shortcutKey(bindings[item.id]!) === key,
         );
         if (!destination) return;
         event.preventDefault();
@@ -82,7 +78,7 @@ export class NavigationHotkeys {
       const abort = new AbortController();
       this.profileRequest = abort;
       try {
-        const account = await this.client.account(abort.signal, true);
+        const account = await this.client.account(abort.signal, true, "navigation");
         if (
           sequence !== this.request ||
           location.href !== from ||
@@ -92,11 +88,7 @@ export class NavigationHotkeys {
           return;
         path = `/u/${encodeURIComponent(account.handle)}`;
       } catch (error) {
-        if (
-          sequence === this.request &&
-          location.href === from &&
-          !abort.signal.aborted
-        )
+        if (sequence === this.request && location.href === from && !abort.signal.aborted)
           this.notice(`Could not open My Profile: ${messageOf(error)}`);
         return;
       }
@@ -109,8 +101,7 @@ export class NavigationHotkeys {
   private openPendingAlerts() {
     this.cancelAlerts?.();
     if (!this.enabled()) return;
-    if (location.pathname !== "/market" || location.hash !== ALERTS_HASH)
-      return;
+    if (location.pathname !== "/market" || location.hash !== ALERTS_HASH) return;
     const observer = new MutationObserver(() => attempt());
     const finish = () => {
       observer.disconnect();
@@ -118,22 +109,14 @@ export class NavigationHotkeys {
       if (this.cancelAlerts === finish) this.cancelAlerts = undefined;
     };
     const attempt = () => {
-      if (
-        !this.enabled() ||
-        location.pathname !== "/market" ||
-        location.hash !== ALERTS_HASH
-      ) {
+      if (!this.enabled() || location.pathname !== "/market" || location.hash !== ALERTS_HASH) {
         finish();
         return;
       }
       const button = alertsButton();
       if (!button) return;
       finish();
-      history.replaceState(
-        history.state,
-        "",
-        location.pathname + location.search,
-      );
+      history.replaceState(history.state, "", location.pathname + location.search);
       button.click();
     };
     const timer = setTimeout(() => {

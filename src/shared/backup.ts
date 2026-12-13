@@ -2,7 +2,12 @@ import { readCollections } from "./collection-views";
 import { readPricingPolicies, selectDefault } from "./pricing-policies";
 import { compile } from "./expressions";
 import { pricingCatalog, highlightCatalog } from "./pricing-evaluator";
-import { functionLibrary, mergeFunctions, readPortableFunctions, rewritePolicy } from "./pricing-functions";
+import {
+  functionLibrary,
+  mergeFunctions,
+  readPortableFunctions,
+  rewritePolicy,
+} from "./pricing-functions";
 import { defaults, parseSavedSettings, parseSettings, SETTINGS_KEY } from "./settings";
 import { MARKET_FINISHES_KEY, parseMarketFinishes } from "./market-preferences";
 import {
@@ -38,11 +43,19 @@ import { FINISHES, messageOf, type Finish, type Settings } from "./types";
 export const MAX_BACKUP_FILE_BYTES = 32 * 1024 * 1024;
 const ACCOUNT = /^[a-z0-9_]{1,24}$/;
 const highlightSettingsKeys = [
-  "highlightPolicies", "hasHadHighlightPolicy", "showCustomHighlights",
-  "packShowHighlights", "collectionShowHighlights", "albumsShowHighlights",
-  "fusionPreviewShowHighlights", "fusionResultsShowHighlights",
-  "packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy",
-  "fusionPreviewHighlightPolicy", "fusionResultsHighlightPolicy",
+  "highlightPolicies",
+  "hasHadHighlightPolicy",
+  "showCustomHighlights",
+  "packShowHighlights",
+  "collectionShowHighlights",
+  "albumsShowHighlights",
+  "fusionPreviewShowHighlights",
+  "fusionResultsShowHighlights",
+  "packHighlightPolicy",
+  "collectionHighlightPolicy",
+  "albumsHighlightPolicy",
+  "fusionPreviewHighlightPolicy",
+  "fusionResultsHighlightPolicy",
 ] as const;
 
 const FRIEND_KEY = /^kosmore\.friend\.([a-z0-9_]{1,24})\.([a-z0-9_]{1,24})$/;
@@ -93,9 +106,7 @@ function record(value: unknown, label: string): StoredValues {
 }
 function account(value: unknown): string {
   if (typeof value !== "string" || !ACCOUNT.test(value))
-    throw new Error(
-      "Backup account and friend identifiers must be normalized Kosmora handles.",
-    );
+    throw new Error("Backup account and friend identifiers must be normalized Kosmora handles.");
   return value;
 }
 function array(value: unknown, label: string): unknown[] {
@@ -111,36 +122,63 @@ function unique(values: string[], label: string) {
 function backupSettings(value: unknown): Settings {
   const raw = record(value, "Settings");
   if (raw.schemaVersion !== 1)
-    throw new Error(
-      "Unsupported settings version. Update KosMore before importing this backup.",
-    );
+    throw new Error("Unsupported settings version. Update KosMore before importing this backup.");
   const standard = defaults();
-  if (Object.hasOwn(raw, "popOutMode") && raw.popOutMode !== "window" && raw.popOutMode !== "pictureInPicture")
+  if (
+    Object.hasOwn(raw, "popOutMode") &&
+    raw.popOutMode !== "window" &&
+    raw.popOutMode !== "pictureInPicture"
+  )
     throw new Error("Choose Window or Picture-in-Picture for the pop-out mode.");
-  if (Object.hasOwn(raw, "salesPricingPolicies") &&
-      stable(raw.salesPricingPolicies) !== stable(readPricingPolicies(raw.salesPricingPolicies)))
+  if (
+    Object.hasOwn(raw, "salesPricingPolicies") &&
+    stable(raw.salesPricingPolicies) !== stable(readPricingPolicies(raw.salesPricingPolicies))
+  )
     throw new Error("Invalid pricing policies. Check the policy names, default, and rules.");
-  const {definitions, names} = readPortableFunctions(Object.hasOwn(raw, "salesPricingFunctions") ? raw.salesPricingFunctions : []);
-  if (Object.hasOwn(raw, "highlightPolicies") &&
-      stable(raw.highlightPolicies) !== stable(readPricingPolicies(raw.highlightPolicies, true)))
+  const { definitions, names } = readPortableFunctions(
+    Object.hasOwn(raw, "salesPricingFunctions") ? raw.salesPricingFunctions : [],
+  );
+  if (
+    Object.hasOwn(raw, "highlightPolicies") &&
+    stable(raw.highlightPolicies) !== stable(readPricingPolicies(raw.highlightPolicies, true))
+  )
     throw new Error("Invalid highlight policies. Check the names, default color, and rules.");
-  for (const key of ["packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy",
-    "fusionPreviewHighlightPolicy", "fusionResultsHighlightPolicy"])
-    if (Object.hasOwn(raw, key) && typeof raw[key] !== "string") throw new Error("Invalid highlight policy selection.");
-  for (const [policies, base] of [[readPricingPolicies(raw.salesPricingPolicies), pricingCatalog],
-    [readPricingPolicies(raw.highlightPolicies, true), highlightCatalog]] as const) {
-    const {catalog} = functionLibrary(base, definitions);
+  for (const key of [
+    "packHighlightPolicy",
+    "collectionHighlightPolicy",
+    "albumsHighlightPolicy",
+    "fusionPreviewHighlightPolicy",
+    "fusionResultsHighlightPolicy",
+  ])
+    if (Object.hasOwn(raw, key) && typeof raw[key] !== "string")
+      throw new Error("Invalid highlight policy selection.");
+  for (const [policies, base] of [
+    [readPricingPolicies(raw.salesPricingPolicies), pricingCatalog],
+    [readPricingPolicies(raw.highlightPolicies, true), highlightCatalog],
+  ] as const) {
+    const { catalog } = functionLibrary(base, definitions);
     for (const policy of policies)
       for (const rule of rewritePolicy(policy, names, true).rules)
         if (rule.expression) {
-          try { compile(rule.expression.source, catalog); }
-          catch (error) { throw new Error("Invalid expression in " + policy.name + " / " + rule.name + ". " + messageOf(error)); }
+          try {
+            compile(rule.expression.source, catalog);
+          } catch (error) {
+            throw new Error(
+              "Invalid expression in " + policy.name + " / " + rule.name + ". " + messageOf(error),
+            );
+          }
         }
   }
-  for (const [key, section] of [["fusionWarningThreshold", "Fusion"], ["packWarningThreshold", "Pack"],
-    ["collectionWarningThreshold", "Collection"], ["albumsWarningThreshold", "Albums"]] as const)
+  for (const [key, section] of [
+    ["fusionWarningThreshold", "Fusion"],
+    ["packWarningThreshold", "Pack"],
+    ["collectionWarningThreshold", "Collection"],
+    ["albumsWarningThreshold", "Albums"],
+  ] as const)
     if (Object.hasOwn(raw, key) && !validWarningThreshold(raw[key]))
-      throw new Error(`${section} warning threshold must be a nonnegative price with up to six decimal places.`);
+      throw new Error(
+        `${section} warning threshold must be a nonnegative price with up to six decimal places.`,
+      );
   if (Object.hasOwn(raw, "familyBlacklist")) {
     const names = array(raw.familyBlacklist, "Family blacklist");
     if (!names.every((name): name is string => typeof name === "string"))
@@ -160,13 +198,8 @@ function backupSettings(value: unknown): Settings {
     )
       continue;
     if (!Object.hasOwn(standard, key))
-      throw new Error(
-        `Unsupported setting: ${key}. Update KosMore before importing.`,
-      );
-    if (
-      typeof standard[key as keyof Settings] === "boolean" &&
-      typeof field !== "boolean"
-    )
+      throw new Error(`Unsupported setting: ${key}. Update KosMore before importing.`);
+    if (typeof standard[key as keyof Settings] === "boolean" && typeof field !== "boolean")
       throw new Error(`Setting ${key} must be on or off.`);
   }
   for (const [key, min, max] of [
@@ -187,9 +220,7 @@ function backupSettings(value: unknown): Settings {
         raw[key] < min ||
         raw[key] > max)
     )
-      throw new Error(
-        `Setting ${key} must be an integer from ${min} to ${max}.`,
-      );
+      throw new Error(`Setting ${key} must be an integer from ${min} to ${max}.`);
   }
   for (const key of [
     "salesLastSaleAdjustment",
@@ -199,10 +230,7 @@ function backupSettings(value: unknown): Settings {
   ] as const)
     if (Object.hasOwn(raw, key) && !validSaleAdjustment(raw[key]))
       throw new Error(`Setting ${key} is not a valid price adjustment.`);
-  if (
-    Object.hasOwn(raw, "salesDiscountAmount") &&
-    !validSalePrice(raw.salesDiscountAmount, 1)
-  )
+  if (Object.hasOwn(raw, "salesDiscountAmount") && !validSalePrice(raw.salesDiscountAmount, 1))
     throw new Error("The discount amount must be at least 1.");
   if (
     Object.hasOwn(raw, "salesDiscountMode") &&
@@ -214,18 +242,12 @@ function backupSettings(value: unknown): Settings {
     Object.hasOwn(raw, "salesDiscountThreshold") &&
     !validDiscountThreshold(raw.salesDiscountThreshold)
   )
-    throw new Error(
-      "The discount threshold must be a whole number of at least 1.",
-    );
+    throw new Error("The discount threshold must be a whole number of at least 1.");
   if (
     Object.hasOwn(raw, "salesQuickPrices") &&
-    !array(raw.salesQuickPrices, "Quick Prices").every((price) =>
-      validSalePrice(price),
-    )
+    !array(raw.salesQuickPrices, "Quick Prices").every((price) => validSalePrice(price))
   )
-    throw new Error(
-      "Quick Prices must contain positive prices with up to six decimal places.",
-    );
+    throw new Error("Quick Prices must contain positive prices with up to six decimal places.");
   if (Object.hasOwn(raw, "salesCustomMinimums"))
     for (const [rarity, minimum] of Object.entries(
       record(raw.salesCustomMinimums, "Custom rarity minimums"),
@@ -248,13 +270,10 @@ function backupSettings(value: unknown): Settings {
   )
     throw new Error("The saved friend tooltip position is invalid.");
   if (Object.hasOwn(raw, "pinnedAlbums")) {
-    for (const [handle, list] of Object.entries(
-      record(raw.pinnedAlbums, "Pinned albums"),
-    )) {
+    for (const [handle, list] of Object.entries(record(raw.pinnedAlbums, "Pinned albums"))) {
       account(handle);
       const ids = array(list, "Pinned album IDs").map(uuid);
-      if (ids.length > 200)
-        throw new Error("An account can have at most 200 pinned albums.");
+      if (ids.length > 200) throw new Error("An account can have at most 200 pinned albums.");
       unique(ids, "Pinned albums");
     }
   }
@@ -263,12 +282,11 @@ function backupSettings(value: unknown): Settings {
       const stat = record(value, "Stat preference");
       if (
         (!STAT_CATALOG.some((s) => s.id === stat.id) &&
-          stat.id !== "interest" && stat.id !== "readership") ||
+          stat.id !== "interest" &&
+          stat.id !== "readership") ||
         typeof stat.enabled !== "boolean"
       )
-        throw new Error(
-          "Unsupported stat preference. Update KosMore before importing.",
-        );
+        throw new Error("Unsupported stat preference. Update KosMore before importing.");
       return stat.id as string;
     });
     unique(ids, "Stat preferences");
@@ -290,9 +308,7 @@ function backupSettings(value: unknown): Settings {
           (flag) => typeof flag === "boolean",
         )
       )
-        throw new Error(
-          "The backup contains an invalid or unsupported shortcut.",
-        );
+        throw new Error("The backup contains an invalid or unsupported shortcut.");
     }
   }
   const conflict = hotkeyConflict(
@@ -301,33 +317,32 @@ function backupSettings(value: unknown): Settings {
     validateAlbumHotkeys(raw.pinnedAlbumHotkeys, raw.pinnedAlbums),
     undefined,
     (raw.hoverTooltipHotkeys as Hotkeys<HoverTooltipId>) ?? {},
-    readCollections(raw.collectionViews,true),
+    readCollections(raw.collectionViews, true),
   );
   if (conflict) throw new Error(conflict);
   const parsed = parseSavedSettings(raw);
   // Keep legacy omissions through preview/revalidation so Merge retains these preferences.
-  for (const key of ["salesPricingPolicies", "salesPricingFunctions", "salesCustomPricingEnabled", ...highlightSettingsKeys] as const)
+  for (const key of [
+    "salesPricingPolicies",
+    "salesPricingFunctions",
+    "salesCustomPricingEnabled",
+    ...highlightSettingsKeys,
+  ] as const)
     if (!Object.hasOwn(raw, key)) Reflect.deleteProperty(parsed, key);
-  if (!Object.keys(raw).some(key => key.startsWith("collectionViews")))
-    for (const key of Object.keys(parsed)) if (key.startsWith("collectionViews")) Reflect.deleteProperty(parsed,key);
+  if (!Object.keys(raw).some((key) => key.startsWith("collectionViews")))
+    for (const key of Object.keys(parsed))
+      if (key.startsWith("collectionViews")) Reflect.deleteProperty(parsed, key);
   return parsed;
 }
 
-function validateAlbumHotkeys(
-  value: unknown,
-  pins: unknown,
-): PinnedAlbumHotkeys {
+function validateAlbumHotkeys(value: unknown, pins: unknown): PinnedAlbumHotkeys {
   if (value === undefined) return {};
   const shortcuts = record(value, "Pinned album shortcuts");
   const accounts = pins === undefined ? {} : record(pins, "Pinned albums");
   for (const [handle, bindings] of Object.entries(shortcuts)) {
     account(handle);
-    const ids = Object.hasOwn(accounts, handle)
-      ? array(accounts[handle], "Pinned album IDs")
-      : [];
-    for (const [id, value] of Object.entries(
-      record(bindings, "Album shortcuts"),
-    )) {
+    const ids = Object.hasOwn(accounts, handle) ? array(accounts[handle], "Pinned album IDs") : [];
+    for (const [id, value] of Object.entries(record(bindings, "Album shortcuts"))) {
       const shortcut = record(value, "Album shortcut");
       if (
         !ids.includes(uuid(id)) ||
@@ -336,9 +351,7 @@ function validateAlbumHotkeys(
           (flag) => typeof flag === "boolean",
         )
       ) {
-        throw new Error(
-          "The backup contains an invalid pinned album shortcut.",
-        );
+        throw new Error("The backup contains an invalid pinned album shortcut.");
       }
     }
   }
@@ -348,9 +361,7 @@ function validateAlbumHotkeys(
 export function validateBackup(value: unknown): KosMoreBackup {
   const raw = record(value, "Backup");
   if (raw.format !== "kosmore-backup" || raw.formatVersion !== 1)
-    throw new Error(
-      "Choose a supported KosMore JSON backup (format version 1).",
-    );
+    throw new Error("Choose a supported KosMore JSON backup (format version 1).");
   if (
     typeof raw.exportedAt !== "string" ||
     !/^\d{4}-\d\d-\d\dT/.test(raw.exportedAt) ||
@@ -359,32 +370,26 @@ export function validateBackup(value: unknown): KosMoreBackup {
     !raw.extensionVersion.trim() ||
     raw.extensionVersion.length > 80
   )
-    throw new Error(
-      "The backup's export date or extension version is invalid.",
-    );
+    throw new Error("The backup's export date or extension version is invalid.");
   const settings = backupSettings(raw.settings);
   const finishes = array(raw.marketFinishes, "Market filters");
   if (!finishes.every((f) => FINISHES.includes(f as Finish)))
     throw new Error("The backup contains an unsupported market finish.");
   unique(finishes as string[], "Market filters");
-  const friendReminders = array(raw.friendReminders, "Friend reminders").map(
-    (value) => {
-      const row = record(value, "Friend reminder");
-      // Missing values must not silently turn into empty notes.
-      record(row.value, "Friend reminder value");
-      return {
-        account: account(row.account),
-        friend: account(row.friend),
-        value: parseFriendReminder(row.value),
-      };
-    },
-  );
+  const friendReminders = array(raw.friendReminders, "Friend reminders").map((value) => {
+    const row = record(value, "Friend reminder");
+    // Missing values must not silently turn into empty notes.
+    record(row.value, "Friend reminder value");
+    return {
+      account: account(row.account),
+      friend: account(row.friend),
+      value: parseFriendReminder(row.value),
+    };
+  });
   const cardNotes = array(raw.cardNotes, "Card notes").map((value) => {
     const row = record(value, "Card note");
     if (subjectId(row.subjectId) !== row.subjectId)
-      throw new Error(
-        "Card identifiers must use their normalized decimal form.",
-      );
+      throw new Error("Card identifiers must use their normalized decimal form.");
     record(row.value, "Card note value");
     return {
       account: account(row.account),
@@ -419,9 +424,7 @@ export function parseBackup(text: string): KosMoreBackup {
   try {
     value = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
-    throw new Error(
-      "This file is not valid JSON. Choose a KosMore backup file.",
-    );
+    throw new Error("This file is not valid JSON. Choose a KosMore backup file.");
   }
   return validateBackup(value);
 }
@@ -434,16 +437,12 @@ export function isBackupKey(key: string) {
   );
 }
 function supported(values: StoredValues): StoredValues {
-  return Object.fromEntries(
-    Object.entries(values).filter(([key]) => isBackupKey(key)),
-  );
+  return Object.fromEntries(Object.entries(values).filter(([key]) => isBackupKey(key)));
 }
 function stable(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     item && typeof item === "object" && !Array.isArray(item)
-      ? Object.fromEntries(
-          Object.entries(item).sort(([a], [b]) => a.localeCompare(b, "en")),
-        )
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b, "en")))
       : item,
   );
 }
@@ -458,9 +457,7 @@ export function createBackup(
 ): KosMoreBackup {
   const friendReminders: KosMoreBackup["friendReminders"] = [],
     cardNotes: KosMoreBackup["cardNotes"] = [];
-  for (const [key, value] of Object.entries(values).sort(([a], [b]) =>
-    a.localeCompare(b, "en"),
-  )) {
+  for (const [key, value] of Object.entries(values).sort(([a], [b]) => a.localeCompare(b, "en"))) {
     const friend = key.match(FRIEND_KEY),
       card = key.match(CARD_KEY);
     if (friend)
@@ -481,9 +478,7 @@ export function createBackup(
     formatVersion: 1,
     exportedAt: now.toISOString(),
     extensionVersion,
-    settings: Object.hasOwn(values, SETTINGS_KEY)
-      ? values[SETTINGS_KEY]
-      : defaults(),
+    settings: Object.hasOwn(values, SETTINGS_KEY) ? values[SETTINGS_KEY] : defaults(),
     marketFinishes: Object.hasOwn(values, MARKET_FINISHES_KEY)
       ? values[MARKET_FINISHES_KEY]
       : [...FINISHES],
@@ -520,30 +515,37 @@ function backupValues(backup: KosMoreBackup): StoredValues {
     ]),
   ]);
 }
-function importValues(
-  backup: KosMoreBackup,
-  mode: ImportMode,
-  current: StoredValues,
-) {
+function importValues(backup: KosMoreBackup, mode: ImportMode, current: StoredValues) {
   const writes = backupValues(backup);
   const existing = parseSavedSettings(current[SETTINGS_KEY]);
   if (mode === "merge") {
-    const merged = mergeFunctions(pricingCatalog, existing.salesPricingFunctions, backup.settings.salesPricingFunctions ?? []);
-    const incoming = (backup.settings.salesPricingPolicies ?? []).map(policy => rewritePolicy(policy, merged.names));
-    const incomingHighlights = (backup.settings.highlightPolicies ?? []).map(policy => rewritePolicy(policy, merged.names));
-    const highlightIds = new Set(incomingHighlights.map(policy => policy.id));
-    const importedIds = new Set(incoming.map(policy => policy.id));
+    const merged = mergeFunctions(
+      pricingCatalog,
+      existing.salesPricingFunctions,
+      backup.settings.salesPricingFunctions ?? [],
+    );
+    const incoming = (backup.settings.salesPricingPolicies ?? []).map((policy) =>
+      rewritePolicy(policy, merged.names),
+    );
+    const incomingHighlights = (backup.settings.highlightPolicies ?? []).map((policy) =>
+      rewritePolicy(policy, merged.names),
+    );
+    const highlightIds = new Set(incomingHighlights.map((policy) => policy.id));
+    const importedIds = new Set(incoming.map((policy) => policy.id));
     const pinnedAlbumHotkeys = { ...existing.pinnedAlbumHotkeys };
     for (const handle of Object.keys(backup.settings.pinnedAlbums))
       delete pinnedAlbumHotkeys[handle];
     const settings = {
       ...existing,
       ...backup.settings,
-      highlightPolicies: selectDefault([...incomingHighlights, ...existing.highlightPolicies.filter(policy => !highlightIds.has(policy.id))]),
+      highlightPolicies: selectDefault([
+        ...incomingHighlights,
+        ...existing.highlightPolicies.filter((policy) => !highlightIds.has(policy.id)),
+      ]),
       salesPricingFunctions: merged.definitions,
       salesPricingPolicies: selectDefault([
         ...incoming,
-        ...existing.salesPricingPolicies.filter(policy => !importedIds.has(policy.id)),
+        ...existing.salesPricingPolicies.filter((policy) => !importedIds.has(policy.id)),
       ]),
       collectionViews: { ...existing.collectionViews, ...backup.settings.collectionViews },
       pinnedAlbums: {
@@ -567,12 +569,14 @@ function importValues(
     writes[SETTINGS_KEY] = settings;
   }
   const restored = writes[SETTINGS_KEY] as Settings;
-  writes[SETTINGS_KEY] = parseSettings({ ...restored, hasHadHighlightPolicy: existing.hasHadHighlightPolicy || restored.hasHadHighlightPolicy, hasHadPricingPolicy: existing.hasHadPricingPolicy || restored.hasHadPricingPolicy });
+  writes[SETTINGS_KEY] = parseSettings({
+    ...restored,
+    hasHadHighlightPolicy: existing.hasHadHighlightPolicy || restored.hasHadHighlightPolicy,
+    hasHadPricingPolicy: existing.hasHadPricingPolicy || restored.hasHadPricingPolicy,
+  });
   const remove =
     mode === "replace"
-      ? Object.keys(supported(current)).filter(
-          (key) => !Object.hasOwn(writes, key),
-        )
+      ? Object.keys(supported(current)).filter((key) => !Object.hasOwn(writes, key))
       : [];
   return { writes, remove };
 }
@@ -580,11 +584,19 @@ function importValues(
 function entries(values: StoredValues): StoredValues {
   const result = supported(values);
   if (Object.hasOwn(result, SETTINGS_KEY)) {
-    const { pinnedAlbums, pinnedAlbumHotkeys, collectionViews, highlightPolicies, salesPricingPolicies, salesPricingFunctions, ...preferences } = parseSavedSettings(
-      result[SETTINGS_KEY],
-    );
+    const {
+      pinnedAlbums,
+      pinnedAlbumHotkeys,
+      collectionViews,
+      highlightPolicies,
+      salesPricingPolicies,
+      salesPricingFunctions,
+      ...preferences
+    } = parseSavedSettings(result[SETTINGS_KEY]);
     result[SETTINGS_KEY] = preferences;
-    highlightPolicies.forEach((policy, index) => { result["highlightPolicy:" + policy.id] = {policy, index}; });
+    highlightPolicies.forEach((policy, index) => {
+      result["highlightPolicy:" + policy.id] = { policy, index };
+    });
     for (const fn of salesPricingFunctions) result["pricingFunction:" + fn.name] = fn;
     salesPricingPolicies.forEach((policy, index) => {
       result["pricingPolicy:" + policy.id] = { policy, index };
@@ -593,9 +605,7 @@ function entries(values: StoredValues): StoredValues {
     for (const [handle, ids] of Object.entries(pinnedAlbums))
       result[`pins:${handle}`] = {
         ids,
-        hotkeys: Object.hasOwn(pinnedAlbumHotkeys, handle)
-          ? pinnedAlbumHotkeys[handle]
-          : {},
+        hotkeys: Object.hasOwn(pinnedAlbumHotkeys, handle) ? pinnedAlbumHotkeys[handle] : {},
       };
   }
   return result;
@@ -605,8 +615,7 @@ export function prepareImport(
   mode: ImportMode,
   current: StoredValues,
 ): PreparedImport {
-  if (mode !== "merge" && mode !== "replace")
-    throw new Error("Choose Merge or Replace.");
+  if (mode !== "merge" && mode !== "replace") throw new Error("Choose Merge or Replace.");
   const backup = validateBackup(value),
     { writes, remove } = importValues(backup, mode, current);
   const before = entries(current),
@@ -621,7 +630,10 @@ export function prepareImport(
         ...backup.cardNotes.map((row) => row.account),
       ]),
     ].sort(),
-    collectionViews: Object.values(backup.settings.collectionViews ?? {}).reduce((sum,list)=>sum+list.views.length,0),
+    collectionViews: Object.values(backup.settings.collectionViews ?? {}).reduce(
+      (sum, list) => sum + list.views.length,
+      0,
+    ),
     highlightPolicies: backup.settings.highlightPolicies?.length ?? 0,
     pricingPolicies: backup.settings.salesPricingPolicies?.length ?? 0,
     pricingFunctions: backup.settings.salesPricingFunctions?.length ?? 0,
@@ -641,17 +653,14 @@ export function prepareImport(
     else if (stable(before[key]) !== stable(entry)) preview.overwritten++;
     else preview.unchanged++;
   }
-  for (const key of Object.keys(before))
-    if (!Object.hasOwn(after, key)) preview.removed++;
+  for (const key of Object.keys(before)) if (!Object.hasOwn(after, key)) preview.removed++;
   return { backup, mode, revision: revision(current), preview };
 }
 export function storageBytes(values: StoredValues) {
   const encoder = new TextEncoder();
   return Object.entries(values).reduce(
     (sum, [key, value]) =>
-      sum +
-      encoder.encode(key).length +
-      encoder.encode(JSON.stringify(value)).length,
+      sum + encoder.encode(key).length + encoder.encode(JSON.stringify(value)).length,
     0,
   );
 }
@@ -676,13 +685,9 @@ export async function applyImport(
     );
   const affected = [...new Set([...Object.keys(writes), ...remove])];
   const snapshot = Object.fromEntries(
-    affected
-      .filter((key) => Object.hasOwn(current, key))
-      .map((key) => [key, current[key]]),
+    affected.filter((key) => Object.hasOwn(current, key)).map((key) => [key, current[key]]),
   );
-  const added = Object.keys(writes).filter(
-    (key) => !Object.hasOwn(current, key),
-  );
+  const added = Object.keys(writes).filter((key) => !Object.hasOwn(current, key));
   try {
     // Removing obsolete records first lets Replace work even when old + new data would exceed quota.
     if (remove.length) await storage.remove(remove);

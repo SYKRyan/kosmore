@@ -5,10 +5,7 @@ interface PendingRead {
   settled: boolean;
 }
 export class ReadCache {
-  private values = new Map<
-    string,
-    { until: number; value: unknown; invalidated?: boolean }
-  >();
+  private values = new Map<string, { until: number; value: unknown; invalidated?: boolean }>();
   private pending = new Map<string, PendingRead>();
   private epoch = 0;
   constructor(
@@ -41,10 +38,8 @@ export class ReadCache {
     this.pending.delete(key);
   }
   deleteMatching(matches: (key: string) => boolean) {
-    for (const key of this.values.keys())
-      if (matches(key)) this.values.delete(key);
-    for (const key of this.pending.keys())
-      if (matches(key)) this.pending.delete(key);
+    for (const key of this.values.keys()) if (matches(key)) this.values.delete(key);
+    for (const key of this.pending.keys()) if (matches(key)) this.pending.delete(key);
   }
   async get<T>(
     key: string,

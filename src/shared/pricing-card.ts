@@ -1,3 +1,4 @@
+import { copyStacks, type StackCounts } from "./finish-ownership";
 import {
   FINISH_LABEL,
   type CardInsights,
@@ -12,19 +13,38 @@ import { decimal, rarityFlags, type Values } from "./expression-values";
 import { finishOf } from "./sale-observations";
 import { policyLastSale } from "./last-sale";
 import { summarizeAuctions } from "./auction-summary";
-import {
-  discountedSalePrice,
-  SALE_MINIMUMS,
-  type SaleRarity,
-} from "./sales-prices";
+import { discountedSalePrice, SALE_MINIMUMS, type SaleRarity } from "./sales-prices";
 import type { CardView } from "./services";
 import type { TrackedListing } from "../kosmora/my-listings";
 
 // These card fields draw on the same data sources in both policy runners.
-export const copyDetailFields = ["Serial", "State", "IsInTrade", "IsAlbumLocked", "IsExclusive", "AcquiredAt"] as const;
-export const nativeCardFields = [...copyDetailFields, "OwnedCopyCount", "Interest", "HasInterest", "Readership"] as const;
-export const listingHistoryFields = ["MyLastListing", "HasMyLastListing", "DiscountPrice", "IsEligibleForDiscount"] as const;
-export const auctionFields = ["LowestListed", "ActiveListingCount", "HasActiveListings", "LowestListingBids"] as const;
+export const copyDetailFields = [
+  "Serial",
+  "State",
+  "IsInTrade",
+  "IsAlbumLocked",
+  "IsExclusive",
+  "AcquiredAt",
+] as const;
+export const nativeCardFields = [
+  ...copyDetailFields,
+  "OwnedCopyCount",
+  "Interest",
+  "HasInterest",
+  "Readership",
+] as const;
+export const listingHistoryFields = [
+  "MyLastListing",
+  "HasMyLastListing",
+  "DiscountPrice",
+  "IsEligibleForDiscount",
+] as const;
+export const auctionFields = [
+  "LowestListed",
+  "ActiveListingCount",
+  "HasActiveListings",
+  "LowestListingBids",
+] as const;
 
 export interface PricingCopy {
   subjectId: string;
@@ -37,9 +57,10 @@ export interface PricingCopy {
   serial?: number;
 }
 export interface PricingData {
-  /** A grouped observation proves a minimum but cannot supply a numeric total. */
+  /** Incomplete or filtered observations can prove a minimum without an exact total. */
   ownedMinimum?: number;
   ownedCount?: number;
+  ownedStacks?: StackCounts;
   copyId?: string;
   observedCopy?: Partial<PricingCopy>;
   history?: MarketHistory;
@@ -74,13 +95,20 @@ export function availabilityFields(values: Values) {
     "Card.HasMyLastListing": values["Card.MyLastListing"] != null,
   };
 }
-const scaled = (n: number | undefined | null) => n == null ? null : decimal(n.toFixed(6));
-const price = (s: string | undefined | null) => s == null ? null : BigInt(s);
+const scaled = (n: number | undefined | null) => (n == null ? null : decimal(n.toFixed(6)));
+const price = (s: string | undefined | null) => (s == null ? null : BigInt(s));
 
-export function marketValues(finish: Finish | undefined, numberOne: boolean | undefined, data: PricingData) {
-  const history = finish && (data.history?.finish === finish ? data.history : data.view?.card?.markets[finish]);
+export function marketValues(
+  finish: Finish | undefined,
+  numberOne: boolean | undefined,
+  data: PricingData,
+) {
+  const history =
+    finish && (data.history?.finish === finish ? data.history : data.view?.card?.markets[finish]);
   const sale = policyLastSale(finish, numberOne, history, data.observedSales);
-  const auctions = finish && data.view?.card &&
+  const auctions =
+    finish &&
+    data.view?.card &&
     summarizeAuctions(data.view, data.view, finish, data.asOf ?? Date.now());
   return {
     LastSale: price(sale?.price),
@@ -104,19 +132,31 @@ export function pricingValues(
     card = data.view?.card;
   const copyId = target.copyId ?? data.copyId;
   const observed = data.observedCopy;
-  const copy = native?.copies.find(
-    (c) => c.id.toLowerCase() === copyId?.toLowerCase(),
-  );
+  const copy = native?.copies.find((c) => c.id.toLowerCase() === copyId?.toLowerCase());
   const serial = observed?.serial ?? copy?.serial ?? target.serial;
-  const variant = displayedVariant ?? observed?.variant ?? (copy?.finishKnown !== false ? copy?.variant ?? target.variant : target.variant);
+  const variant =
+    displayedVariant ??
+    observed?.variant ??
+    (copy?.finishKnown !== false ? (copy?.variant ?? target.variant) : target.variant);
   const finish = variant && finishOf(variant);
-  const numberOne = observed?.numberOne ?? (observed?.serial !== undefined ? observed.serial === 1 : undefined) ?? copy?.numberOne ?? (serial !== undefined ? serial === 1 : target.numberOne);
+  const numberOne =
+    observed?.numberOne ??
+    (observed?.serial !== undefined ? observed.serial === 1 : undefined) ??
+    copy?.numberOne ??
+    (serial !== undefined ? serial === 1 : target.numberOne);
   const families = card?.families ?? native?.families,
     rarity = target.rarity ?? observed?.rarity ?? card?.rarity ?? native?.rarity;
-  const flag = (key: "inTrade" | "lockedInAlbum" | "exclusive") =>
-    copy?.[key] ?? null;
-  const minimum = Math.max(data.ownedMinimum ?? 0, target.displayedOwnedMinimum ?? 0);
-  const exact = data.ownedCount ?? (data.ownedMinimum === undefined && native && native.copiesKnown !== false ? native.copies.length : undefined);
+  const flag = (key: "inTrade" | "lockedInAlbum" | "exclusive") => copy?.[key] ?? null;
+  const stacks =
+    data.ownedStacks ??
+    (native && native.copiesKnown !== false ? copyStacks(native.copies, 0) : undefined);
+  const stack = finish && stacks?.[finish];
+  const minimum = Math.max(
+    data.ownedMinimum ?? 0,
+    stack && !stack.exact ? stack.quantity : 0,
+    target.displayedOwnedMinimum ?? 0,
+  );
+  const exact = data.ownedCount ?? (stack?.exact ? stack.quantity : undefined);
   const result: Values = {
     Id: target.subjectId,
     Name: card?.name ?? native?.name ?? target.name,
@@ -157,8 +197,12 @@ export function pricingValues(
   const values = Object.fromEntries(
     Object.entries(result).map(([k, v]) => ["Card." + k, v ?? null]),
   );
-  return { ...values, ...availabilityFields(values), ...rarityFlags(rarity),
-    ...((data.ownedMinimum !== undefined || minimum > 0) && { ownedMinimum: scaled(minimum) }) };
+  return {
+    ...values,
+    ...availabilityFields(values),
+    ...rarityFlags(rarity),
+    ...((data.ownedMinimum !== undefined || minimum > 0) && { ownedMinimum: scaled(minimum) }),
+  };
 }
 export function targetCopy(native: CardInsights, copy: OwnedCopy): PricingCopy {
   return {
@@ -168,8 +212,6 @@ export function targetCopy(native: CardInsights, copy: OwnedCopy): PricingCopy {
     copyId: copy.id,
     serial: copy.serial,
     variant: copy.finishKnown !== false ? copy.variant : undefined,
-    numberOne:
-      copy.numberOne ??
-      (copy.serial !== undefined ? copy.serial === 1 : undefined),
+    numberOne: copy.numberOne ?? (copy.serial !== undefined ? copy.serial === 1 : undefined),
   };
 }

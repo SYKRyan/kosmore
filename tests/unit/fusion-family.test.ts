@@ -6,28 +6,16 @@ import {
   parseRecipes,
 } from "../../src/kosmora/fusion";
 import { parseCardFamilies } from "../../src/kosmora/friends";
-import {
-  fusionVerdict,
-  tierName,
-  tierOf,
-} from "../../src/shared/fusion-family";
+import { fusionVerdict, tierName, tierOf } from "../../src/shared/fusion-family";
 import {
   describe as describeVerdict,
   FUSION_FAMILY_ATTR,
   FusionFamilyImpact,
 } from "../../src/content/fusion-family";
-import {
-  isRelayMessage,
-  RELAY_AUCTIONS,
-  RELAY_DATA,
-} from "../../src/shared/page-relay";
+import { isRelayMessage, RELAY_AUCTIONS, RELAY_DATA } from "../../src/shared/page-relay";
 import { defaults } from "../../src/shared/settings";
 import type { CardFamily, OwnedCopy } from "../../src/shared/types";
-import {
-  batchSellRow,
-  sellPickerTile,
-  singleSellFixture,
-} from "../fixtures/sell-many";
+import { batchSellRow, sellPickerTile, singleSellFixture } from "../fixtures/sell-many";
 import { RELAY_SALE_BATCH } from "../../src/shared/sale-family-selection";
 
 // Shapes and values as Kosmora returned them on 2026-11-06.
@@ -52,11 +40,7 @@ const item = (id: string, family: CardFamily | null, quantity = 1) => ({
 it("parses the game's fusion, family and card reads", () => {
   expect(
     parseFusionCards({
-      items: [
-        item("302703", ASTEROIDS),
-        { card: { subjectId: "x" } },
-        item("7", null, 3),
-      ],
+      items: [item("302703", ASTEROIDS), { card: { subjectId: "x" } }, item("7", null, 3)],
     }),
   ).toEqual([
     { subjectId: "302703", rarity: "Common", quantity: 1, family: ASTEROIDS },
@@ -64,9 +48,9 @@ it("parses the game's fusion, family and card reads", () => {
   ]);
   expect(parseRecipes(RECIPES)).toEqual(new Map([["Common", 2]]));
   expect(parseMilestones(MILESTONES)).toEqual(MS);
-  expect(
-    parseFamilyCounts({ families: [{ id: "space.asteroids", collected: 4 }] }),
-  ).toEqual(new Map([["space.asteroids", 4]]));
+  expect(parseFamilyCounts({ families: [{ id: "space.asteroids", collected: 4 }] })).toEqual(
+    new Map([["space.asteroids", 4]]),
+  );
   // Card 428004's Children's Books membership doesn't count toward that family.
   expect(
     parseCardFamilies([
@@ -86,27 +70,13 @@ it("parses the game's fusion, family and card reads", () => {
 });
 
 it("matches the game's tiers (checked against marginalParts.tierWithout)", () => {
-  expect([1, 2, 3, 4, 96, 124, 271].map((n) => tierOf(n, MS))).toEqual([
-    0, 1, 1, 1, 5, 6, 7,
-  ]);
-  expect([0, 1, 4, 9, 14].map(tierName)).toEqual([
-    "no tier",
-    "I",
-    "IV",
-    "IX",
-    "XIV",
-  ]);
+  expect([1, 2, 3, 4, 96, 124, 271].map((n) => tierOf(n, MS))).toEqual([0, 1, 1, 1, 5, 6, 7]);
+  expect([0, 1, 4, 9, 14].map(tierName)).toEqual(["no tier", "I", "IV", "IX", "XIV"]);
 });
 
 it("relays family impact reads while the sale-rate feed still takes auctions only", () => {
-  const relayed = (path: string) =>
-    isRelayMessage({ type: RELAY_DATA, path, data: {} });
-  for (const path of [
-    "/api/fusion",
-    "/api/fusion/cards",
-    "/api/families",
-    "/api/vortex/lobby",
-  ]) {
+  const relayed = (path: string) => isRelayMessage({ type: RELAY_DATA, path, data: {} });
+  for (const path of ["/api/fusion", "/api/fusion/cards", "/api/families", "/api/vortex/lobby"]) {
     expect(relayed(path)).toBe(true);
     expect(RELAY_AUCTIONS.test(path)).toBe(false);
   }
@@ -151,12 +121,12 @@ it("decides safe or not across every family, counting other chosen cards", () =>
     drops: [{ name: "Asteroids", tierBefore: 1, tierAfter: 0 }],
   });
   // Card 4824: Music Awards 9 keeps tier II, its sub-family MAMA Awards 2 drops.
-  expect(
-    verdict([MUSIC_AWARDS, MAMA], { "music.music-awards": 9, "music.mama": 2 }),
-  ).toMatchObject({
-    safe: false,
-    drops: [{ name: "MAMA Awards" }],
-  });
+  expect(verdict([MUSIC_AWARDS, MAMA], { "music.music-awards": 9, "music.mama": 2 })).toMatchObject(
+    {
+      safe: false,
+      drops: [{ name: "MAMA Awards" }],
+    },
+  );
   expect(verdict([MUSIC_AWARDS, MAMA], { "music.music-awards": 9 })).toBe(null); // unknown count
   expect(verdict([ASTEROIDS], A4, {}, false)).toMatchObject({
     safe: true,
@@ -176,8 +146,7 @@ it("labels each verdict in full", () => {
       ["name", "Asteroids"],
       ["fixed", "I"],
     ],
-    label:
-      "Not safe: picking this card drops Asteroids from tier I to no tier.",
+    label: "Not safe: picking this card drops Asteroids from tier I to no tier.",
   });
   const two = describeVerdict(
     verdict([MUSIC_AWARDS, MAMA], {
@@ -192,9 +161,9 @@ it("labels each verdict in full", () => {
   expect(two.label).toBe(
     "Not safe: fusing this card drops Music Awards from tier III to II, and MAMA Awards from tier I to no tier.",
   );
-  expect(
-    describeVerdict(verdict([ASTEROIDS], A4)!, { picked: false }).parts,
-  ).toEqual([["fixed", "✓ Safe"]]);
+  expect(describeVerdict(verdict([ASTEROIDS], A4)!, { picked: false }).parts).toEqual([
+    ["fixed", "✓ Safe"],
+  ]);
   expect([
     label(verdict([ASTEROIDS], A4)),
     label(verdict([ASTEROIDS], A4, { "space.asteroids": 1 })),
@@ -252,9 +221,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
-      constructor(
-        private cb: (r: { target: Element; isIntersecting: boolean }[]) => void,
-      ) {}
+      constructor(private cb: (r: { target: Element; isIntersecting: boolean }[]) => void) {}
       observe(target: Element) {
         queueMicrotask(() => this.cb([{ target, isIntersecting: true }]));
       }
@@ -319,12 +286,7 @@ function setup(
     ...(options.account ? { account: options.account } : {}),
     familyCountsFor: options.familyCountsFor,
   };
-  const impact = new FusionFamilyImpact(
-    client,
-    window,
-    options.gap,
-    options.now,
-  );
+  const impact = new FusionFamilyImpact(client, window, options.gap, options.now);
   impact.start();
   running = impact;
   impact.receive("/api/families", MILESTONES);
@@ -369,17 +331,11 @@ it("counts a multi-copy card against its family only once every copy is chosen",
   page(["8"]);
   setup();
   await settle();
-  expect([shown("8"), shown("4")]).toEqual([
-    "safe: ✓ Safe",
-    "drop: ⚠ Loses | Parrots | I",
-  ]);
+  expect([shown("8"), shown("4")]).toEqual(["safe: ✓ Safe", "drop: ⚠ Loses | Parrots | I"]);
   page(["8", "8"]);
   await settle();
   // Card 8 now leaves and takes Parrots' tier; card 4 has none left to lose.
-  expect([shown("8"), shown("4")]).toEqual([
-    "drop: ⚠ Loses | Parrots | I",
-    "safe: ✓ Safe",
-  ]);
+  expect([shown("8"), shown("4")]).toEqual(["drop: ⚠ Loses | Parrots | I", "safe: ✓ Safe"]);
 });
 
 it("follows the game's batches: complete ones in pick order, the rest wait (checked live)", async () => {
@@ -451,11 +407,7 @@ it("re-reads counts after a fusion, delayed but never skipped", async () => {
   // A reload 1 s later, and one during a read: each refresh comes, after the gap.
   let finish!: () => void;
   client.familyCounts.mockImplementationOnce(
-    () =>
-      new Promise(
-        (resolve) =>
-          (finish = () => resolve(new Map([["space.asteroids", 2]]))),
-      ),
+    () => new Promise((resolve) => (finish = () => resolve(new Map([["space.asteroids", 2]])))),
   );
   clock += 1_000;
   impact.receive("/api/fusion/cards", GRID);
@@ -472,10 +424,7 @@ it("re-reads counts after a fusion, delayed but never skipped", async () => {
   impact.setSettings(defaults());
   await settle();
   expect(client.familyCounts).toHaveBeenCalledTimes(4);
-  expect(client.familyCounts).toHaveBeenLastCalledWith(
-    expect.any(AbortSignal),
-    true,
-  );
+  expect(client.familyCounts).toHaveBeenLastCalledWith(expect.any(AbortSignal), true);
 });
 
 it("re-reads counts when the player comes back to the tab", async () => {
@@ -491,9 +440,7 @@ it("re-reads counts when the player comes back to the tab", async () => {
 
 it("reads nothing until the account is known, and starts over when it changes", async () => {
   let known!: () => void;
-  const account = vi.fn(
-    () => new Promise((resolve) => (known = () => resolve(undefined))),
-  );
+  const account = vi.fn(() => new Promise((resolve) => (known = () => resolve(undefined))));
   page();
   const { client, impact, switchAccount } = setup({ account });
   await settle();
@@ -557,9 +504,7 @@ it("matches the blacklist only while rendering an otherwise Safe badge with the 
   expect(blacklistReads).toBeGreaterThan(0);
   expect(badge("1")?.textContent).toBe("Blacklist");
   expect(badge("1")?.classList.contains("drop")).toBe(true);
-  expect(badge("1")?.getAttribute("aria-label")).toContain(
-    "Blacklist: Asteroids",
-  );
+  expect(badge("1")?.getAttribute("aria-label")).toContain("Blacklist: Asteroids");
   // Tier loss still wins, and memberships that don't count toward tiers can be blacklisted.
   expect(badge("4")?.textContent).toBe("⚠ LosesParrotsI");
   expect(badge("5")?.textContent).toBe("Blacklist");
@@ -637,18 +582,12 @@ function setupSales(quantities: Record<string, number> = {}) {
 const saleRow = (id: string) =>
   document.querySelector(`img[src*="/cards/${id}/"]`)!.closest(".bsell-row")!;
 const saleBadge = (id: string) =>
-  saleRow(id)
-    .querySelector(`[${FUSION_FAMILY_ATTR}]`)
-    ?.shadowRoot?.querySelector(".verdict");
+  saleRow(id).querySelector(`[${FUSION_FAMILY_ATTR}]`)?.shadowRoot?.querySelector(".verdict");
 function saleBatch(keys = ["1", "2", "3"]) {
   history.replaceState(null, "", "/market/sell/batch?s=" + keys.join(","));
   document.body.innerHTML = `<ul class="bsell-list">${keys.map((key) => batchSellRow(key.split(".")[0], key, key.endsWith(".v") ? "kc-veil" : key.endsWith(".f") ? "kc-fa" : "")).join("")}</ul>`;
 }
-function saleSnapshot(
-  keys: string[],
-  revision = 1,
-  source: "batch" | "draft" = "batch",
-) {
+function saleSnapshot(keys: string[], revision = 1, source: "batch" | "draft" = "batch") {
   window.dispatchEvent(
     new MessageEvent("message", {
       source: window,
@@ -740,12 +679,8 @@ it("recalculates draft rows after removal, outside card art and after price badg
   const { client } = setupSales();
   await settle();
   expect(saleBadge("1")?.textContent).toBe("⚠ LosesAsteroidsI");
-  expect(prices.nextElementSibling?.hasAttribute(FUSION_FAMILY_ATTR)).toBe(
-    true,
-  );
-  expect(
-    document.querySelector(`.kc-article [${FUSION_FAMILY_ATTR}]`),
-  ).toBeNull();
+  expect(prices.nextElementSibling?.hasAttribute(FUSION_FAMILY_ATTR)).toBe(true);
+  expect(document.querySelector(`.kc-article [${FUSION_FAMILY_ATTR}]`)).toBeNull();
   const reads = client.insights.mock.calls.length;
   saleRow("2").querySelector<HTMLButtonElement>(".bsell-x")!.click();
   await settle();
@@ -758,10 +693,7 @@ it("includes filtered-out draft entries and distinguishes removal from filtering
   saleBatch();
   setupSales();
   await settle();
-  document.body.insertAdjacentHTML(
-    "beforeend",
-    '<p class="bsell-shown">Shown 1 of 3</p>',
-  );
+  document.body.insertAdjacentHTML("beforeend", '<p class="bsell-shown">Shown 1 of 3</p>');
   const hidden2 = saleRow("2"),
     hidden3 = saleRow("3");
   hidden2.remove();
@@ -777,10 +709,7 @@ it("includes filtered-out draft entries and distinguishes removal from filtering
 
 it("withholds filtered draft verdicts until a complete native snapshot arrives", async () => {
   saleBatch(["1"]);
-  document.body.insertAdjacentHTML(
-    "beforeend",
-    '<p class="bsell-shown">Shown 1 of 3</p>',
-  );
+  document.body.insertAdjacentHTML("beforeend", '<p class="bsell-shown">Shown 1 of 3</p>');
   const { client } = setupSales();
   await settle();
   expect(saleBadge("1")?.textContent).toBe("Calculating…");
@@ -788,11 +717,7 @@ it("withholds filtered draft verdicts until a complete native snapshot arrives",
   saleSnapshot(["1", "2", "3"]);
   await settle();
   expect(saleBadge("1")?.textContent).toBe("⚠ LosesAsteroidsI");
-  expect(client.insights.mock.calls.map(([id]) => id).sort()).toEqual([
-    "1",
-    "2",
-    "3",
-  ]);
+  expect(client.insights.mock.calls.map(([id]) => id).sort()).toEqual(["1", "2", "3"]);
   // Late data from a previous page cannot replace this batch.
   window.dispatchEvent(
     new MessageEvent("message", {
@@ -840,9 +765,7 @@ it("uses the latest draft snapshot and recalculates a filtered draft reset from 
   await settle();
   expect(saleBadge("1")?.textContent).toBe("✓ Safe");
   const reads = client.insights.mock.calls.length;
-  document
-    .querySelector<HTMLButtonElement>('[data-testid="bsell-draft-clear-ok"]')!
-    .click();
+  document.querySelector<HTMLButtonElement>('[data-testid="bsell-draft-clear-ok"]')!.click();
   await settle();
   expect(saleBadge("1")?.textContent).toBe("⚠ LosesAsteroidsI");
   expect(client.insights).toHaveBeenCalledTimes(reads);
@@ -856,9 +779,7 @@ it("combines finishes of a subject, counts each family departure once, and keeps
   saleRow("4").querySelector<HTMLButtonElement>(".bsell-x")!.click();
   await settle();
   expect(saleBadge("4")?.textContent).toBe("✓ Safe");
-  expect(saleBadge("4")?.getAttribute("aria-label")).toContain(
-    "you keep another copy",
-  );
+  expect(saleBadge("4")?.getAttribute("aria-label")).toContain("you keep another copy");
 });
 
 it("still warns when the other sale entries alone already crossed a tier threshold", async () => {
@@ -903,9 +824,7 @@ it("checks single-sale forms and honors both sale and family master toggles inde
   const { impact } = setupSales();
   await settle();
   const badge = () =>
-    document
-      .querySelector(`[${FUSION_FAMILY_ATTR}]`)
-      ?.shadowRoot?.querySelector(".verdict");
+    document.querySelector(`[${FUSION_FAMILY_ATTR}]`)?.shadowRoot?.querySelector(".verdict");
   expect(badge()?.textContent).toBe("⚠ LosesMAMA AwardsI");
   expect(badge()?.getAttribute("aria-label")).toContain("selling this card");
   impact.setSettings({ ...defaults(), showSalesFamilyOverlay: false });
@@ -951,9 +870,7 @@ it("uses total owned copies and every economic family for trade choices and refr
   });
   await settle();
   expect(tradeBadge("8")?.textContent).toBe("✓ Safe");
-  expect(tradeBadge("4")?.getAttribute("aria-label")).toContain(
-    "trading this card drops Parrots",
-  );
+  expect(tradeBadge("4")?.getAttribute("aria-label")).toContain("trading this card drops Parrots");
   expect(tradeBadge("5")?.textContent).toBe("✓ Safe");
   expect(tradeBadge("7")?.getAttribute("aria-label")).toContain(
     "MAMA Awards from tier I to no tier",
@@ -961,14 +878,8 @@ it("uses total owned copies and every economic family for trade choices and refr
   quantity = 1;
   window.dispatchEvent(new Event("focus"));
   await settle();
-  expect(tradeBadge("8")?.getAttribute("aria-label")).toContain(
-    "trading this card drops Parrots",
-  );
-  expect(client.insights).toHaveBeenCalledWith(
-    "8",
-    expect.any(AbortSignal),
-    true,
-  );
+  expect(tradeBadge("8")?.getAttribute("aria-label")).toContain("trading this card drops Parrots");
+  expect(client.insights).toHaveBeenCalledWith("8", expect.any(AbortSignal), true);
 });
 
 it("withholds trade verdicts for unknown families, counts or ownership", async () => {
@@ -1007,9 +918,7 @@ function setupVortex(gap = 0) {
     ),
     familyMilestones: async () => MS,
     insights: vi.fn(
-      async (
-        id: string,
-      ): Promise<{ families: CardFamily[] | null; copies?: OwnedCopy[] }> => ({
+      async (id: string): Promise<{ families: CardFamily[] | null; copies?: OwnedCopy[] }> => ({
         families: MEMBERSHIP[id],
         copies: ownedCopies(id === "8" ? 2 : 1),
       }),
@@ -1023,26 +932,23 @@ function setupVortex(gap = 0) {
 it.each([
   { name: "Trade", makePage: tradePage },
   { name: "Vortex", makePage: vortexPage },
-])(
-  "blacklists otherwise Safe $name cards using existing memberships",
-  async ({ makePage }) => {
-    makePage();
-    const { impact, client } = setupVortex();
-    impact.setSettings(defaults());
-    await settle();
-    const reads = client.insights.mock.calls.length;
-    expect(tradeBadge("8")?.textContent).toBe("✓ Safe");
-    impact.setSettings({
-      ...defaults(),
-      useFamilyBlacklist: true,
-      familyBlacklist: ["Parrots"],
-    });
-    await settle();
-    expect(tradeBadge("8")?.textContent).toBe("Blacklist");
-    expect(tradeBadge("4")?.textContent).toBe("⚠ LosesParrotsI");
-    expect(client.insights).toHaveBeenCalledTimes(reads);
-  },
-);
+])("blacklists otherwise Safe $name cards using existing memberships", async ({ makePage }) => {
+  makePage();
+  const { impact, client } = setupVortex();
+  impact.setSettings(defaults());
+  await settle();
+  const reads = client.insights.mock.calls.length;
+  expect(tradeBadge("8")?.textContent).toBe("✓ Safe");
+  impact.setSettings({
+    ...defaults(),
+    useFamilyBlacklist: true,
+    familyBlacklist: ["Parrots"],
+  });
+  await settle();
+  expect(tradeBadge("8")?.textContent).toBe("Blacklist");
+  expect(tradeBadge("4")?.textContent).toBe("⚠ LosesParrotsI");
+  expect(client.insights).toHaveBeenCalledTimes(reads);
+});
 
 it("marks Vortex stakes and picker cards across all economic families, independently of the other overlays", async () => {
   vortexPage();
@@ -1073,14 +979,10 @@ it("marks Vortex stakes and picker cards across all economic families, independe
   );
   expect(tradeBadge("5")?.textContent).toBe("✓ Safe");
   expect(
-    document.querySelector(
-      '[data-testid="vx-picker-grid"] [data-kosmore-fusion-family]',
-    ),
+    document.querySelector('[data-testid="vx-picker-grid"] [data-kosmore-fusion-family]'),
   ).not.toBeNull();
   expect(
-    document.querySelector(
-      '[data-testid="vx-choices"] [data-kosmore-fusion-family]',
-    ),
+    document.querySelector('[data-testid="vx-choices"] [data-kosmore-fusion-family]'),
   ).toBeNull();
   expect(client.insights).toHaveBeenCalledTimes(4); // same card in both surfaces shares one read
   impact.setSettings({ ...defaults(), familyImpactOverlaysEnabled: false });
@@ -1113,19 +1015,10 @@ it("refreshes Vortex ownership and counts after the native lobby refresh and wit
   );
   impact.receive("/api/vortex/lobby", {});
   await settle();
-  expect(tradeBadge("8")?.getAttribute("aria-label")).toContain(
-    "drops Parrots",
-  );
+  expect(tradeBadge("8")?.getAttribute("aria-label")).toContain("drops Parrots");
   for (const id of ["4", "5", "7"]) expect(tradeBadge(id)).toBeUndefined();
-  expect(client.insights).toHaveBeenCalledWith(
-    "8",
-    expect.any(AbortSignal),
-    true,
-  );
-  expect(client.familyCounts).toHaveBeenLastCalledWith(
-    expect.any(AbortSignal),
-    true,
-  );
+  expect(client.insights).toHaveBeenCalledWith("8", expect.any(AbortSignal), true);
+  expect(client.familyCounts).toHaveBeenLastCalledWith(expect.any(AbortSignal), true);
 });
 
 it("withholds Vortex badges when ownership is missing without starving other visible cards", async () => {
@@ -1150,8 +1043,7 @@ it("discards ownership and count reads started before a Vortex refresh", async (
   client.insights.mockImplementationOnce(
     () =>
       new Promise((resolve) => {
-        release = () =>
-          resolve({ families: [PARROTS], copies: ownedCopies(2) });
+        release = () => resolve({ families: [PARROTS], copies: ownedCopies(2) });
       }),
   );
   let releaseCounts!: () => void;
@@ -1167,22 +1059,15 @@ it("discards ownership and count reads started before a Vortex refresh", async (
   release();
   releaseCounts();
   await settle();
-  expect(tradeBadge("4")?.getAttribute("aria-label")).toContain(
-    "drops Parrots",
-  );
-  expect(client.insights).toHaveBeenCalledWith(
-    "4",
-    expect.any(AbortSignal),
-    true,
-  );
+  expect(tradeBadge("4")?.getAttribute("aria-label")).toContain("drops Parrots");
+  expect(client.insights).toHaveBeenCalledWith("4", expect.any(AbortSignal), true);
   expect(client.familyCounts).toHaveBeenCalledTimes(2);
 });
 
 it("waits before retrying an unknown family from a scoped counts response", async () => {
   page();
   const familyCountsFor = vi.fn(
-    async (ids: string[]) =>
-      new Map(ids.filter((id) => id !== MAMA.id).map((id) => [id, 10])),
+    async (ids: string[]) => new Map(ids.filter((id) => id !== MAMA.id).map((id) => [id, 10])),
   );
   setup({ gap: 60_000, familyCountsFor });
   await settle();
