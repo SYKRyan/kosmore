@@ -7,16 +7,8 @@ export function saleFamilyFixture(batch = false) {
     saleFamilyKeys.map((key) => [
       key,
       batch
-        ? batchSellRow(
-            key.split(".")[0],
-            key,
-            key.endsWith(".v") ? "kc-veil" : "",
-          )
-        : sellPickerTile(
-            key.split(".")[0],
-            key,
-            key.endsWith(".v") ? "kc-veil" : "",
-          ),
+        ? batchSellRow(key.split(".")[0], key, key.endsWith(".v") ? "kc-veil" : "")
+        : sellPickerTile(key.split(".")[0], key, key.endsWith(".v") ? "kc-veil" : ""),
     ]),
   );
   return `<!doctype html><html><head><style>

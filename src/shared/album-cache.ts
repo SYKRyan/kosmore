@@ -2,12 +2,9 @@ import type { Album } from "./types";
 
 export const ALBUM_FRESH_MS = 300_000;
 export const ALBUM_RETAIN_MS = ALBUM_FRESH_MS + 86_400_000;
-export const albumMembershipKey = (account: string) =>
-  "kosmore.albumMembership." + account;
-export const albumCatalogKey = (account: string) =>
-  "kosmore.albumCatalog." + account;
-const names = (rows: Album[]) =>
-  rows.map(({ id, name, items }) => ({ id, name, items }));
+export const albumMembershipKey = (account: string) => "kosmore.albumMembership." + account;
+export const albumCatalogKey = (account: string) => "kosmore.albumCatalog." + account;
+const names = (rows: Album[]) => rows.map(({ id, name, items }) => ({ id, name, items }));
 
 interface Evidence {
   contains: boolean;
@@ -26,8 +23,7 @@ interface Storage {
 }
 
 export function membershipAge(confirmedAt?: number, now = Date.now()) {
-  if (confirmedAt === undefined || now >= confirmedAt + ALBUM_RETAIN_MS)
-    return "unknown";
+  if (confirmedAt === undefined || now >= confirmedAt + ALBUM_RETAIN_MS) return "unknown";
   return now < confirmedAt + ALBUM_FRESH_MS ? "fresh" : "stale";
 }
 
@@ -43,15 +39,12 @@ export class AlbumCache {
     else this.memory[key] = value;
   }
   private lock<T>(key: string, work: () => Promise<T>) {
-    return globalThis.navigator?.locks
-      ? navigator.locks.request(key, work)
-      : work();
+    return globalThis.navigator?.locks ? navigator.locks.request(key, work) : work();
   }
   async catalog(account: string, load: () => Promise<Album[]>) {
     const key = albumCatalogKey(account);
     const cached = await this.read<Catalog>(key);
-    if (cached && cached.until > Date.now() && cached.albums)
-      return cached.albums;
+    if (cached && cached.until > Date.now() && cached.albums) return cached.albums;
     return this.lock(key, async () => {
       const hit = await this.read<Catalog>(key);
       if (hit && hit.until > Date.now()) {
@@ -81,15 +74,25 @@ export class AlbumCache {
     await this.lock(key, async () => {
       const hit = await this.read<Catalog>(key);
       const until = observedAt + ALBUM_FRESH_MS;
-      if (!hit?.albums || hit.until <= until)
-        await this.save(key, { albums: names(rows), until });
+      if (!hit?.albums || hit.until <= until) await this.save(key, { albums: names(rows), until });
+    });
+  }
+  async invalidate(account: string, album: string, at: number) {
+    const key = albumCatalogKey(account);
+    await this.lock(key, async () => {
+      const hit = await this.read<Catalog>(key);
+      if (hit && hit.until <= at + ALBUM_FRESH_MS) await this.save(key, { ...hit, until: 0 });
+    });
+    const members = albumMembershipKey(account);
+    await this.lock(members, async () => {
+      const entries = (await this.read<Membership>(members)) ?? {};
+      for (const row of Object.values(entries))
+        if (row[album] && row[album].confirmedAt <= at) delete row[album];
+      await this.save(members, entries);
     });
   }
   async forSubject(account: string, subject: string) {
-    return (
-      (await this.read<Membership>(albumMembershipKey(account)))?.[subject] ??
-      {}
-    );
+    return (await this.read<Membership>(albumMembershipKey(account)))?.[subject] ?? {};
   }
   async confirm(
     account: string,
@@ -102,18 +105,25 @@ export class AlbumCache {
   }
   async confirmPage(account: string, album: string, subjects: string[], observedAt: number) {
     const present = { [album]: true };
-    await this.updateMembership(account, subjects.map(subject => [subject, present]), observedAt, observedAt);
+    await this.updateMembership(
+      account,
+      subjects.map((subject) => [subject, present]),
+      observedAt,
+      observedAt,
+    );
   }
   private async updateMembership(
-    account: string, updates: [string, Record<string, boolean>][], confirmedAt: number, observedAt: number,
+    account: string,
+    updates: [string, Record<string, boolean>][],
+    confirmedAt: number,
+    observedAt: number,
   ) {
     const key = albumMembershipKey(account);
     await this.lock(key, async () => {
       const entries = (await this.read<Membership>(key)) ?? {};
       for (const [id, albums] of Object.entries(entries)) {
         for (const [album, evidence] of Object.entries(albums))
-          if (membershipAge(evidence.confirmedAt) === "unknown")
-            delete albums[album];
+          if (membershipAge(evidence.confirmedAt) === "unknown") delete albums[album];
         if (!Object.keys(albums).length) delete entries[id];
       }
       for (const [subject, facts] of updates) {

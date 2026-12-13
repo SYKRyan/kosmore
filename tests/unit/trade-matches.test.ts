@@ -26,10 +26,7 @@ it("matches exact family labels, handles multiple families, and sorts stronger m
     ]),
   );
   expect(matches.map((m) => m.friend.handle)).toEqual(["FriendB", "batu"]);
-  expect(matches[0].families.map((f) => f.name)).toEqual([
-    "Astronomy",
-    "Space Exploration",
-  ]);
+  expect(matches[0].families.map((f) => f.name)).toEqual(["Astronomy", "Space Exploration"]);
   expect(matches[1].families.map((f) => f.name)).toEqual(["Astronomy"]);
 });
 it("reads only current-account and current-friend keys, isolating malformed records", async () => {
@@ -53,21 +50,15 @@ it("reads only current-account and current-friend keys, isolating malformed reco
 });
 it("keeps missing or malformed card families separate from a known empty family list", () => {
   expect(parseInsights({ ...card(), families: undefined }).families).toBeNull();
-  expect(
-    parseInsights({ ...card(), families: [{ id: 42, name: "bad" }] }).families,
-  ).toBeNull();
+  expect(parseInsights({ ...card(), families: [{ id: 42, name: "bad" }] }).families).toBeNull();
   expect(parseInsights({ ...card(), families: [] }).families).toEqual([]);
   expect(parseInsights(card()).families).toEqual(families);
 });
 it("validates the current friend list rather than trusting request handles or foreign markup", () => {
-  expect(
-    parseFriends({ friends: [{ handle: "Batu" }, { handle: "batu" }] }),
-  ).toHaveLength(1);
+  expect(parseFriends({ friends: [{ handle: "Batu" }, { handle: "batu" }] })).toHaveLength(1);
   expect(() => parseFriends({ incoming: [{ handle: "batu" }] })).toThrow();
   expect(() => parseFriends({ friends: [{ handle: "../bad" }] })).toThrow();
-  expect(
-    matchFriends([], friends, new Map([["batu", reminder("Astronomy")]])),
-  ).toEqual([]);
+  expect(matchFriends([], friends, new Map([["batu", reminder("Astronomy")]]))).toEqual([]);
 });
 it("propagates local-storage failures and avoids reads when there are no current friends", async () => {
   vi.stubGlobal("chrome", {
@@ -79,9 +70,7 @@ it("propagates local-storage failures and avoids reads when there are no current
       },
     },
   });
-  await expect(readTradeMatches("me", families, friends)).rejects.toThrow(
-    "Storage unavailable",
-  );
+  await expect(readTradeMatches("me", families, friends)).rejects.toThrow("Storage unavailable");
   expect(await readTradeMatches("me", families, [])).toEqual({
     matches: [],
     friendsWithPreferences: 0,

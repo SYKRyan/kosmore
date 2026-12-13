@@ -45,7 +45,11 @@ function readDetails(item: Record<string, unknown>, kind: string) {
   };
 }
 
-function readPolicy(value: unknown, catalog: Catalog, importSource?: (source: string) => string): SharedExpressionPolicy {
+function readPolicy(
+  value: unknown,
+  catalog: Catalog,
+  importSource?: (source: string) => string,
+): SharedExpressionPolicy {
   if (!record(value) || !Array.isArray(value.rules))
     throw new Error("The policy must include an ordered list of rules.");
   const rules = value.rules.map((entry: unknown, index): SharedExpressionRule => {
@@ -71,13 +75,25 @@ function readPolicy(value: unknown, catalog: Catalog, importSource?: (source: st
   return { ...readDetails(value, "policy"), rules };
 }
 
-export function exportExpressionPolicy<T>(feature: PolicyFileFeature<T>, policy: SharedExpressionPolicy, settings: T, functions?: unknown[]) {
+export function exportExpressionPolicy<T>(
+  feature: PolicyFileFeature<T>,
+  policy: SharedExpressionPolicy,
+  settings: T,
+  functions?: unknown[],
+) {
   // Project onto the portable fields. IDs and the local default are account-specific.
-  return JSON.stringify({
-    format, version: functions?.length ? 2 : 1, feature: feature.key,
-    ...(functions?.length && { functions }),
-    policy: readPolicy(policy, feature.catalog), settings: feature.readSettings(settings),
-  }, null, 2);
+  return JSON.stringify(
+    {
+      format,
+      version: functions?.length ? 2 : 1,
+      feature: feature.key,
+      ...(functions?.length && { functions }),
+      policy: readPolicy(policy, feature.catalog),
+      settings: feature.readSettings(settings),
+    },
+    null,
+    2,
+  );
 }
 
 export function importExpressionPolicy<T>(feature: PolicyFileFeature<T>, contents: string) {
@@ -87,9 +103,19 @@ export function importExpressionPolicy<T>(feature: PolicyFileFeature<T>, content
   } catch {
     throw new Error("Choose a valid JSON policy file.");
   }
-  if (!record(file) || file.format !== format) throw new Error("Choose a KosMore expression policy file.");
-  if (file.version !== 1 && !(file.version === 2 && Array.isArray(file.functions) && feature.readFunctionCatalog)) throw new Error("This policy file version is unsupported.");
-  if (file.feature !== feature.key) throw new Error("This policy was exported for a different feature.");
-  const catalog = file.version === 2 ? feature.readFunctionCatalog!(file.functions) : feature.catalog;
-  return { policy: readPolicy(file.policy, catalog, feature.importSource), settings: feature.readSettings(file.settings) };
+  if (!record(file) || file.format !== format)
+    throw new Error("Choose a KosMore expression policy file.");
+  if (
+    file.version !== 1 &&
+    !(file.version === 2 && Array.isArray(file.functions) && feature.readFunctionCatalog)
+  )
+    throw new Error("This policy file version is unsupported.");
+  if (file.feature !== feature.key)
+    throw new Error("This policy was exported for a different feature.");
+  const catalog =
+    file.version === 2 ? feature.readFunctionCatalog!(file.functions) : feature.catalog;
+  return {
+    policy: readPolicy(file.policy, catalog, feature.importSource),
+    settings: feature.readSettings(file.settings),
+  };
 }

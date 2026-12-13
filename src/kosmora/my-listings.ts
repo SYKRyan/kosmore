@@ -1,12 +1,4 @@
-import {
-  amount,
-  count,
-  date,
-  object,
-  subjectId,
-  text,
-  uuid,
-} from "./contracts";
+import { amount, count, date, object, subjectId, text, uuid } from "./contracts";
 import { finishOf } from "../shared/sale-observations";
 import type { Finish } from "../shared/types";
 export const LISTING_GROUPS = ["selling", "sold", "unsold"] as const;
@@ -72,10 +64,7 @@ export function listingCopyId(value: unknown): string | undefined {
   }
 }
 
-export function auctionCopyId(
-  auction: Record<string, unknown>,
-  card: Record<string, unknown>,
-) {
+export function auctionCopyId(auction: Record<string, unknown>, card: Record<string, unknown>) {
   return (
     listingCopyId((auction.copy as { id?: unknown } | undefined)?.id) ??
     listingCopyId(
@@ -115,13 +104,12 @@ export function validListingMetadata(value: unknown): value is ListingMetadata {
   const { copyId, outcome } = value as ListingMetadata;
   return (
     (copyId !== undefined || outcome !== undefined) &&
-    (copyId === undefined ||
-      (typeof copyId === "string" && listingCopyId(copyId) === copyId)) &&
+    (copyId === undefined || (typeof copyId === "string" && listingCopyId(copyId) === copyId)) &&
     (outcome === undefined ||
       (!!outcome &&
         typeof outcome === "object" &&
-        auctionListingOutcome({ state: outcome.state, endsAt: outcome.endsAt })
-          ?.group === outcome.group &&
+        auctionListingOutcome({ state: outcome.state, endsAt: outcome.endsAt })?.group ===
+          outcome.group &&
         LISTING_GROUPS.includes(outcome.group)))
   );
 }
@@ -132,14 +120,11 @@ export function applyListingMetadata(
 ): TrackedListing {
   const copyId = metadata.copyId ?? row.copyId;
   const group = row.group ?? listingGroupForState(row.state);
-  const outcome =
-    group === "sold" || group === "unsold" ? undefined : metadata.outcome;
+  const outcome = group === "sold" || group === "unsold" ? undefined : metadata.outcome;
   if (
     copyId === row.copyId &&
     (!outcome ||
-      (row.group === outcome.group &&
-        row.state === outcome.state &&
-        row.endsAt === outcome.endsAt))
+      (row.group === outcome.group && row.state === outcome.state && row.endsAt === outcome.endsAt))
   )
     return row;
   return outcome
@@ -161,13 +146,10 @@ export async function failedListingPrice(
 ): Promise<string | undefined> {
   const now = Date.now();
   const candidates = listings
-    .filter(
-      (row) => (!row.copyId || row.copyId === copyId) && !canceled(row.state),
-    )
+    .filter((row) => (!row.copyId || row.copyId === copyId) && !canceled(row.state))
     .map((row) => {
       const group = row.group ?? listingGroupForState(row.state);
-      const needsOutcome =
-        !group || (group === "selling" && Date.parse(row.endsAt ?? "") <= now);
+      const needsOutcome = !group || (group === "selling" && Date.parse(row.endsAt ?? "") <= now);
       return {
         row,
         needsOutcome,
@@ -180,12 +162,10 @@ export async function failedListingPrice(
   for (const { row, needsOutcome, couldCount } of candidates) {
     if (count + remaining < threshold) break;
     if (couldCount) remaining--;
-    const metadata =
-      !row.copyId || needsOutcome ? await resolveMetadata?.(row.id) : undefined;
+    const metadata = !row.copyId || needsOutcome ? await resolveMetadata?.(row.id) : undefined;
     const listing = metadata ? applyListingMetadata(row, metadata) : row;
     if (canceled(listing.state)) continue;
-    const unsold =
-      (listing.group ?? listingGroupForState(listing.state)) === "unsold";
+    const unsold = (listing.group ?? listingGroupForState(listing.state)) === "unsold";
     if (listing.copyId !== copyId) {
       // An unresolved row may hide a newer price or an outcome that ends the streak.
       if (!listing.copyId && (!unsold || lastPrice === undefined)) break;
@@ -224,12 +204,9 @@ export function validListingBatch(value: unknown): value is ListingBatch {
     [v.totals, v.counts].every(
       (counts) =>
         counts &&
-        LISTING_GROUPS.every(
-          (group) => Number.isSafeInteger(counts[group]) && counts[group] >= 0,
-        ),
+        LISTING_GROUPS.every((group) => Number.isSafeInteger(counts[group]) && counts[group] >= 0),
     ) &&
-    (v.startedAt === undefined ||
-      (Number.isFinite(v.startedAt) && v.startedAt >= 0)) &&
+    (v.startedAt === undefined || (Number.isFinite(v.startedAt) && v.startedAt >= 0)) &&
     Number.isFinite(v.fetchedAt) &&
     v.fetchedAt >= 0
   );
@@ -250,8 +227,7 @@ export function parseListingBatch(
   limits: ListingLimits,
 ): ListingBatch {
   const page = object(value);
-  if (!Array.isArray(page.items))
-    throw new Error("Your listing history is unavailable.");
+  if (!Array.isArray(page.items)) throw new Error("Your listing history is unavailable.");
   const groups = object(page.groups);
   const totals = Object.fromEntries(
     LISTING_GROUPS.map((group) => [group, count(groups[group])]),
@@ -262,8 +238,7 @@ export function parseListingBatch(
     unsold: new Set<string>(),
   };
   const listings = new Map<string, PersonalListing>();
-  const relistItems = (page.relistAll as { items?: unknown } | undefined)
-    ?.items;
+  const relistItems = (page.relistAll as { items?: unknown } | undefined)?.items;
   const relistCopies = new Map<string, string>();
   if (Array.isArray(relistItems)) {
     for (const value of relistItems) {
@@ -283,12 +258,7 @@ export function parseListingBatch(
     if (!LISTING_GROUPS.includes(group))
       throw new Error("Your listings returned an unfamiliar group.");
     seen[group].add(id);
-    if (
-      !item.card ||
-      item.yours !== true ||
-      text(item.seller).toLowerCase() !== account
-    )
-      continue;
+    if (!item.card || item.yours !== true || text(item.seller).toLowerCase() !== account) continue;
     const card = object(item.card);
     listings.set(id, {
       id,
@@ -296,7 +266,9 @@ export function parseListingBatch(
       copyId: auctionCopyId(item, card) ?? relistCopies.get(id.toLowerCase()),
       endsAt: date(item.endsAt),
       startPrice: amount(item.startPrice),
-      ...(typeof item.bids === "number" && Number.isSafeInteger(item.bids) && item.bids >= 0 && { bids: item.bids }),
+      ...(typeof item.bids === "number" &&
+        Number.isSafeInteger(item.bids) &&
+        item.bids >= 0 && { bids: item.bids }),
       state: text(item.state),
       group,
       finish: finishOf({
@@ -325,14 +297,9 @@ export function nextListingLimits(
   const limits = { ...batch.limits };
   for (const group of groups)
     if (batch.counts[group] < batch.totals[group]) {
-      limits[group] = Math.min(
-        batch.totals[group],
-        Math.max(limits[group] * 2, 50),
-      );
+      limits[group] = Math.min(batch.totals[group], Math.max(limits[group] * 2, 50));
       if (limits[group] <= batch.limits[group])
-        throw new Error(
-          "Your listing history stopped before all auctions were returned.",
-        );
+        throw new Error("Your listing history stopped before all auctions were returned.");
     }
   return limits;
 }

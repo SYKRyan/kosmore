@@ -1,9 +1,6 @@
 import type { Account, KosmoraClient } from "../shared/types";
 import { FINISH_LABEL, messageOf } from "../shared/types";
-import {
-  type TrackedListing,
-  type TrackedListingHistory,
-} from "../kosmora/my-listings";
+import { type TrackedListing, type TrackedListingHistory } from "../kosmora/my-listings";
 import { formatKosmo } from "../kosmora/contracts";
 import { button, el, note } from "./ui";
 
@@ -59,18 +56,11 @@ export class ListingHistory {
     this.request = request;
     this.error = undefined;
     const valid = () =>
-      !this.closed &&
-      this.active &&
-      !request.signal.aborted &&
-      this.request === request;
+      !this.closed && this.active && !request.signal.aborted && this.request === request;
     this.render();
     try {
       this.dirty = false;
-      const saved = await this.client.cachedListings(
-        this.subject,
-        request.signal,
-        cacheOnly,
-      );
+      const saved = await this.client.cachedListings(this.subject, request.signal, cacheOnly);
       if (valid()) this.saved = saved;
     } catch (error) {
       if (valid()) this.error = messageOf(error);
@@ -109,10 +99,7 @@ export class ListingHistory {
           time.title = listing.submittedAt ? "Submitted" : "Auction end";
           info.append(el("span", "", time.title + " "), time);
         }
-        const details = [
-          listing.finish && FINISH_LABEL[listing.finish],
-          listing.state,
-        ]
+        const details = [listing.finish && FINISH_LABEL[listing.finish], listing.state]
           .filter(Boolean)
           .join(" · ");
         if (details) info.append(el("span", "finish", details));

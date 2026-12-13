@@ -5,28 +5,39 @@ import { ALBUM_A, ALBUM_B } from "../fixtures/data";
 it("reads legacy and damaged pricing policy lists with one default and stable rule order", () => {
   expect(parseSettings({ schemaVersion: 1 })).toMatchObject({
     salesCustomPricingEnabled: true,
-    salesPricingPolicies: [{name:"Example Policy",isDefault:true}],
+    salesPricingPolicies: [{ name: "Example Policy", isDefault: true }],
   });
-  const policy = { id: "a", name: " Main ", isDefault: true, rules: [
-    { id: "1", name: "First", enabled: false }, { id: "1", name: "Duplicate" },
-    null, { id: "2", name: "Second", enabled: true },
-  ] };
+  const policy = {
+    id: "a",
+    name: " Main ",
+    isDefault: true,
+    rules: [
+      { id: "1", name: "First", enabled: false },
+      { id: "1", name: "Duplicate" },
+      null,
+      { id: "2", name: "Second", enabled: true },
+    ],
+  };
   const second = { id: "b", name: "Fallback", isDefault: true, rules: [] };
-  const parsed = parseSavedSettings({ schemaVersion: 1, salesCustomPricingEnabled: false,
-    salesPricingPolicies: [null, policy, second, second] });
+  const parsed = parseSavedSettings({
+    schemaVersion: 1,
+    salesCustomPricingEnabled: false,
+    salesPricingPolicies: [null, policy, second, second],
+  });
   expect(parsed.salesCustomPricingEnabled).toBe(false);
   expect(parsed.salesPricingPolicies).toEqual([
     { ...policy, name: "Main", rules: [policy.rules[0], policy.rules[3]] },
     { ...second, isDefault: false },
   ]);
-  expect(parseSavedSettings({ schemaVersion: 1, salesPricingPolicies: [{ ...second, isDefault: false }] })
-    .salesPricingPolicies).toEqual([second]);
+  expect(
+    parseSavedSettings({
+      schemaVersion: 1,
+      salesPricingPolicies: [{ ...second, isDefault: false }],
+    }).salesPricingPolicies,
+  ).toEqual([second]);
 });
 it("keeps Pulsar exclusions opt-in and applies each one only to games other than Vortex", () => {
-  for (const key of [
-    "disableHoverTooltipInPulsar",
-    "disableCardOverlaysInPulsar",
-  ] as const) {
+  for (const key of ["disableHoverTooltipInPulsar", "disableCardOverlaysInPulsar"] as const) {
     expect(parseSettings({ schemaVersion: 1 })[key]).toBe(false);
     expect(parseSettings({ schemaVersion: 1, [key]: "true" })[key]).toBe(false);
     expect(parseSettings({ schemaVersion: 1, [key]: true })[key]).toBe(true);
@@ -59,16 +70,10 @@ it("keeps Pulsar exclusions opt-in and applies each one only to games other than
       cardOverlaysEnabled: false,
     });
     expect(
-      settingsForPage(
-        { ...settings, disableHoverTooltipInPulsar: false },
-        path,
-      ),
+      settingsForPage({ ...settings, disableHoverTooltipInPulsar: false }, path),
     ).toMatchObject({ enabled: true, cardOverlaysEnabled: false });
     expect(
-      settingsForPage(
-        { ...settings, disableCardOverlaysInPulsar: false },
-        path,
-      ),
+      settingsForPage({ ...settings, disableCardOverlaysInPulsar: false }, path),
     ).toMatchObject({ enabled: false, cardOverlaysEnabled: true });
     expect(settingsForPage(defaults(), path)).toMatchObject({
       enabled: true,
@@ -91,17 +96,11 @@ it("keeps Pulsar exclusions opt-in and applies each one only to games other than
   }
   expect(settings).toMatchObject({ enabled: true, cardOverlaysEnabled: true });
   expect(
-    settingsForPage(
-      { ...defaults(), enabled: false, cardOverlaysEnabled: false },
-      "/aion",
-    ),
+    settingsForPage({ ...defaults(), enabled: false, cardOverlaysEnabled: false }, "/aion"),
   ).toMatchObject({ enabled: false, cardOverlaysEnabled: false });
 });
 it("keeps Vortex exclusions opt-in, independent of Pulsar and each other, without changing saved masters", () => {
-  for (const key of [
-    "disableHoverTooltipInVortex",
-    "disableCardOverlaysInVortex",
-  ] as const) {
+  for (const key of ["disableHoverTooltipInVortex", "disableCardOverlaysInVortex"] as const) {
     expect(parseSettings({ schemaVersion: 1 })[key]).toBe(false);
     expect(parseSettings({ schemaVersion: 1, [key]: "true" })[key]).toBe(false);
     expect(parseSettings({ schemaVersion: 1, [key]: true })[key]).toBe(true);
@@ -111,27 +110,21 @@ it("keeps Vortex exclusions opt-in, independent of Pulsar and each other, withou
     disableHoverTooltipInVortex: true,
     disableCardOverlaysInVortex: true,
   };
-  for (const path of [
-    "/vortex",
-    "/vortex/",
-    "/vortex/inventory",
-    "/vortex/game/123",
-  ]) {
+  for (const path of ["/vortex", "/vortex/", "/vortex/inventory", "/vortex/game/123"]) {
     expect(settingsForPage(saved, path)).toMatchObject({
       enabled: false,
       cardOverlaysEnabled: false,
     });
+    expect(settingsForPage({ ...saved, disableHoverTooltipInVortex: false }, path)).toMatchObject({
+      enabled: true,
+      cardOverlaysEnabled: false,
+    });
+    expect(settingsForPage({ ...saved, disableCardOverlaysInVortex: false }, path)).toMatchObject({
+      enabled: false,
+      cardOverlaysEnabled: true,
+    });
     expect(
-      settingsForPage({ ...saved, disableHoverTooltipInVortex: false }, path),
-    ).toMatchObject({ enabled: true, cardOverlaysEnabled: false });
-    expect(
-      settingsForPage({ ...saved, disableCardOverlaysInVortex: false }, path),
-    ).toMatchObject({ enabled: false, cardOverlaysEnabled: true });
-    expect(
-      settingsForPage(
-        { ...defaults(), enabled: false, cardOverlaysEnabled: false },
-        path,
-      ),
+      settingsForPage({ ...defaults(), enabled: false, cardOverlaysEnabled: false }, path),
     ).toMatchObject({ enabled: false, cardOverlaysEnabled: false });
   }
   for (const path of [
@@ -178,9 +171,9 @@ it("keeps family blacklist opt-in, normalizes tokens and repairs invalid saved l
     useFamilyBlacklist: false,
     familyBlacklist: [],
   });
-  expect(
-    parseSettings({ schemaVersion: 1, useFamilyBlacklist: "true" }),
-  ).toMatchObject({ useFamilyBlacklist: false });
+  expect(parseSettings({ schemaVersion: 1, useFamilyBlacklist: "true" })).toMatchObject({
+    useFamilyBlacklist: false,
+  });
   expect(
     parseSettings({
       schemaVersion: 1,
@@ -197,10 +190,7 @@ it("keeps family blacklist opt-in, normalizes tokens and repairs invalid saved l
     ["x".repeat(257)],
     Array.from({ length: 51 }, (_, i) => `Family ${i}`),
   ])
-    expect(
-      parseSettings({ schemaVersion: 1, familyBlacklist: list })
-        .familyBlacklist,
-    ).toEqual([]);
+    expect(parseSettings({ schemaVersion: 1, familyBlacklist: list }).familyBlacklist).toEqual([]);
 });
 
 it("keeps account pins isolated and ordered while discarding corrupt identifiers", () => {
@@ -253,11 +243,11 @@ it("enables new feature groups for older settings and keeps configuration when g
 });
 it("bounds trade notes sizes and delays and preserves the pin preference", () => {
   const old = parseSettings({ schemaVersion: 1 });
-  expect([
-    old.tradeNotesPinned,
-    old.tradeNotesWidth,
-    old.tradeNotesHeight,
-  ]).toEqual([false, 320, 240]);
+  expect([old.tradeNotesPinned, old.tradeNotesWidth, old.tradeNotesHeight]).toEqual([
+    false,
+    320,
+    240,
+  ]);
   const small = parseSettings({
     schemaVersion: 1,
     tradeNotesWidth: 1,
@@ -289,15 +279,11 @@ it("bounds trade notes sizes and delays and preserves the pin preference", () =>
 });
 it("handles unknown schemas and bounds the delay", () => {
   expect(parseSettings({ schemaVersion: 2 }).hoverDelayMs).toBe(300);
-  expect(
-    parseSettings({ schemaVersion: 1, hoverDelayMs: 0 }).hoverDelayMs,
-  ).toBe(100);
+  expect(parseSettings({ schemaVersion: 1, hoverDelayMs: 0 }).hoverDelayMs).toBe(100);
 });
 it("keeps the tooltip overlay button opt-in for new and old settings", () => {
   expect(parseSettings(undefined).useOverlayButtonInsteadOfHover).toBe(false);
-  expect(
-    parseSettings({ schemaVersion: 1 }).useOverlayButtonInsteadOfHover,
-  ).toBe(false);
+  expect(parseSettings({ schemaVersion: 1 }).useOverlayButtonInsteadOfHover).toBe(false);
   for (const value of [true, false, "true", 1, null])
     expect(
       parseSettings({ schemaVersion: 1, useOverlayButtonInsteadOfHover: value })
@@ -306,9 +292,7 @@ it("keeps the tooltip overlay button opt-in for new and old settings", () => {
 });
 it("keeps consuming outside tooltip clicks off by default and accepts only booleans", () => {
   expect(parseSettings(undefined).outsideClickClosesTooltipOnly).toBe(false);
-  expect(
-    parseSettings({ schemaVersion: 1 }).outsideClickClosesTooltipOnly,
-  ).toBe(false);
+  expect(parseSettings({ schemaVersion: 1 }).outsideClickClosesTooltipOnly).toBe(false);
   for (const value of [true, false, "true", 1, null])
     expect(
       parseSettings({ schemaVersion: 1, outsideClickClosesTooltipOnly: value })
@@ -317,20 +301,14 @@ it("keeps consuming outside tooltip clicks off by default and accepts only boole
 });
 it("keeps full-screen centered tooltips opt-in for old and new settings", () => {
   expect(parseSettings(undefined).fullScreenCenteredOnOpen).toBe(false);
-  expect(parseSettings({ schemaVersion: 1 }).fullScreenCenteredOnOpen).toBe(
-    false,
-  );
+  expect(parseSettings({ schemaVersion: 1 }).fullScreenCenteredOnOpen).toBe(false);
   for (const value of [true, false, "true", 1, null])
     expect(
-      parseSettings({ schemaVersion: 1, fullScreenCenteredOnOpen: value })
-        .fullScreenCenteredOnOpen,
+      parseSettings({ schemaVersion: 1, fullScreenCenteredOnOpen: value }).fullScreenCenteredOnOpen,
     ).toBe(value === true);
 });
 it("defaults overlay prices on and preserves independent price choices when their parent icons are disabled", () => {
-  for (const key of [
-    "showLastSalePriceOverlay",
-    "showLowestListingPriceOverlay",
-  ] as const) {
+  for (const key of ["showLastSalePriceOverlay", "showLowestListingPriceOverlay"] as const) {
     expect(parseSettings({ schemaVersion: 1 })[key]).toBe(true);
     expect(parseSettings({ schemaVersion: 1, [key]: "false" })[key]).toBe(true);
     expect(parseSettings({ schemaVersion: 1, [key]: false })[key]).toBe(false);
@@ -345,9 +323,7 @@ it("defaults overlay prices on and preserves independent price choices when thei
 });
 it("defaults closing after album additions off and accepts only saved boolean preferences", () => {
   expect(parseSettings(undefined).closeTooltipWhenAddedToAlbum).toBe(false);
-  expect(parseSettings({ schemaVersion: 1 }).closeTooltipWhenAddedToAlbum).toBe(
-    false,
-  );
+  expect(parseSettings({ schemaVersion: 1 }).closeTooltipWhenAddedToAlbum).toBe(false);
   for (const value of [true, false, "true", 1, null])
     expect(
       parseSettings({ schemaVersion: 1, closeTooltipWhenAddedToAlbum: value })
@@ -355,9 +331,7 @@ it("defaults closing after album additions off and accepts only saved boolean pr
     ).toBe(value === true);
 });
 it("defaults pinned tooltips out of album close behavior and preserves the independent saved subsetting", () => {
-  expect(parseSettings(undefined).applyCloseBehaviorToPinnedTooltips).toBe(
-    false,
-  );
+  expect(parseSettings(undefined).applyCloseBehaviorToPinnedTooltips).toBe(false);
   expect(
     parseSettings({ schemaVersion: 1, closeTooltipWhenAddedToAlbum: true })
       .applyCloseBehaviorToPinnedTooltips,
@@ -374,41 +348,31 @@ it("defaults pinned tooltips out of album close behavior and preserves the indep
 });
 it("adds popup preferences to old settings and bounds finite values", () => {
   const old = parseSettings({ schemaVersion: 1 });
-  expect([old.popupWidth, old.popupHeight, old.dismissDelayMs]).toEqual([
-    440, 900, 200,
-  ]);
+  expect([old.popupWidth, old.popupHeight, old.dismissDelayMs]).toEqual([440, 900, 200]);
   const small = parseSettings({
     schemaVersion: 1,
     popupWidth: 10,
     popupHeight: 10,
     dismissDelayMs: -1,
   });
-  expect([small.popupWidth, small.popupHeight, small.dismissDelayMs]).toEqual([
-    160, 120, 0,
-  ]);
+  expect([small.popupWidth, small.popupHeight, small.dismissDelayMs]).toEqual([160, 120, 0]);
   const large = parseSettings({
     schemaVersion: 1,
     popupWidth: 9999,
     popupHeight: 9999,
     dismissDelayMs: 99999,
   });
-  expect([large.popupWidth, large.popupHeight, large.dismissDelayMs]).toEqual([
-    1200, 1600, 30000,
-  ]);
+  expect([large.popupWidth, large.popupHeight, large.dismissDelayMs]).toEqual([1200, 1600, 30000]);
   const corrupt = parseSettings({
     schemaVersion: 1,
     popupWidth: NaN,
     popupHeight: Infinity,
     dismissDelayMs: "500",
   });
-  expect([
-    corrupt.popupWidth,
-    corrupt.popupHeight,
-    corrupt.dismissDelayMs,
-  ]).toEqual([440, 900, 200]);
-  expect(
-    parseSettings({ schemaVersion: 1, dismissDelayMs: 450.6 }).dismissDelayMs,
-  ).toBe(451);
+  expect([corrupt.popupWidth, corrupt.popupHeight, corrupt.dismissDelayMs]).toEqual([
+    440, 900, 200,
+  ]);
+  expect(parseSettings({ schemaVersion: 1, dismissDelayMs: 450.6 }).dismissDelayMs).toBe(451);
 });
 it("enables new indicators for older settings without changing pins", () => {
   const s = parseSettings({

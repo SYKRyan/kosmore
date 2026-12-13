@@ -24,18 +24,8 @@ export class CardNotes {
   private saving = false;
   private closed = false;
   private version = 0;
-  private listener = (
-    changes: Record<string, chrome.storage.StorageChange>,
-    area: string,
-  ) => {
-    if (
-      area !== "local" ||
-      !this.key ||
-      !changes[this.key] ||
-      this.saving ||
-      !this.active
-    )
-      return;
+  private listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area !== "local" || !this.key || !changes[this.key] || this.saving || !this.active) return;
     this.version++;
     try {
       this.receive(parseCardNote(changes[this.key].newValue));
@@ -55,9 +45,7 @@ export class CardNotes {
     this.input.maxLength = MAX_CARD_NOTE_LENGTH;
     this.input.placeholder = "Anything to remember about this card…";
     this.input.addEventListener("input", () => {
-      this.status.textContent = this.dirty
-        ? "Unsaved changes"
-        : "Saved locally";
+      this.status.textContent = this.dirty ? "Unsaved changes" : "Saved locally";
       this.status.classList.remove("error");
       this.controls();
     });
@@ -97,9 +85,7 @@ export class CardNotes {
   }
   refresh() {
     if (this.dirty) {
-      this.failed(
-        new Error("Save or Cancel your draft before refreshing notes."),
-      );
+      this.failed(new Error("Save or Cancel your draft before refreshing notes."));
       return;
     }
     void this.load();
@@ -131,8 +117,7 @@ export class CardNotes {
   private receive(value: CardNote) {
     if (this.dirty) {
       this.saved = value;
-      this.status.textContent =
-        "Updated in another tab. Save to replace it, or Cancel to load it.";
+      this.status.textContent = "Updated in another tab. Save to replace it, or Cancel to load it.";
       this.status.classList.remove("error");
       this.controls();
     } else {
@@ -171,9 +156,7 @@ export class CardNotes {
     this.controls();
     try {
       if ((await this.client.account()).key !== accountKey)
-        throw new Error(
-          "Your Kosmora account changed. Reopen the popup to save notes.",
-        );
+        throw new Error("Your Kosmora account changed. Reopen the popup to save notes.");
       await saveCardNote(key, value);
       this.saved = value;
       if (!this.closed) {

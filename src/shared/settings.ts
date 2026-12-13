@@ -1,6 +1,10 @@
 import { readCollections } from "./collection-views";
 import { readPortableFunctions, rewritePolicy } from "./pricing-functions";
-import { exampleHighlightPolicy, includeExamplePolicy, readPricingPolicies } from "./pricing-policies";
+import {
+  exampleHighlightPolicy,
+  includeExamplePolicy,
+  readPricingPolicies,
+} from "./pricing-policies";
 import type { Settings } from "./types";
 import { defaultStats, parseStats } from "./stat-catalog";
 import {
@@ -69,11 +73,18 @@ const baseSettings = (): Settings => ({
   autoDismissFoundPack: false,
   showRemainingPackCount: true,
   showCustomHighlights: false,
-  packShowHighlights: false, collectionShowHighlights: false, albumsShowHighlights: false,
-  fusionPreviewShowHighlights: false, fusionResultsShowHighlights: false,
-  packHighlightPolicy: "", collectionHighlightPolicy: "", albumsHighlightPolicy: "",
-  fusionPreviewHighlightPolicy: "", fusionResultsHighlightPolicy: "",
-  highlightPolicies: [], hasHadHighlightPolicy: false,
+  packShowHighlights: false,
+  collectionShowHighlights: false,
+  albumsShowHighlights: false,
+  fusionPreviewShowHighlights: false,
+  fusionResultsShowHighlights: false,
+  packHighlightPolicy: "",
+  collectionHighlightPolicy: "",
+  albumsHighlightPolicy: "",
+  fusionPreviewHighlightPolicy: "",
+  fusionResultsHighlightPolicy: "",
+  highlightPolicies: [],
+  hasHadHighlightPolicy: false,
   packShowPriceWarning: false,
   showPriceWarning: true,
   collectionShowPriceWarning: false,
@@ -176,24 +187,38 @@ export function parseSavedSettings(value: unknown): Settings {
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
   d.highlightPolicies = readPricingPolicies(v.highlightPolicies, true);
   d.hasHadHighlightPolicy = v.hasHadHighlightPolicy === true || d.highlightPolicies.length > 0;
-  for (const key of ["packHighlightPolicy", "collectionHighlightPolicy", "albumsHighlightPolicy",
-    "fusionPreviewHighlightPolicy", "fusionResultsHighlightPolicy"] as const)
-    if (typeof v[key] === "string" && d.highlightPolicies.some(policy => policy.id === v[key] && policy.enabled !== false)) d[key] = v[key];
+  for (const key of [
+    "packHighlightPolicy",
+    "collectionHighlightPolicy",
+    "albumsHighlightPolicy",
+    "fusionPreviewHighlightPolicy",
+    "fusionResultsHighlightPolicy",
+  ] as const)
+    if (
+      typeof v[key] === "string" &&
+      d.highlightPolicies.some((policy) => policy.id === v[key] && policy.enabled !== false)
+    )
+      d[key] = v[key];
   if (v.salesPricingFunctions !== undefined) {
     try {
-      const {definitions, names} = readPortableFunctions(v.salesPricingFunctions);
+      const { definitions, names } = readPortableFunctions(v.salesPricingFunctions);
       d.salesPricingFunctions = definitions;
-      if (names.size) d.highlightPolicies = d.highlightPolicies.map(policy => rewritePolicy(policy, names, true));
-      if (names.size) d.salesPricingPolicies = d.salesPricingPolicies.map(policy => rewritePolicy(policy, names, true));
-    } catch { /* Invalid saved libraries fall back to the default empty library. */ }
+      if (names.size)
+        d.highlightPolicies = d.highlightPolicies.map((policy) =>
+          rewritePolicy(policy, names, true),
+        );
+      if (names.size)
+        d.salesPricingPolicies = d.salesPricingPolicies.map((policy) =>
+          rewritePolicy(policy, names, true),
+        );
+    } catch {
+      /* Invalid saved libraries fall back to the default empty library. */
+    }
   }
   d.hasHadPricingPolicy = v.hasHadPricingPolicy === true || d.salesPricingPolicies.length > 0;
   d.stats = parseStats(v.stats);
   d.hotkeys = parseHotkeys(v.hotkeys);
-  d.packOpeningHotkeys = parsePackOpeningHotkeys(
-    v.packOpeningHotkeys,
-    d.hotkeys,
-  );
+  d.packOpeningHotkeys = parsePackOpeningHotkeys(v.packOpeningHotkeys, d.hotkeys);
   d.hoverTooltipHotkeys = parseHoverTooltipHotkeys(
     v.hoverTooltipHotkeys,
     d.hotkeys,
@@ -206,10 +231,7 @@ export function parseSavedSettings(value: unknown): Settings {
     v.familyBlacklist.every((name) => typeof name === "string")
   ) {
     try {
-      d.familyBlacklist = normalizeFamilyTokens(
-        v.familyBlacklist,
-        "in the family blacklist",
-      );
+      d.familyBlacklist = normalizeFamilyTokens(v.familyBlacklist, "in the family blacklist");
     } catch {
       /* Invalid saved lists fall back to empty. */
     }
@@ -247,8 +269,15 @@ export function parseSavedSettings(value: unknown): Settings {
     "tradeNotesPinned",
     "showTradeFamilyOverlay",
     "showVortexFamilyOverlay",
-    "collectionViewsEnabled", "collectionViewsRestore", "collectionViewsControls", "collectionViewsCreate",
-    "collectionViewsUpdate", "collectionViewsEdit", "collectionViewsHotkeys", "collectionViewsAnywhere", "collectionViewsPinned",
+    "collectionViewsEnabled",
+    "collectionViewsRestore",
+    "collectionViewsControls",
+    "collectionViewsCreate",
+    "collectionViewsUpdate",
+    "collectionViewsEdit",
+    "collectionViewsHotkeys",
+    "collectionViewsAnywhere",
+    "collectionViewsPinned",
     "fusionSettingsEnabled",
     "fusionShowPriceWarning",
     "fusionReviewOverlayButton",
@@ -270,8 +299,12 @@ export function parseSavedSettings(value: unknown): Settings {
     "showRemainingPackCount",
     "packShowPriceWarning",
     "packWarningOmitMythic",
-    "showCustomHighlights", "packShowHighlights", "collectionShowHighlights", "albumsShowHighlights",
-    "fusionPreviewShowHighlights", "fusionResultsShowHighlights",
+    "showCustomHighlights",
+    "packShowHighlights",
+    "collectionShowHighlights",
+    "albumsShowHighlights",
+    "fusionPreviewShowHighlights",
+    "fusionResultsShowHighlights",
     "showPriceWarning",
     "collectionShowPriceWarning",
     "collectionWarningOmitMythic",
@@ -306,21 +339,22 @@ export function parseSavedSettings(value: unknown): Settings {
     "salesMyLastListingAdjustment",
   ] as const)
     if (validSaleAdjustment(v[key])) d[key] = v[key];
-  for (const key of ["fusionWarningThreshold", "packWarningThreshold", "collectionWarningThreshold", "albumsWarningThreshold"] as const)
+  for (const key of [
+    "fusionWarningThreshold",
+    "packWarningThreshold",
+    "collectionWarningThreshold",
+    "albumsWarningThreshold",
+  ] as const)
     if (validWarningThreshold(v[key])) d[key] = v[key];
-  if (validSalePrice(v.salesDiscountAmount, 1))
-    d.salesDiscountAmount = v.salesDiscountAmount;
+  if (validSalePrice(v.salesDiscountAmount, 1)) d.salesDiscountAmount = v.salesDiscountAmount;
   if (v.salesDiscountMode === "percent") d.salesDiscountMode = "percent";
   if (validDiscountThreshold(v.salesDiscountThreshold))
     d.salesDiscountThreshold = v.salesDiscountThreshold;
   if (Array.isArray(v.salesQuickPrices))
-    d.salesQuickPrices = v.salesQuickPrices.filter((price) =>
-      validSalePrice(price),
-    );
+    d.salesQuickPrices = v.salesQuickPrices.filter((price) => validSalePrice(price));
   for (const rarity of Object.keys(SALE_MINIMUMS) as SaleRarity[]) {
     const minimum = v.salesCustomMinimums?.[rarity];
-    if (validSalePrice(minimum, SALE_MINIMUMS[rarity]))
-      d.salesCustomMinimums[rarity] = minimum;
+    if (validSalePrice(minimum, SALE_MINIMUMS[rarity])) d.salesCustomMinimums[rarity] = minimum;
   }
   if (typeof v.closeTooltipWhenAddedToAlbum === "boolean")
     d.closeTooltipWhenAddedToAlbum = v.closeTooltipWhenAddedToAlbum;
@@ -334,12 +368,10 @@ export function parseSavedSettings(value: unknown): Settings {
     d.showActiveAuctionsOverlay = v.showActiveAuctionsOverlay;
   if (typeof v.showLowestListingPriceOverlay === "boolean")
     d.showLowestListingPriceOverlay = v.showLowestListingPriceOverlay;
-  if (typeof v.showOnSaleOverlay === "boolean")
-    d.showOnSaleOverlay = v.showOnSaleOverlay;
+  if (typeof v.showOnSaleOverlay === "boolean") d.showOnSaleOverlay = v.showOnSaleOverlay;
   if (typeof v.showFriendInterestOverlay === "boolean")
     d.showFriendInterestOverlay = v.showFriendInterestOverlay;
-  if (typeof v.showQuestOverlay === "boolean")
-    d.showQuestOverlay = v.showQuestOverlay;
+  if (typeof v.showQuestOverlay === "boolean") d.showQuestOverlay = v.showQuestOverlay;
   if (typeof v.showFusionFamilyOverlay === "boolean")
     d.showFusionFamilyOverlay = v.showFusionFamilyOverlay;
   if (typeof v.hoverDelayMs === "number" && Number.isFinite(v.hoverDelayMs))
@@ -373,8 +405,7 @@ export function parseSavedSettings(value: unknown): Settings {
             ...new Set(
               ids.filter(
                 (id): id is string =>
-                  typeof id === "string" &&
-                  /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),
+                  typeof id === "string" && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id),
               ),
             ),
           ].slice(0, 200),
@@ -393,15 +424,16 @@ export function parseSettings(value: unknown): Settings {
   const settings = parseSavedSettings(value);
   if (!settings.hasHadHighlightPolicy) settings.highlightPolicies = [exampleHighlightPolicy()];
   settings.hasHadHighlightPolicy = true;
-  settings.salesPricingPolicies = includeExamplePolicy(settings.salesPricingPolicies, settings.hasHadPricingPolicy);
+  settings.salesPricingPolicies = includeExamplePolicy(
+    settings.salesPricingPolicies,
+    settings.hasHadPricingPolicy,
+  );
   settings.hasHadPricingPolicy ||= settings.salesPricingPolicies.length > 0;
   return settings;
 }
 export const defaults = (): Settings => parseSettings(undefined);
 export async function readSettings(): Promise<Settings> {
-  return parseSettings(
-    (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY],
-  );
+  return parseSettings((await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY]);
 }
 // Options pages and the extension worker share this origin lock. Keep each
 // read/modify/write together, including restores and game-tab view changes.

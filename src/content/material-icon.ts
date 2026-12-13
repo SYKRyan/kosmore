@@ -49,11 +49,8 @@ function loadFont(face: Glyph["face"]) {
   let pending = loading.get(face.file);
   if (!pending) {
     pending = (async () => {
-      const response = await fetch(
-        chrome.runtime.getURL("fonts/material/" + face.file),
-      );
-      if (!response.ok)
-        throw new Error("Could not load the Material icon font.");
+      const response = await fetch(chrome.runtime.getURL("fonts/material/" + face.file));
+      if (!response.ok) throw new Error("Could not load the Material icon font.");
       const font = new FontFace(face.family, await response.arrayBuffer());
       document.fonts.add(await font.load());
     })().catch((error) => {

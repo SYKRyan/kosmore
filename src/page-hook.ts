@@ -15,9 +15,12 @@ Object.defineProperty(HTMLButtonElement.prototype, "focus", {
   value(this: HTMLButtonElement, ...args: Parameters<typeof focusButton>) {
     if (
       location.pathname === "/packs/open" &&
-      this.matches(".ko-summary .ko-grid > li > button.ko-grid-open, .ko-summary .ko-drop button.ko-drop-btn") &&
+      this.matches(
+        ".ko-summary .ko-grid > li > button.ko-grid-open, .ko-summary .ko-drop button.ko-drop-btn",
+      ) &&
       !this.dispatchEvent(new Event(BEFORE_PACK_CARD_FOCUS, { bubbles: true, cancelable: true }))
-    ) return;
+    )
+      return;
     return focusButton.apply(this, args);
   },
 });

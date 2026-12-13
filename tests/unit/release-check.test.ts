@@ -43,11 +43,8 @@ describe("GitHub release checks", () => {
     expect(compareRelease("v2.1.100", "2.1.99")).toBe(1);
     expect(compareRelease("2.1.99", "2.1.100")).toBe(-1);
     expect(compareRelease("v2.1.99", "2.1.99.0")).toBe(0);
-    expect(releaseUrl("v2.1.100")).toBe(
-      "https://github.com/SYKRyan/kosmore/releases/tag/v2.1.100",
-    );
-    for (const tag of ["v2.1.100", "2.1.100"])
-      expect(validReleaseTag(tag)).toBe(true);
+    expect(releaseUrl("v2.1.100")).toBe("https://github.com/SYKRyan/kosmore/releases/tag/v2.1.100");
+    for (const tag of ["v2.1.100", "2.1.100"]) expect(validReleaseTag(tag)).toBe(true);
     for (const tag of ["v2.1-beta", "2.X", "../main", "2.0.65536", undefined])
       expect(validReleaseTag(tag)).toBe(false);
   });
@@ -66,11 +63,9 @@ describe("GitHub release checks", () => {
       checker.check(false),
     ]);
     expect(fetchRelease).toHaveBeenCalledTimes(1);
-    expect(
-      results.every(
-        (result) => result.tag === "v2.1.100" && result.checkedAt === now,
-      ),
-    ).toBe(true);
+    expect(results.every((result) => result.tag === "v2.1.100" && result.checkedAt === now)).toBe(
+      true,
+    );
   });
 
   it("persists the cooldown across worker restarts and resets it after a manual refresh", async () => {
@@ -95,12 +90,8 @@ describe("GitHub release checks", () => {
     fetchRelease
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce(release("vbroken"))
-      .mockResolvedValueOnce(
-        Response.json({ tag_name: "v3", draft: true, prerelease: false }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({ tag_name: "v3", draft: false, prerelease: true }),
-      );
+      .mockResolvedValueOnce(Response.json({ tag_name: "v3", draft: true, prerelease: false }))
+      .mockResolvedValueOnce(Response.json({ tag_name: "v3", draft: false, prerelease: true }));
     for (let i = 0; i < 4; i++) {
       expect(await checker.check(true)).toMatchObject({
         tag: "v2.1.100",
@@ -117,25 +108,22 @@ describe("GitHub release checks", () => {
     [429, { "Retry-After": "3600" }],
     [403, { "X-RateLimit-Reset": String(now / 1000 + 3600) }],
     [429, { "Retry-After": new Date(now + 3600_000).toUTCString() }],
-  ] as const)(
-    "honors an explicit %i retry time for both paths",
-    async (status, headers) => {
-      fetchRelease.mockResolvedValueOnce(
-        new Response(null, {
-          status,
-          headers: new Headers(Object.entries(headers)),
-        }),
-      );
-      await new ReleaseChecker().check(true);
-      expect(stored.retryAt).toBe(now + 3600_000);
-      const checker = new ReleaseChecker();
-      vi.setSystemTime(now + 3600_000 - 1);
-      await checker.check(true);
-      await checker.check(false);
-      expect(fetchRelease).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(1);
-      expect((await checker.check(false)).retryAt).toBeUndefined();
-      expect(fetchRelease).toHaveBeenCalledTimes(2);
-    },
-  );
+  ] as const)("honors an explicit %i retry time for both paths", async (status, headers) => {
+    fetchRelease.mockResolvedValueOnce(
+      new Response(null, {
+        status,
+        headers: new Headers(Object.entries(headers)),
+      }),
+    );
+    await new ReleaseChecker().check(true);
+    expect(stored.retryAt).toBe(now + 3600_000);
+    const checker = new ReleaseChecker();
+    vi.setSystemTime(now + 3600_000 - 1);
+    await checker.check(true);
+    await checker.check(false);
+    expect(fetchRelease).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect((await checker.check(false)).retryAt).toBeUndefined();
+    expect(fetchRelease).toHaveBeenCalledTimes(2);
+  });
 });

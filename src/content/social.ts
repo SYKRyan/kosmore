@@ -35,22 +35,20 @@ export class SocialReminders {
   start() {
     observePage(() => this.scan());
     window.addEventListener("popstate", () => this.schedule());
-    window.addEventListener("focus", () => void this.checkAccount());
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    const resume = () => {
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => void this.checkAccount(), 60);
+    };
+    window.addEventListener("focus", resume);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) void this.checkAccount();
+      if (!document.hidden) resume();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       const active = this.active;
-      if (
-        area !== "local" ||
-        !active?.storageKey ||
-        !changes[active.storageKey]
-      )
-        return;
+      if (area !== "local" || !active?.storageKey || !changes[active.storageKey]) return;
       try {
-        active.view.receive(
-          parseFriendReminder(changes[active.storageKey].newValue),
-        );
+        active.view.receive(parseFriendReminder(changes[active.storageKey].newValue));
       } catch (error) {
         active.view.failed(error);
       }
@@ -70,8 +68,7 @@ export class SocialReminders {
     if (!active?.account) return;
     try {
       const account = await this.client.account();
-      if (this.active === active && account.key !== active.account.key)
-        this.scan(true);
+      if (this.active === active && account.key !== active.account.key) this.scan(true);
     } catch (error) {
       if (this.active === active) {
         this.clear();
@@ -88,9 +85,7 @@ export class SocialReminders {
     this.active = undefined;
   }
   private scan(force = false) {
-    const friend = this.surface
-      ? this.surface.select()
-      : selectedSocialFriend();
+    const friend = this.surface ? this.surface.select() : selectedSocialFriend();
     const previous = this.active;
     if (
       !force &&
@@ -112,9 +107,7 @@ export class SocialReminders {
           throw new Error("Your account could not be verified.");
         if ((await this.client.account()).key !== active.account.key) {
           if (this.active === active) this.scan(true);
-          throw new Error(
-            "Your Kosmora account changed. Reopen the friend's reminders.",
-          );
+          throw new Error("Your Kosmora account changed. Reopen the friend's reminders.");
         }
         await saveFriendReminder(active.storageKey, value);
       },
@@ -124,23 +117,15 @@ export class SocialReminders {
     const active: ActiveFriend = { friend, view, abort };
     this.active = active;
     if (this.surface) this.unmount = this.surface.mount(friend, view);
-    else
-      (friend.panel.querySelector(".sb-links") ?? friend.panel).after(
-        view.host,
-      );
+    else (friend.panel.querySelector(".sb-links") ?? friend.panel).after(view.host);
     void this.load(active);
   }
   private async load(active: ActiveFriend) {
     try {
       const account = await this.client.account(active.abort.signal);
       if (this.active !== active) return;
-      if (
-        active.friend.accountHint &&
-        account.key !== active.friend.accountHint
-      )
-        throw new Error(
-          "Your account is changing. Refresh Kosmora to load private reminders.",
-        );
+      if (active.friend.accountHint && account.key !== active.friend.accountHint)
+        throw new Error("Your account is changing. Refresh Kosmora to load private reminders.");
       active.account = account;
       active.storageKey = friendReminderKey(account.key, active.friend.key);
       void this.loadFamilies(active);

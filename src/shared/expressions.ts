@@ -3,8 +3,13 @@ import {
   divide,
   SCALE,
   rarityFields,
-  clearOperations, writableVariables, clearableOperations, valueText,
-  type ClearOperation, type TextVariable, type ScriptVariables,
+  clearOperations,
+  writableVariables,
+  clearableOperations,
+  valueText,
+  type ClearOperation,
+  type TextVariable,
+  type ScriptVariables,
   type Catalog,
   type Kind,
   type Values,
@@ -69,14 +74,10 @@ export function literalValue(raw: string): Value {
   if (raw === "true" || raw === "false") return raw === "true";
   if (raw === "null") return null;
   if (/^['"]/.test(raw)) {
-    if (raw.length < 2 || raw.at(-1) !== raw[0])
-      throw new Error("Unclosed text literal.");
+    if (raw.length < 2 || raw.at(-1) !== raw[0]) throw new Error("Unclosed text literal.");
     return raw
       .slice(1, -1)
-      .replace(
-        /\\(['"\\nrt])/g,
-        (_, c: string) => ({ n: "\n", r: "\r", t: "\t" })[c] ?? c,
-      );
+      .replace(/\\(['"\\nrt])/g, (_, c: string) => ({ n: "\n", r: "\r", t: "\t" })[c] ?? c);
   }
   return decimal(raw);
 }
@@ -99,8 +100,7 @@ export function infer(e: Expr, catalog: Catalog): Kind {
     case "literal":
       return kindOf(literalValue(e.text));
     case "field":
-      if (!Object.hasOwn(catalog.fields, e.text))
-        throw new Error("Unknown field " + e.text + ".");
+      if (!Object.hasOwn(catalog.fields, e.text)) throw new Error("Unknown field " + e.text + ".");
       return catalog.fields[e.text].type;
     case "unary": {
       const type = e.op === "!" ? "boolean" : "decimal";
@@ -123,10 +123,7 @@ export function infer(e: Expr, catalog: Catalog): Kind {
       if (!Object.hasOwn(catalog.functions, e.name))
         throw new Error("Unknown function " + e.name + ".");
       const f = catalog.functions[e.name];
-      if (
-        e.args.length < f.args.length ||
-        (!f.variadic && e.args.length !== f.args.length)
-      )
+      if (e.args.length < f.args.length || (!f.variadic && e.args.length !== f.args.length))
         throw new Error("Check the number of arguments to " + e.name + ".");
       let common: Kind = "null";
       e.args.forEach((arg, i) => {
@@ -144,8 +141,8 @@ export function infer(e: Expr, catalog: Catalog): Kind {
 export function compile(source: string, catalog: Catalog) {
   if (source.length > 32768) throw new ExpressionError("Rule is too long.", 0);
   const syntax = tokens(source);
-  const list = syntax.filter(t => !isScriptTrivia(t.text));
-  const comments = syntax.filter(t => t.text.startsWith("//"));
+  const list = syntax.filter((t) => !isScriptTrivia(t.text));
+  const comments = syntax.filter((t) => t.text.startsWith("//"));
   let commentIndex = 0;
   function notesBefore(offset: number) {
     const lines: string[] = [];
@@ -176,15 +173,11 @@ export function compile(source: string, catalog: Catalog) {
       word = peek();
     if (list[pos]?.unfinished) fail("Unclosed text literal.");
     let expr: Expr;
-    if (take("!") || take("-"))
-      expr = { kind: "unary", op: word, value: expression(7) };
+    if (take("!") || take("-")) expr = { kind: "unary", op: word, value: expression(7) };
     else if (take("(")) {
       expr = expression();
       expect(")");
-    } else if (
-      /^['"\d]/.test(word) ||
-      ["true", "false", "null"].includes(word)
-    ) {
+    } else if (/^['"\d]/.test(word) || ["true", "false", "null"].includes(word)) {
       pos++;
       expr = { kind: "literal", text: word };
     } else if (/^[a-zA-Z_]/.test(word)) {
@@ -250,17 +243,29 @@ export function compile(source: string, catalog: Catalog) {
       const lines = headerNotes.concat(notesBefore(at()));
       headerNotes = [];
       if (take("return")) {
-        result.push({ kind: "return", value: typed(catalog.returns, catalog.scriptKind === "rule" && !!catalog.fields.FailureMessage) });
+        result.push({
+          kind: "return",
+          value: typed(
+            catalog.returns,
+            catalog.scriptKind === "rule" && !!catalog.fields.FailureMessage,
+          ),
+        });
         take(";");
-      } else if (writableVariables(catalog).some(name => name === peek())) {
+      } else if (writableVariables(catalog).some((name) => name === peek())) {
         const name = list[pos++].text as TextVariable;
         writesVariables = true;
         expect("=");
-        const start = at(), value = typed("text");
-        if (name === "HighlightColor" && value.kind === "literal" && value.text !== "null" && !validHexColor(literalValue(value.text)))
+        const start = at(),
+          value = typed("text");
+        if (
+          name === "HighlightColor" &&
+          value.kind === "literal" &&
+          value.text !== "null" &&
+          !validHexColor(literalValue(value.text))
+        )
           throw new ExpressionError("Enter a valid hex color.", start);
         fields.add(name);
-        result.push({kind: "assign", name, value});
+        result.push({ kind: "assign", name, value });
         take(";");
       } else if (clearableOperations(catalog).includes(peek() as ClearOperation)) {
         const name = list[pos++].text as ClearOperation;
@@ -268,7 +273,7 @@ export function compile(source: string, catalog: Catalog) {
         expect("(");
         expect(")");
         if (name !== "ClearAll") fields.add(clearOperations[name][0]);
-        result.push({kind: "clear", name});
+        result.push({ kind: "clear", name });
         take(";");
       } else if (take("if")) {
         const branches = [];
@@ -287,7 +292,10 @@ export function compile(source: string, catalog: Catalog) {
       const end = last.at + last.text.length;
       lines.push(...notesBefore(end));
       const next = comments[commentIndex];
-      const inline = next && /^[\t ]*$/.test(source.slice(end, next.at)) ? comments[commentIndex++].text : undefined;
+      const inline =
+        next && /^[\t ]*$/.test(source.slice(end, next.at))
+          ? comments[commentIndex++].text
+          : undefined;
       if (lines.length || inline) scriptNotes.set(result[result.length - 1], { lines, inline });
     }
     const tail = headerNotes.concat(notesBefore(at()));
@@ -308,9 +316,7 @@ export function printExpr(e: Expr): string {
     case "unary":
       return e.op + printExpr(e.value);
     case "binary":
-      return (
-        "(" + printExpr(e.left) + " " + e.op + " " + printExpr(e.right) + ")"
-      );
+      return "(" + printExpr(e.left) + " " + e.op + " " + printExpr(e.right) + ")";
   }
 }
 export const SCRIPT_INDENT = "    ";
@@ -326,11 +332,19 @@ export function printScript(body: Statement[], indent = ""): string {
     for (const note of notes?.lines ?? []) lines.push(indent + note);
     let line: string;
     switch (s.kind) {
-      case "return": line = "return " + printExpr(s.value) + ";"; break;
-      case "assign": line = s.name + " = " + printExpr(s.value) + ";"; break;
-      case "clear": line = s.name + "();"; break;
+      case "return":
+        line = "return " + printExpr(s.value) + ";";
+        break;
+      case "assign":
+        line = s.name + " = " + printExpr(s.value) + ";";
+        break;
+      case "clear":
+        line = s.name + "();";
+        break;
       case "if":
-        line = s.branches.map(b => "if (" + printExpr(b.condition) + ") " + block(b.body)).join(" else ");
+        line = s.branches
+          .map((b) => "if (" + printExpr(b.condition) + ") " + block(b.body))
+          .join(" else ");
         if (s.otherwise) line += " else " + block(s.otherwise);
     }
     lines.push(indent + line + (notes?.inline ? " " + notes.inline : ""));
@@ -373,17 +387,15 @@ export function evaluate(
     trace?.({ label, depth, variables: { ...variables }, decision });
   }
   function setVariable(name: TextVariable, message: string | null) {
-    if (name === "HighlightColor" && message !== null && !validHexColor(message)) throw new Error("HighlightColor must be a valid hex color.");
+    if (name === "HighlightColor" && message !== null && !validHexColor(message))
+      throw new Error("HighlightColor must be a valid hex color.");
     variables[name] = message;
     if (name === "FailureMessage" && !message?.trim()) run.failureReason = null;
     memo.clear();
   }
   function read(e: Expr): Value {
     const value = readNode(e);
-    if (
-      typeof value === "bigint" &&
-      (value <= -DECIMAL_LIMIT || value >= DECIMAL_LIMIT)
-    )
+    if (typeof value === "bigint" && (value <= -DECIMAL_LIMIT || value >= DECIMAL_LIMIT))
       throw new Error("Decimal result exceeds 30 whole-number digits.");
     return value;
   }
@@ -427,9 +439,7 @@ export function evaluate(
           if (v !== null) break;
         }
       } else for (const arg of e.args) args.push(read(arg));
-      const call = trace
-        ? e.name + "(" + args.map(valueText).join(", ") + ")"
-        : "";
+      const call = trace ? e.name + "(" + args.map(valueText).join(", ") + ")" : "";
       try {
         const value = !fn.nulls && args.includes(null) ? null : fn.run!(args);
         if (trace) step(call + " → " + valueText(value));
@@ -449,18 +459,27 @@ export function evaluate(
     const b = read(e.right);
     const minimum = values.ownedMinimum;
     if (typeof minimum === "bigint") {
-      const isCount = (operand: Expr) => operand.kind === "field" && operand.text === "Card.OwnedCopyCount";
+      const isCount = (operand: Expr) =>
+        operand.kind === "field" && operand.text === "Card.OwnedCopyCount";
       const reversed = isCount(e.right) && b === null;
       const threshold = reversed ? a : b;
       if (typeof threshold === "bigint" && (reversed || (isCount(e.left) && a === null))) {
-        const order = reversed ? ({ ">": "<", "<": ">", ">=": "<=", "<=": ">=" }[e.op] ?? e.op) : e.op;
+        const order = reversed
+          ? ({ ">": "<", "<": ">", ">=": "<=", "<=": ">=" }[e.op] ?? e.op)
+          : e.op;
         switch (order) {
-          case ">": return minimum > threshold ? true : null;
-          case ">=": return minimum >= threshold ? true : null;
-          case "<": return minimum >= threshold ? false : null;
-          case "<=": return minimum > threshold ? false : null;
-          case "==": return minimum > threshold ? false : null;
-          case "!=": return minimum > threshold ? true : null;
+          case ">":
+            return minimum > threshold ? true : null;
+          case ">=":
+            return minimum >= threshold ? true : null;
+          case "<":
+            return minimum >= threshold ? false : null;
+          case "<=":
+            return minimum > threshold ? false : null;
+          case "==":
+            return minimum > threshold ? false : null;
+          case "!=":
+            return minimum > threshold ? true : null;
         }
       }
     }
@@ -532,8 +551,7 @@ export function evaluate(
             run.failureReason = null;
           }
         }
-        if (trace)
-          step("return " + printExpr(s.value) + " → " + valueText(value));
+        if (trace) step("return " + printExpr(s.value) + " → " + valueText(value));
         return value;
       }
       let chosen = s.otherwise;
@@ -546,9 +564,7 @@ export function evaluate(
             result: match === null ? "Unavailable" : match ? "True" : "False",
           });
         if (match === null)
-          throw new Error(
-            "Condition unavailable: " + printExpr(branch.condition),
-          );
+          throw new Error("Condition unavailable: " + printExpr(branch.condition));
         if (match === true) {
           chosen = branch.body;
           break;

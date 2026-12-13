@@ -10,7 +10,8 @@ export function packSummaryStatus(grid: HTMLElement) {
   const style = el(
     "style",
     "",
-    labelCss + loadingStarCss +
+    labelCss +
+      loadingStarCss +
       `
     :host { display: block; margin: 0 0 6px; text-align: start; }
     .kosmore-label { display: inline-block; }
@@ -35,12 +36,10 @@ export function packSummaryStatus(grid: HTMLElement) {
     grid,
     host,
     rateLimited(retryAt: number, startedAt = 0) {
-      if (!host.hasAttribute("data-loading") || retryAt <= cooldownUntil)
-        return;
+      if (!host.hasAttribute("data-loading") || retryAt <= cooldownUntil) return;
       // Requests already in flight when the queue paused share the first cooldown.
       const repeated =
-        (cooldownUntil > 0 && startedAt >= cooldownUntil) ||
-        host.dataset.cooldown === "repeated";
+        (cooldownUntil > 0 && startedAt >= cooldownUntil) || host.dataset.cooldown === "repeated";
       cooldownUntil = retryAt;
       host.dataset.cooldown = repeated ? "repeated" : "first";
       status.textContent = repeated

@@ -47,9 +47,7 @@ it("adds independent, smaller friend-tooltip defaults to existing settings and b
     friendTooltipHeight: 220,
     friendTooltipPosition: { left: 40, top: 55 },
   });
-  expect(parseBackup(serializeBackup(backup)).settings).toEqual(
-    backup.settings,
-  );
+  expect(parseBackup(serializeBackup(backup)).settings).toEqual(backup.settings);
 });
 it("bounds friend layout preferences and rejects invalid imported values", () => {
   expect(
@@ -107,9 +105,7 @@ it("validates card and friend layouts with their respective dimension limits", (
     { width: "320" },
     { pinned: "true" },
   ])
-    expect(isRequest({ op: "friendPopupLayout", requestId: "a", change })).toBe(
-      false,
-    );
+    expect(isRequest({ op: "friendPopupLayout", requestId: "a", change })).toBe(false);
   expect(
     resizedBounds(
       { left: 100, top: 100, width: 320, height: 360 },

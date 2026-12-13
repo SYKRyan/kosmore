@@ -52,7 +52,10 @@ export class TooltipButtons {
   private pending = new Map<HTMLElement, IntersectionObserver>();
   private visible = new Set<HTMLElement>();
   private nearby = new Set<HTMLElement>();
-  private nearObservers = new WeakMap<Element | Document, { height: number; observer: IntersectionObserver }>();
+  private nearObservers = new WeakMap<
+    Element | Document,
+    { height: number; observer: IntersectionObserver }
+  >();
   private visibility = this.priorityObserver(this.visible);
   private frame = 0;
   private dialog?: HTMLDialogElement;
@@ -80,8 +83,7 @@ export class TooltipButtons {
   }
   focus(context: CardContext) {
     const entry = this.entryFor(context);
-    if (entry && !entry.button.hidden)
-      entry.button.focus({ preventScroll: true });
+    if (entry && !entry.button.hidden) entry.button.focus({ preventScroll: true });
   }
   blocksHover(context: CardContext) {
     // Review cards can receive pointer or focus events before the grid scan reaches them.
@@ -91,13 +93,15 @@ export class TooltipButtons {
   }
   private entryFor(context: CardContext) {
     return [...this.entries.values()].find(
-      (entry) =>
-        entry.context.anchor === context.anchor &&
-        entry.key === contextKey(context),
+      (entry) => entry.context.anchor === context.anchor && entry.key === contextKey(context),
     );
   }
   usesButton(anchor: Element, settings = this.settings) {
-    if (settings?.fusionSettingsEnabled && settings.fusionReviewOverlayButton && inFusionReview(anchor))
+    if (
+      settings?.fusionSettingsEnabled &&
+      settings.fusionReviewOverlayButton &&
+      inFusionReview(anchor)
+    )
       return !(this.poppedOut && settings.fusionReviewOverlayButtonDisableWhenPoppedOut);
     return !!settings?.useOverlayButtonInsteadOfHover;
   }
@@ -125,9 +129,7 @@ export class TooltipButtons {
     yield* cardOverlayCandidates(document, scope);
     if (location.pathname === "/market") {
       const enclosing =
-        scope instanceof Element
-          ? scope.closest<HTMLElement>(MARKET_ACTIVITY_ROW)
-          : null;
+        scope instanceof Element ? scope.closest<HTMLElement>(MARKET_ACTIVITY_ROW) : null;
       for (const row of [
         ...(enclosing ? [enclosing] : []),
         ...scope.querySelectorAll<HTMLElement>(MARKET_ACTIVITY_ROW),
@@ -136,10 +138,7 @@ export class TooltipButtons {
       }
     }
     if (location.pathname === "/market/sell/batch") {
-      const enclosing =
-        scope instanceof Element
-          ? scope.closest<HTMLElement>(".bsell-row")
-          : null;
+      const enclosing = scope instanceof Element ? scope.closest<HTMLElement>(".bsell-row") : null;
       for (const row of [
         ...(enclosing ? [enclosing] : []),
         ...scope.querySelectorAll<HTMLElement>(".bsell-row"),
@@ -150,18 +149,27 @@ export class TooltipButtons {
     }
   }
   private priorityObserver(queue: Set<HTMLElement>, options?: IntersectionObserverInit) {
-    return new IntersectionObserver((records, observer) => {
-      for (const record of records) {
-        const root = record.target as HTMLElement;
-        if (queue === this.nearby && this.pending.get(root) !== observer) continue;
-        if (this.pending.has(root) && record.isIntersecting &&
-          record.intersectionRect.width > 0 && record.intersectionRect.height > 0) queue.add(root);
-        else queue.delete(root);
-      }
-      // Intersection notifications arrive after layout. Use newly visible targets
-      // immediately, even if the scheduled frame already spent its slice elsewhere.
-      if (queue === this.visible) this.paintSlice(queue.keys(), performance.now() + PAINT_BUDGET_MS);
-    }, { threshold: [0, 0.00001], ...options });
+    return new IntersectionObserver(
+      (records, observer) => {
+        for (const record of records) {
+          const root = record.target as HTMLElement;
+          if (queue === this.nearby && this.pending.get(root) !== observer) continue;
+          if (
+            this.pending.has(root) &&
+            record.isIntersecting &&
+            record.intersectionRect.width > 0 &&
+            record.intersectionRect.height > 0
+          )
+            queue.add(root);
+          else queue.delete(root);
+        }
+        // Intersection notifications arrive after layout. Use newly visible targets
+        // immediately, even if the scheduled frame already spent its slice elsewhere.
+        if (queue === this.visible)
+          this.paintSlice(queue.keys(), performance.now() + PAINT_BUDGET_MS);
+      },
+      { threshold: [0, 0.00001], ...options },
+    );
   }
 
   private nearObserver(port: Element | null) {
@@ -169,7 +177,10 @@ export class TooltipButtons {
     const height = port?.clientHeight || innerHeight;
     let group = this.nearObservers.get(key);
     if (group?.height !== height) {
-      const observer = this.priorityObserver(this.nearby, { root: port, rootMargin: `${height}px 0px` });
+      const observer = this.priorityObserver(this.nearby, {
+        root: port,
+        rootMargin: `${height}px 0px`,
+      });
       group = { height, observer };
       this.nearObservers.set(key, group);
     }
@@ -188,20 +199,22 @@ export class TooltipButtons {
     }
     const dialog = topDialog();
     const candidates = new Set<HTMLElement>();
-    for (const root of this.pending.keys())
-      if (!root.isConnected) this.dequeue(root);
+    for (const root of this.pending.keys()) if (!root.isConnected) this.dequeue(root);
     for (const [root, entry] of this.entries) {
       if (dialog !== this.dialog) entry.button.hidden = !!dialog && !dialog.contains(root);
       if (!root.isConnected || (!changes && !this.usesButton(root))) {
         this.remove(entry);
         this.entries.delete(root);
-      } else if (!changes || affected(entry.resize ? entry.mount : root, changes)) candidates.add(root);
+      } else if (!changes || affected(entry.resize ? entry.mount : root, changes))
+        candidates.add(root);
     }
     this.dialog = dialog;
     for (const scope of !changes || changes.full ? [document] : changes.roots) {
-      const target = this.settings!.useOverlayButtonInsteadOfHover ||
+      const target =
+        this.settings!.useOverlayButtonInsteadOfHover ||
         (scope instanceof Element && scope.closest(FUSION_REVIEW_GRID))
-        ? scope : scope.querySelector(FUSION_REVIEW_GRID);
+          ? scope
+          : scope.querySelector(FUSION_REVIEW_GRID);
       if (target) for (const root of this.targets(target)) candidates.add(root);
     }
 
@@ -211,7 +224,8 @@ export class TooltipButtons {
       if (!node || node === document.scrollingElement) return null;
       if (ports.has(node)) return ports.get(node)!;
       const port = /auto|scroll|overlay/.test(getComputedStyle(node).overflowY)
-        ? node : scrollport(node.parentElement);
+        ? node
+        : scrollport(node.parentElement);
       ports.set(node, port);
       return port;
     };
@@ -266,12 +280,17 @@ export class TooltipButtons {
   }
 
   private prepareButton(root: HTMLElement) {
-    const context = root.isConnected && this.usesButton(root)
-      ? root.matches(`.bsell-thumb,${MARKET_ACTIVITY_ROW}`) ? this.contextOf(root) : overlayContext(root)
-      : null;
+    const context =
+      root.isConnected && this.usesButton(root)
+        ? root.matches(`.bsell-thumb,${MARKET_ACTIVITY_ROW}`)
+          ? this.contextOf(root)
+          : overlayContext(root)
+        : null;
     const entry = this.entries.get(root);
-    const mount = context && !(context.variant.fullArt && this.settings?.disableHoverTooltipOnFullArts)
-      ? this.mountFor(root) : null;
+    const mount =
+      context && !(context.variant.fullArt && this.settings?.disableHoverTooltipOnFullArts)
+        ? this.mountFor(root)
+        : null;
     if (entry) {
       if (context && contextKey(context) === entry.key && mount === entry.mount) {
         entry.context = context;
@@ -295,10 +314,7 @@ export class TooltipButtons {
 
     button.type = "button";
     button.hidden = !!this.dialog && !this.dialog.contains(root);
-    button.setAttribute(
-      "aria-label",
-      `Open card tooltip for ${context.name}`,
-    );
+    button.setAttribute("aria-label", `Open card tooltip for ${context.name}`);
     button.setAttribute("aria-haspopup", "dialog");
     img.src = LOGO;
     img.alt = "";
@@ -307,14 +323,13 @@ export class TooltipButtons {
     shadow.adoptedStyleSheets = [this.sheet];
     shadow.append(button);
     const mountStyle = getComputedStyle(mount);
-    if (/(hidden|clip|scroll|auto)/.test(mountStyle.overflow))
-      host.setAttribute("data-inset", "");
+    if (/(hidden|clip|scroll|auto)/.test(mountStyle.overflow)) host.setAttribute("data-inset", "");
     else {
       host.style.left = -14 - parseFloat(mountStyle.borderLeftWidth) + "px";
-      host.style.bottom =
-        -14 - parseFloat(mountStyle.borderBottomWidth) + "px";
+      host.style.bottom = -14 - parseFloat(mountStyle.borderBottomWidth) + "px";
     }
-    const position = mountStyle.position === "static", isolate = mountStyle.isolation !== "isolate";
+    const position = mountStyle.position === "static",
+      isolate = mountStyle.isolation !== "isolate";
     const entry: Entry = {
       root,
       context,
@@ -323,19 +338,11 @@ export class TooltipButtons {
       mount,
       button,
     };
-    for (const type of [
-      "pointerdown",
-      "pointerup",
-      "mousedown",
-      "mouseup",
-      "dblclick",
-      "auxclick",
-    ])
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "dblclick", "auxclick"])
       button.addEventListener(type, (event) => event.stopPropagation());
     for (const type of ["keydown", "keyup"])
       button.addEventListener(type, (event) => {
-        if (["Enter", " "].includes((event as KeyboardEvent).key))
-          event.stopPropagation();
+        if (["Enter", " "].includes((event as KeyboardEvent).key)) event.stopPropagation();
       });
     button.addEventListener("click", (event) => {
       event.preventDefault();
@@ -367,9 +374,7 @@ export class TooltipButtons {
     if (root.matches(".bsell-thumb")) return root.closest(".bsell-head");
     // Card-wide picker hit targets are siblings of the face. Anchor to their
     // shared tile so both controls participate in the same local stacking context.
-    return (
-      root.closest<HTMLElement>(".pick, .ko-summary .ko-grid > li") ?? root
-    );
+    return root.closest<HTMLElement>(".pick, .ko-summary .ko-grid > li") ?? root;
   }
   private positionCardButton({ root, mount, host }: Entry) {
     // Keep the button above the native tile hit target, but measure from the
@@ -420,11 +425,7 @@ export class TooltipButtons {
       )
     ) {
       if (state.position.value)
-        entry.mount.style.setProperty(
-          "position",
-          state.position.value,
-          state.position.priority,
-        );
+        entry.mount.style.setProperty("position", state.position.value, state.position.priority);
       else entry.mount.style.removeProperty("position");
     }
   }

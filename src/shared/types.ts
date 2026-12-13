@@ -93,6 +93,8 @@ export interface Sale extends MarketSale {
   auctionId: string;
 }
 export interface MarketHistory {
+  // Original sample times for aggregate fields inherited from an earlier response.
+  inheritedAt?: Partial<Record<"low" | "median" | "high", number>>;
   finish: Finish;
   days: number;
   count: number;
@@ -272,20 +274,31 @@ export interface Settings extends ViewSwitches {
   showVortexFamilyOverlay: boolean;
   stats: import("./stat-catalog").StatPreference[];
   hotkeys: import("./hotkeys").Hotkeys;
-  packOpeningHotkeys: import("./hotkeys").Hotkeys<
-    import("./hotkeys").PackOpeningId
-  >;
-  hoverTooltipHotkeys: import("./hotkeys").Hotkeys<
-    import("./hotkeys").HoverTooltipId
-  >;
+  packOpeningHotkeys: import("./hotkeys").Hotkeys<import("./hotkeys").PackOpeningId>;
+  hoverTooltipHotkeys: import("./hotkeys").Hotkeys<import("./hotkeys").HoverTooltipId>;
   pinnedAlbums: Record<string, string[]>;
   pinnedAlbumHotkeys: import("./hotkeys").PinnedAlbumHotkeys;
 }
 export interface KosmoraClient {
-  highlightValues?(card: CardContext, fields: Set<string>, settings: Settings, signal: AbortSignal, onExpiry?: (at: number) => void): Promise<import("./expression-values").Values>;
-  ownAuctionFor?(id: string, finish: Finish, expectedAccount: string, signal: AbortSignal, displayed?: import("./services").ServicesListing): Promise<string>;
+  highlightValues?(
+    card: CardContext,
+    fields: Set<string>,
+    settings: Settings,
+    signal: AbortSignal,
+    onExpiry?: (at: number) => void,
+  ): Promise<import("./expression-values").Values>;
+  ownAuctionFor?(
+    id: string,
+    finish: Finish,
+    expectedAccount: string,
+    signal: AbortSignal,
+    displayed?: import("./services").ServicesListing,
+  ): Promise<string>;
   saleStatus?(id: string, finish?: Finish): boolean | undefined;
-  saleHighlight?(id: string, finish: Finish): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
+  saleHighlight?(
+    id: string,
+    finish: Finish,
+  ): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
   observeCardIds?(ids: string[], prefetch?: boolean): void | Promise<void>;
   prepareReviewCards?(ids: string[], signal: AbortSignal): Promise<void>;
   peekReviewCard?(id: string): import("./services").ServicesCard | undefined;
@@ -298,26 +311,19 @@ export interface KosmoraClient {
     signal?: AbortSignal,
     onMatch?: () => void,
   ): Promise<boolean>;
-  hasSaleHistory?(
-    id: string,
-    finish: Finish,
-    signal?: AbortSignal,
-  ): Promise<boolean>;
+  hasSaleHistory?(id: string, finish: Finish, signal?: AbortSignal): Promise<boolean>;
   peekAuction?(
     id: string,
     finish: Finish,
   ):
-    | {
-        until: number;
-        stale: boolean;
-        fetchedAt?: number;
-        value: { count: number; lowestListing?: AuctionPrice };
-      }
+    | (import("./services").PriceTiming & {
+        value: { count: number; lowestListing?: AuctionPrice; until?: number };
+      })
     | undefined;
   peekHistory?(
     id: string,
     finish: Finish,
-  ): { until: number; stale: boolean; value: MarketHistory } | undefined;
+  ): (import("./services").PriceTiming & { value: MarketHistory }) | undefined;
   cachedListings(
     id: string,
     signal?: AbortSignal,
@@ -345,7 +351,11 @@ export interface KosmoraClient {
     expectedAccount: string,
     signal?: AbortSignal,
   ): Promise<OwnedCopy>;
-  account(signal?: AbortSignal, fresh?: boolean): Promise<Account>;
+  account(
+    signal?: AbortSignal,
+    fresh?: boolean,
+    feature?: import("./diagnostics").NativeFeature,
+  ): Promise<Account>;
   friends(signal?: AbortSignal, fresh?: boolean): Promise<Friend[]>;
   families(
     signal?: AbortSignal,
@@ -376,25 +386,22 @@ export interface KosmoraClient {
     signal?: AbortSignal,
     fresh?: boolean,
   ): Promise<MarketHistory>;
-  albums(
-    subjectId?: string,
-    signal?: AbortSignal,
-  ): Promise<Album[]>;
+  albums(subjectId?: string, signal?: AbortSignal): Promise<Album[]>;
   tooltipCopies(
     context: CardContext,
     account: string,
     pinnedAlbums: boolean,
     signal?: AbortSignal,
   ): Promise<TooltipCopies>;
-  add(albumId: string, context: CardContext, expectedAccount: string, manualCopyId?: string, signal?: AbortSignal): Promise<AlbumAddResult>;
-  remove(
+  add(
     albumId: string,
-    subjectId: string,
+    context: CardContext,
     expectedAccount: string,
-  ): Promise<void>;
+    manualCopyId?: string,
+    signal?: AbortSignal,
+  ): Promise<AlbumAddResult>;
+  remove(albumId: string, subjectId: string, expectedAccount: string): Promise<void>;
 }
 export function messageOf(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "The request failed. Please try again.";
+  return error instanceof Error ? error.message : "The request failed. Please try again.";
 }

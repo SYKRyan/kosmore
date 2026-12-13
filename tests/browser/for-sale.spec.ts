@@ -16,15 +16,10 @@ test("confirmed changes update album and collection labels across tabs", async (
   const context = await launchTestBrowser(profile, {
     channel: "chromium",
     headless: true,
-    args: [
-      "--disable-extensions-except=" + bundle,
-      "--load-extension=" + bundle,
-    ],
+    args: ["--disable-extensions-except=" + bundle, "--load-extension=" + bundle],
   });
   try {
-    const worker =
-      context.serviceWorkers()[0] ??
-      (await context.waitForEvent("serviceworker"));
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
     await worker.evaluate(() =>
       chrome.storage.local.set({
         "kosmore.settings": {
@@ -64,12 +59,7 @@ test("confirmed changes update album and collection labels across tabs", async (
               autoIncrement: true,
             });
             rows.createIndex("auction", ["owner", "id"], { unique: true });
-            rows.createIndex("latest", [
-              "owner",
-              "subjectId",
-              "submittedAt",
-              "id",
-            ]);
+            rows.createIndex("latest", ["owner", "subjectId", "submittedAt", "id"]);
             rows.createIndex("outbox", ["owner", "seq"]);
             open.result.createObjectStore("state");
             rows.add({
@@ -174,8 +164,19 @@ test("confirmed changes update album and collection labels across tabs", async (
         return route.fulfill({ contentType: "text/html", body: "<main>Auction detail</main>" });
       return route.fulfill({
         contentType: "text/html",
-        body: '<main style="display:flex">' + ["kc-rare", "kc-veil", "kc-fa"].map(finish =>
-          '<a href="/card/42" data-finish="' + finish + '">' + face("42", "Northern Lights", finish) + '</a>').join("") + "</main>",
+        body:
+          '<main style="display:flex">' +
+          ["kc-rare", "kc-veil", "kc-fa"]
+            .map(
+              (finish) =>
+                '<a href="/card/42" data-finish="' +
+                finish +
+                '">' +
+                face("42", "Northern Lights", finish) +
+                "</a>",
+            )
+            .join("") +
+          "</main>",
       });
     });
     const collection = await context.newPage(),
@@ -193,29 +194,31 @@ test("confirmed changes update album and collection labels across tabs", async (
       );
     const cancel = (id: string) =>
       collection.evaluate(
-        (auctionId) =>
-          fetch("/api/auctions/" + auctionId, { method: "DELETE" }).then(
-            (r) => r.ok,
-          ),
+        (auctionId) => fetch("/api/auctions/" + auctionId, { method: "DELETE" }).then((r) => r.ok),
         id,
       );
-    await collection.evaluate(() =>
-      fetch("/api/collection/42").then((r) => r.json()),
-    );
+    await collection.evaluate(() => fetch("/api/collection/42").then((r) => r.json()));
     await listed(COPY_A);
     const collectionLabel = collection.locator("main .on-sale"),
       albumLabel = album.locator(".kc-window .on-sale");
     for (const page of [collection, album]) {
       await expect(page.locator('[data-finish="kc-veil"] .on-sale')).toBeVisible();
-      await expect(page.locator('[data-finish="kc-rare"] .on-sale, [data-finish="kc-fa"] .on-sale')).toHaveCount(0);
+      await expect(
+        page.locator('[data-finish="kc-rare"] .on-sale, [data-finish="kc-fa"] .on-sale'),
+      ).toHaveCount(0);
     }
     await album.reload();
     await expect(albumLabel).toBeVisible();
     await worker.evaluate(async () => {
-      const key = "kosmore.settings", saved = await chrome.storage.local.get(key);
-      await chrome.storage.local.set({ [key]: {
-        ...(saved[key] as object), highlightLowestListings: true, warnUndercutListings: true,
-      } });
+      const key = "kosmore.settings",
+        saved = await chrome.storage.local.get(key);
+      await chrome.storage.local.set({
+        [key]: {
+          ...(saved[key] as object),
+          highlightLowestListings: true,
+          warnUndercutListings: true,
+        },
+      });
     });
     await listed(COPY_B);
     for (const page of [collection, album]) {
@@ -227,8 +230,12 @@ test("confirmed changes update album and collection labels across tabs", async (
       await expect(plain).toHaveAttribute("data-state", "lowest");
       await page.bringToFront();
       await expect(veil).toHaveAttribute("data-pulse", "");
-      expect(await veil.evaluate(el => getComputedStyle(el, "::after").animationDuration)).toBe("1.92s");
-      expect(await plain.evaluate(el => getComputedStyle(el, "::after").animationDuration)).toBe("2.4s");
+      expect(await veil.evaluate((el) => getComputedStyle(el, "::after").animationDuration)).toBe(
+        "1.92s",
+      );
+      expect(await plain.evaluate((el) => getComputedStyle(el, "::after").animationDuration)).toBe(
+        "2.4s",
+      );
     }
     await cancel(first);
     for (const page of [collection, album]) {
@@ -243,14 +250,11 @@ test("confirmed changes update album and collection labels across tabs", async (
     await expect(collectionLabel).toHaveCount(0);
     await expect(albumLabel).toHaveCount(0);
     nativeListing = auction(3).id;
-    await album.evaluate(() =>
-      fetch("/api/collection/42").then((r) => r.json()),
-    );
+    await album.evaluate(() => fetch("/api/collection/42").then((r) => r.json()));
     await expect(albumLabel).toBeVisible();
     await expect(collectionLabel).toBeVisible();
     await album.evaluate(
-      (id) =>
-        fetch("/api/auctions/" + id, { method: "DELETE" }).then((r) => r.ok),
+      (id) => fetch("/api/auctions/" + id, { method: "DELETE" }).then((r) => r.ok),
       nativeListing,
     );
     await expect(albumLabel).toHaveCount(0);
@@ -268,12 +272,20 @@ test("confirmed changes update album and collection labels across tabs", async (
       });
     });
     const sell = await context.newPage();
+    const verifySell = () =>
+      worker.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ url: "https://kosmora.io/market/sell/batch" });
+        const result = await chrome.tabs.sendMessage(tab.id!, {
+          op: "session",
+          requestId: crypto.randomUUID(),
+        });
+        if (!result.ok) throw Error("Expected verified seller");
+      });
     await sell.goto("https://kosmora.io/market/sell/batch");
+    await verifySell();
     await sell.evaluate(
       async ([chosen, failed]) => {
-        await fetch("/api/market/listings/batch?subjects=42,43").then((r) =>
-          r.json(),
-        );
+        await fetch("/api/market/listings/batch?subjects=42,43").then((r) => r.json());
         await fetch("/api/market/listings/batch", {
           method: "POST",
           body: JSON.stringify({
@@ -312,6 +324,7 @@ test("confirmed changes update album and collection labels across tabs", async (
       await chrome.storage.local.set({ [key]: cache });
     }, batchListing);
     await sell.reload();
+    await verifySell();
     await sell.evaluate(
       (previous) =>
         fetch("/api/auctions/" + previous + "/relist", {
@@ -325,6 +338,7 @@ test("confirmed changes update album and collection labels across tabs", async (
     expect(listingReads).toBe(0);
     await cancel(relisted);
     await expect(albumLabel).toHaveCount(0);
+    await verifySell();
     await sell.evaluate(
       (old) =>
         fetch("/api/auctions/" + old + "/relist", {
@@ -357,7 +371,7 @@ test("confirmed changes update album and collection labels across tabs", async (
     await expect(albumLabel).toHaveCount(0);
     expect(listingReads).toBe(1);
     nativeListing = auction(66).id;
-    await album.evaluate(() => fetch("/api/collection/42").then(r => r.json()));
+    await album.evaluate(() => fetch("/api/collection/42").then((r) => r.json()));
     await expect(albumLabel).toBeVisible();
     await expect(collectionLabel).toBeVisible();
     await albumLabel.click();

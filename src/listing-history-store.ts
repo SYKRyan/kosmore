@@ -1,9 +1,6 @@
 import type { ListingReceipt } from "./kosmora/listing-capture";
 import type { PersonalListing } from "./kosmora/my-listings";
-import {
-  validRecordedListing,
-  type RecordedListing,
-} from "./kosmora/listing-capture";
+import { validRecordedListing, type RecordedListing } from "./kosmora/listing-capture";
 import { LISTING_PRICE_KEY } from "./shared/listing-cache";
 import type { SaleChange } from "./shared/sale-status";
 
@@ -50,12 +47,7 @@ export class ListingHistoryStore {
             autoIncrement: true,
           });
           rows.createIndex("auction", ["owner", "id"], { unique: true });
-          rows.createIndex("latest", [
-            "owner",
-            "subjectId",
-            "submittedAt",
-            "id",
-          ]);
+          rows.createIndex("latest", ["owner", "subjectId", "submittedAt", "id"]);
           rows.createIndex("outbox", ["owner", "seq"]);
           open.result.createObjectStore("state");
         }
@@ -78,14 +70,10 @@ export class ListingHistoryStore {
     const tx = (await this.open()).transaction(["records", "state"], mode);
     const done = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onabort = () =>
-        reject(tx.error ?? new Error("Listing history transaction aborted."));
+      tx.onabort = () => reject(tx.error ?? new Error("Listing history transaction aborted."));
     });
     try {
-      const result = await work(
-        tx.objectStore("records"),
-        tx.objectStore("state"),
-      );
+      const result = await work(tx.objectStore("records"), tx.objectStore("state"));
       await done;
       return result;
     } catch (error) {
@@ -123,17 +111,10 @@ export class ListingHistoryStore {
     }
   }
 
-  capture(
-    handle: string,
-    records: RecordedListing[],
-    receipts: ListingReceipt[],
-    scope?: string,
-  ) {
+  capture(handle: string, records: RecordedListing[], receipts: ListingReceipt[], scope?: string) {
     // The same durable row is the price index entry and the upload queue item.
     return this.transaction("readwrite", async (rows, state) => {
-      const linkState: HistoryState | undefined = scope
-        ? await value(state.get(scope))
-        : undefined;
+      const linkState: HistoryState | undefined = scope ? await value(state.get(scope)) : undefined;
       const epoch =
         linkState?.generation !== undefined
           ? JSON.stringify([scope, linkState.generation])
@@ -141,11 +122,9 @@ export class ListingHistoryStore {
       await this.insert(rows, localOwner(handle), records, false, epoch);
       if (!receipts.length) return;
       const key = "receipts:" + handle;
-      const pending: Map<string, number> =
-        (await value(state.get(key))) ?? new Map();
+      const pending: Map<string, number> = (await value(state.get(key))) ?? new Map();
       for (const receipt of receipts)
-        if (!pending.has(receipt.auctionId))
-          pending.set(receipt.auctionId, receipt.submittedAt);
+        if (!pending.has(receipt.auctionId)) pending.set(receipt.auctionId, receipt.submittedAt);
       await value(state.put(pending, key));
     });
   }
@@ -153,9 +132,7 @@ export class ListingHistoryStore {
   resolveReceipts(handle: string, observed: PersonalListing[]) {
     return this.transaction("readwrite", async (rows, state) => {
       const key = "receipts:" + handle;
-      const pending: Map<string, number> | undefined = await value(
-        state.get(key),
-      );
+      const pending: Map<string, number> | undefined = await value(state.get(key));
       const records: RecordedListing[] = [];
       if (!pending?.size) return records;
       for (const listing of observed) {
@@ -193,10 +170,7 @@ export class ListingHistoryStore {
 
   private async importLegacy(handle: string) {
     const marker = "import:" + handle;
-    if (
-      await this.transaction("readonly", (_, state) => value(state.get(marker)))
-    )
-      return;
+    if (await this.transaction("readonly", (_, state) => value(state.get(marker)))) return;
     const data = await chrome.storage.local.get(null);
     const prefix = "kosmore.listingRecord." + handle + ".";
     const records: RecordedListing[] = [];
@@ -215,8 +189,7 @@ export class ListingHistoryStore {
     const old = data[LISTING_PRICE_KEY] as
       { entries?: Record<string, { listing?: unknown }> } | undefined;
     for (const [key, raw] of Object.entries(old?.entries ?? {}))
-      if (key.startsWith(handle + ":"))
-        collect(key.slice(handle.length + 1), raw?.listing);
+      if (key.startsWith(handle + ":")) collect(key.slice(handle.length + 1), raw?.listing);
     await this.transaction("readwrite", async (rows, state) => {
       if (await value(state.get(marker))) return;
       await this.insert(rows, localOwner(handle), records, true);
@@ -224,28 +197,19 @@ export class ListingHistoryStore {
     });
   }
 
-  async knownSubjects(
-    handle: string,
-    scope: string | undefined,
-    changes: SaleChange[],
-  ) {
+  async knownSubjects(handle: string, scope: string | undefined, changes: SaleChange[]) {
     await this.importVerified(handle);
     return this.transaction("readonly", async (rows, state) => {
       const cutoff: number = (await value(state.get("cutoff:" + handle))) ?? 0;
       const owners = [localOwner(handle), ...(scope ? [scope] : [])];
-      const identities: Pick<Stored, "id" | "subjectId" | "copyId" | "finish">[] =
-        [];
+      const identities: Pick<Stored, "id" | "subjectId" | "copyId" | "finish">[] = [];
       for (const { auctionId, relistOf, copyId } of changes) {
         for (const owner of owners) {
           let record: Stored | undefined;
           record = await value(rows.index("auction").get([owner, relistOf ?? auctionId]));
           if ((!record || record.submittedAt <= cutoff) && copyId) {
-            const range = IDBKeyRange.bound(
-              [owner, copyId, cutoff + 1],
-              [owner, copyId, max],
-            );
-            record = (await value(rows.index("copy").openCursor(range, "prev")))
-              ?.value;
+            const range = IDBKeyRange.bound([owner, copyId, cutoff + 1], [owner, copyId, max]);
+            record = (await value(rows.index("copy").openCursor(range, "prev")))?.value;
           }
           if (record && record.submittedAt > cutoff) {
             identities.push({
@@ -268,20 +232,15 @@ export class ListingHistoryStore {
       const cutoff: number = (await value(state.get("cutoff:" + handle))) ?? 0;
       const candidates = await Promise.all(
         [localOwner(handle), ...(scope ? [scope] : [])].map(async (owner) => {
-          const range = IDBKeyRange.bound(
-            [owner, subject, cutoff + 1],
-            [owner, subject, max, []],
-          );
-          return (await value(rows.index("latest").openCursor(range, "prev")))
-            ?.value as Stored | undefined;
+          const range = IDBKeyRange.bound([owner, subject, cutoff + 1], [owner, subject, max, []]);
+          return (await value(rows.index("latest").openCursor(range, "prev")))?.value as
+            Stored | undefined;
         }),
       );
       return candidates
         .filter((r): r is Stored => !!r)
         .sort(
-          (a, b) =>
-            b.submittedAt - a.submittedAt ||
-            (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+          (a, b) => b.submittedAt - a.submittedAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
         )[0];
     });
   }
@@ -299,10 +258,7 @@ export class ListingHistoryStore {
         rows
           .index("outbox")
           .getAll(
-            IDBKeyRange.bound(
-              [localOwner(handle), after + 1],
-              [localOwner(handle), max],
-            ),
+            IDBKeyRange.bound([localOwner(handle), after + 1], [localOwner(handle), max]),
             40,
           ),
       ),
@@ -313,24 +269,14 @@ export class ListingHistoryStore {
     return this.transaction("readwrite", async (_, state) => {
       const current: HistoryState | undefined = await value(state.get(scope));
       if (current?.generation === generation)
-        await value(
-          state.put(
-            { ...current, uploaded: Math.max(current.uploaded, seq) },
-            scope,
-          ),
-        );
+        await value(state.put({ ...current, uploaded: Math.max(current.uploaded, seq) }, scope));
     });
   }
 
   apply(scope: string, handle: string, page: HistoryPage) {
     return this.transaction("readwrite", async (rows, state) => {
-      const current: HistoryState =
-        (await value(state.get(scope))) ?? initial();
-      if (
-        current.generation !== undefined &&
-        page.generation < current.generation
-      )
-        return false;
+      const current: HistoryState = (await value(state.get(scope))) ?? initial();
+      if (current.generation !== undefined && page.generation < current.generation) return false;
       const reset = current.generation !== page.generation;
       if (!reset && current.cursor > page.cursor) return false;
       if (reset && page.erasedAt) {
@@ -351,8 +297,7 @@ export class ListingHistoryStore {
                 owner === scope ||
                 cursor.value.legacy ||
                 (current.generation !== undefined &&
-                  cursor.value.epoch ===
-                    JSON.stringify([scope, current.generation])) ||
+                  cursor.value.epoch === JSON.stringify([scope, current.generation])) ||
                 cursor.value.submittedAt <= page.erasedAt
               )
                 cursor.delete();
@@ -362,18 +307,13 @@ export class ListingHistoryStore {
         }
         await value(state.put(true, "import:" + handle));
         const receiptsKey = "receipts:" + handle;
-        const receipts: Map<string, number> | undefined = await value(
-          state.get(receiptsKey),
-        );
+        const receipts: Map<string, number> | undefined = await value(state.get(receiptsKey));
         if (receipts) {
-          for (const [id, time] of receipts)
-            if (time <= page.erasedAt) receipts.delete(id);
+          for (const [id, time] of receipts) if (time <= page.erasedAt) receipts.delete(id);
           await value(state.put(receipts, receiptsKey));
         }
         const cutoff = (await value(state.get("cutoff:" + handle))) ?? 0;
-        await value(
-          state.put(Math.max(cutoff, page.erasedAt), "cutoff:" + handle),
-        );
+        await value(state.put(Math.max(cutoff, page.erasedAt), "cutoff:" + handle));
       }
       await this.insert(rows, scope, page.records);
       for (const record of page.records) {

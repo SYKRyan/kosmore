@@ -1,9 +1,6 @@
 import { resolveCard } from "../kosmora/dom";
 import { salesTarget, type SalesTarget } from "../kosmora/sales";
-import {
-  isSaleBatchMessage,
-  saleSelectionKey,
-} from "../shared/sale-family-selection";
+import { isSaleBatchMessage, saleSelectionKey } from "../shared/sale-family-selection";
 
 /** Small, tab-local selection cache: DOM rows are authoritative when unfiltered. */
 export class SaleFamilySelection {
@@ -50,11 +47,7 @@ export class SaleFamilySelection {
         return;
       this.syncPage();
       const m = event.data;
-      if (
-        m.page !== this.page ||
-        this.win.location.pathname !== "/market/sell/batch"
-      )
-        return;
+      if (m.page !== this.page || this.win.location.pathname !== "/market/sell/batch") return;
       if (m.source === "batch") this.candidates = new Set(m.keys);
       if (m.revision <= this.revision) return;
       this.revision = m.revision;
@@ -62,8 +55,7 @@ export class SaleFamilySelection {
       this.changed();
     };
     const click = (event: MouseEvent) => {
-      if (!enabled() || this.win.location.pathname !== "/market/sell/batch")
-        return;
+      if (!enabled() || this.win.location.pathname !== "/market/sell/batch") return;
       const target = event.target instanceof Element ? event.target : null;
       if (!target || target.closest(":disabled")) return;
       if (target.closest(".bsell-x")) {
@@ -85,16 +77,12 @@ export class SaleFamilySelection {
         queueMicrotask(() => {
           if (!enabled() || event.defaultPrevented) return;
           this.removed.clear();
-          const keys = (
-            new URL(this.win.location.href).searchParams.get("s") ?? ""
-          )
+          const keys = (new URL(this.win.location.href).searchParams.get("s") ?? "")
             .split(",")
             .filter(Boolean);
           // A missed native read must not turn a filtered reset into a verdict
           // based only on the visible subset.
-          this.batch = keys.every((key) => this.candidates.has(key))
-            ? new Set(keys)
-            : undefined;
+          this.batch = keys.every((key) => this.candidates.has(key)) ? new Set(keys) : undefined;
           this.changed();
         });
       }
@@ -108,8 +96,7 @@ export class SaleFamilySelection {
   }
 
   activePicker(): HTMLElement | undefined {
-    const picker =
-      this.win.document.querySelector<HTMLElement>(".mk-sell-sheet");
+    const picker = this.win.document.querySelector<HTMLElement>(".mk-sell-sheet");
     return picker &&
       !picker.closest('[hidden],[inert],[aria-hidden="true"]') &&
       (!picker.matches("dialog") || picker.hasAttribute("open")) &&
@@ -125,9 +112,7 @@ export class SaleFamilySelection {
       this.picked.clear();
       this.picker = picker;
     }
-    for (const button of picker?.querySelectorAll<HTMLElement>(
-      ".pick-hit[aria-pressed]",
-    ) ?? []) {
+    for (const button of picker?.querySelectorAll<HTMLElement>(".pick-hit[aria-pressed]") ?? []) {
       const card = resolveCard(button, this.win.document);
       if (!card) continue;
       const key = saleSelectionKey(card);
@@ -137,13 +122,9 @@ export class SaleFamilySelection {
     return this.picked;
   }
 
-  batchSelection(
-    targets: Map<HTMLInputElement, SalesTarget>,
-  ): Set<string> | undefined {
+  batchSelection(targets: Map<HTMLInputElement, SalesTarget>): Set<string> | undefined {
     this.syncPage();
-    const keys = [...targets.values()].map((target) =>
-      saleSelectionKey(target.context),
-    );
+    const keys = [...targets.values()].map((target) => saleSelectionKey(target.context));
     if (this.win.location.pathname === "/market/sell") return new Set(keys);
     // Native .bsell-shown means the DOM contains only a filtered subset.
     if (

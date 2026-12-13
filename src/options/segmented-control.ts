@@ -21,8 +21,7 @@ export function segmentedControl<T extends string>(
   return {
     group,
     select(value: T) {
-      for (const input of group.querySelectorAll("input"))
-        input.checked = input.value === value;
+      for (const input of group.querySelectorAll("input")) input.checked = input.value === value;
     },
   };
 }

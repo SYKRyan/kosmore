@@ -11,19 +11,12 @@ import {
 import type { Settings } from "../shared/types";
 import { button, el } from "./ui";
 
-export function collectionTooltipEditor(
-  view: CollectionView,
-  globals: () => Settings,
-) {
+export function collectionTooltipEditor(view: CollectionView, globals: () => Settings) {
   const panel = el("div", "kmv-overlay-panel");
   const enabled = el("input");
   enabled.type = "checkbox";
   enabled.checked = view.tooltip?.enabled ?? false;
-  const toggle = el(
-    "label",
-    "",
-    "Override hover tooltip settings for this view",
-  );
+  const toggle = el("label", "", "Override hover tooltip settings for this view");
   toggle.prepend(enabled);
   const controls = el("fieldset", "kmv-overlay-controls");
   controls.setAttribute("aria-label", "Hover tooltip settings");
@@ -37,15 +30,13 @@ export function collectionTooltipEditor(
       input.checked = s[key];
       input.disabled =
         (key !== "enabled" && !s.enabled) ||
-        (key === "applyCloseBehaviorToPinnedTooltips" &&
-          !s.closeTooltipWhenAddedToAlbum);
+        (key === "applyCloseBehaviorToPinnedTooltips" && !s.closeTooltipWhenAddedToAlbum);
     }
     for (const [key, input] of numbers) {
       input.value = String(s[key]);
       input.disabled =
         !s.enabled ||
-        (s.fullScreenCenteredOnOpen &&
-          (key === "popupWidth" || key === "popupHeight"));
+        (s.fullScreenCenteredOnOpen && (key === "popupWidth" || key === "popupHeight"));
     }
     if (custom) view.tooltip = { enabled: enabled.checked, settings: custom };
   }

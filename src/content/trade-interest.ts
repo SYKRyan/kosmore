@@ -2,16 +2,8 @@ import css from "./trade-interest.css?inline";
 import { tradeSurface } from "../kosmora/trading";
 import { matchFamily } from "../kosmora/families";
 import { RARITIES, type InterestCounts } from "../kosmora/trade-interest";
-import {
-  friendReminderKey,
-  readFriendReminder,
-} from "../shared/friend-reminders";
-import {
-  defaults,
-  parseSettings,
-  readSettings,
-  SETTINGS_KEY,
-} from "../shared/settings";
+import { friendReminderKey, readFriendReminder } from "../shared/friend-reminders";
+import { defaults, parseSettings, readSettings, SETTINGS_KEY } from "../shared/settings";
 import { messageOf, type KosmoraClient } from "../shared/types";
 import { observePage } from "./page-changes";
 import { button, el } from "./ui";
@@ -65,6 +57,9 @@ export class TradeInterest {
     this.maybeCount(active);
   });
 
+  get showingPrivateData() {
+    return !!this.active?.account;
+  }
   private get enabled() {
     return this.settings.socialEnabled && this.settings.tradeRemindersEnabled;
   }
@@ -81,20 +76,10 @@ export class TradeInterest {
     )
       void this.count(active);
   }
-  constructor(
-    private client: Pick<
-      KosmoraClient,
-      "account" | "families" | "possibleInterest"
-    >,
-  ) {}
+  constructor(private client: Pick<KosmoraClient, "account" | "families" | "possibleInterest">) {}
   start() {
     observePage(() => {
-      if (
-        this.active ||
-        (this.enabled &&
-          location.pathname === "/trades/new")
-      )
-        this.scan();
+      if (this.active || (this.enabled && location.pathname === "/trades/new")) this.scan();
     });
     window.addEventListener("popstate", () => this.scan());
     const resume = () => {
@@ -103,8 +88,7 @@ export class TradeInterest {
         return;
       }
       const active = this.active;
-      if (active?.countedAt && Date.now() - active.countedAt >= 30_000)
-        this.refresh();
+      if (active?.countedAt && Date.now() - active.countedAt >= 30_000) this.refresh();
       else this.scan();
     };
     window.addEventListener("focus", resume);
@@ -115,11 +99,14 @@ export class TradeInterest {
         this.settings = parseSettings(changes[SETTINGS_KEY].newValue);
         this.ready = true;
         this.refresh();
-      } else if (this.active?.storageKey && changes[this.active.storageKey])
-        this.refresh();
+      } else if (this.active?.storageKey && changes[this.active.storageKey]) this.refresh();
       else {
         const active = this.active;
-        if (active?.familyIds?.some(id => changes["kosmore.interestPages." + active.account + "." + id])) {
+        if (
+          active?.familyIds?.some(
+            (id) => changes["kosmore.interestPages." + active.account + "." + id],
+          )
+        ) {
           active.observationsChanged = true;
           active.counted = false;
           active.summary.hidden = false;
@@ -149,8 +136,7 @@ export class TradeInterest {
     this.active = undefined;
   }
   private scan(fresh = false) {
-    const surface =
-      this.ready && this.enabled ? tradeSurface() : null;
+    const surface = this.ready && this.enabled ? tradeSurface() : null;
     if (!surface) {
       this.clear();
       return;
@@ -188,20 +174,16 @@ export class TradeInterest {
           surface.filters.before(active.summary);
         this.maybeCount(active);
       } else active.summary.remove();
-      const anchor = this.settings.showTradePossibleInterest
-        ? active.summary
-        : surface.filters;
-      if (anchor.previousElementSibling !== active.badges)
-        anchor.before(active.badges);
+      const anchor = this.settings.showTradePossibleInterest ? active.summary : surface.filters;
+      if (anchor.previousElementSibling !== active.badges) anchor.before(active.badges);
     } else {
       active.summary.remove();
-      if (surface.steps.nextElementSibling !== active.badges)
-        surface.steps.after(active.badges);
+      if (surface.steps.nextElementSibling !== active.badges) surface.steps.after(active.badges);
     }
   }
   private async load(active: Active, badges: HTMLElement) {
     try {
-      const account = await this.client.account(active.abort.signal, false);
+      const account = await this.client.account(active.abort.signal, false, "trade");
       if (this.active !== active) return;
       active.account = account.key;
       active.storageKey = friendReminderKey(account.key, active.surface.key);
@@ -212,21 +194,14 @@ export class TradeInterest {
         active.summary.hidden = true;
         active.content.setAttribute("aria-busy", "false");
       }
-      badges.setAttribute(
-        "aria-label",
-        `Saved families for ${active.surface.handle}`,
-      );
+      badges.setAttribute("aria-label", `Saved families for ${active.surface.handle}`);
       badges.replaceChildren(
-        ...(this.settings.showTradeFamilyBadges ? reminder.families : []).map(
-          (family) => el("span", "family-badge", family),
+        ...(this.settings.showTradeFamilyBadges ? reminder.families : []).map((family) =>
+          el("span", "family-badge", family),
         ),
       );
       if (this.settings.showTradeNotes && reminder.notes.trim()) {
-        active.notes = new TradeNotes(
-          reminder.notes,
-          this.settings,
-          active.surface.handle,
-        );
+        active.notes = new TradeNotes(reminder.notes, this.settings, active.surface.handle);
         badges.append(active.notes.badge, active.notes.inline);
       }
       active.badges.hidden = !badges.childElementCount;
@@ -249,9 +224,7 @@ export class TradeInterest {
       ...RARITIES.map((rarity) => {
         const slot = el("span", "rarity-slot");
         slot.append(
-          this.settings.tradeRaritySymbols
-            ? el("span", "symbol-space")
-            : el("span", "", rarity),
+          this.settings.tradeRaritySymbols ? el("span", "symbol-space") : el("span", "", rarity),
           el("span", "", "× 00,000"),
         );
         return slot;
@@ -275,12 +248,10 @@ export class TradeInterest {
       if (!active.familyIds) {
         const choices = await this.client.families(controller.signal);
         active.familyIds = active.families!.map((name) => {
-        const family = matchFamily(choices, name);
-        if (!family)
-          throw new Error(
-            `Saved family “${name}” is no longer in Kosmora's family list.`,
-          );
-        return family.id;
+          const family = matchFamily(choices, name);
+          if (!family)
+            throw new Error(`Saved family “${name}” is no longer in Kosmora's family list.`);
+          return family.id;
         });
       }
       const counts = await this.client.possibleInterest(
@@ -310,8 +281,7 @@ export class TradeInterest {
       active.counting = false;
       active.countRequest = undefined;
       active.counted = !controller.signal.aborted && !active.observationsChanged;
-      if (!active.counted && this.active === active)
-        this.maybeCount(active);
+      if (!active.counted && this.active === active) this.maybeCount(active);
     }
   }
   private renderCounts(active: Active, counts: InterestCounts) {
@@ -328,9 +298,7 @@ export class TradeInterest {
         item.title = `${rarity} × ${counts[rarity].toLocaleString("en-US")}`;
         item.setAttribute("aria-label", item.title);
         item.append(
-          this.settings.tradeRaritySymbols
-            ? raritySymbol(rarity)
-            : el("span", "", rarity),
+          this.settings.tradeRaritySymbols ? raritySymbol(rarity) : el("span", "", rarity),
           el("span", "", `× ${counts[rarity].toLocaleString("en-US")}`),
         );
         return item;

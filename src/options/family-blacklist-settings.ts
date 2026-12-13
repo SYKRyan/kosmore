@@ -1,9 +1,5 @@
 import { button, el } from "../content/ui";
-import {
-  foldFamilyName,
-  matchFamily,
-  type FamilyChoice,
-} from "../kosmora/families";
+import { foldFamilyName, matchFamily, type FamilyChoice } from "../kosmora/families";
 import { normalizeFamilyTokens } from "../shared/friend-reminders";
 import { messageOf, type Settings } from "../shared/types";
 
@@ -18,11 +14,7 @@ export class FamilyBlacklistSettings {
   private hint = el("p", "hint");
   private problem = el("p", "hint error");
   private add = button("Add", () => this.commit(), "small");
-  private retry = button(
-    "Retry families",
-    () => void this.load(true),
-    "small ghost",
-  );
+  private retry = button("Retry families", () => void this.load(true), "small ghost");
   private families: string[] = [];
   private choices?: FamilyChoice[];
   private loading = false;
@@ -112,11 +104,7 @@ export class FamilyBlacklistSettings {
         const choice = this.open ? this.matches[this.active] : undefined;
         if (choice) this.pick(choice);
         else this.commit();
-      } else if (
-        event.key === "Backspace" &&
-        !this.input.value &&
-        this.families.length
-      ) {
+      } else if (event.key === "Backspace" && !this.input.value && this.families.length) {
         this.update(this.families.slice(0, -1));
       }
     });
@@ -137,8 +125,7 @@ export class FamilyBlacklistSettings {
     this.families = [...settings.familyBlacklist];
     this.renderTokens();
     this.renderOptions();
-    if (settings.useFamilyBlacklist && settings.familyImpactOverlaysEnabled)
-      void this.load();
+    if (settings.useFamilyBlacklist && settings.familyImpactOverlaysEnabled) void this.load();
   }
   validate(settings: Settings): string | undefined {
     if (settings.useFamilyBlacklist && !this.commit()) {
@@ -186,10 +173,7 @@ export class FamilyBlacklistSettings {
   private pick(choice: FamilyChoice): boolean {
     try {
       this.update(
-        normalizeFamilyTokens(
-          [...this.families, choice.name],
-          "in the family blacklist",
-        ),
+        normalizeFamilyTokens([...this.families, choice.name], "in the family blacklist"),
       );
       this.resetInput();
       this.input.focus();
@@ -223,20 +207,17 @@ export class FamilyBlacklistSettings {
     this.matches = (this.choices ?? [])
       .filter(
         (family) =>
-          !this.families.some(
-            (name) => foldFamilyName(name) === foldFamilyName(family.name),
-          ) && foldFamilyName(family.name).includes(query),
+          !this.families.some((name) => foldFamilyName(name) === foldFamilyName(family.name)) &&
+          foldFamilyName(family.name).includes(query),
       )
       .sort(
         (a, b) =>
           Number(foldFamilyName(b.name).startsWith(query)) -
-            Number(foldFamilyName(a.name).startsWith(query)) ||
-          a.name.localeCompare(b.name),
+            Number(foldFamilyName(a.name).startsWith(query)) || a.name.localeCompare(b.name),
       )
       .slice(0, 20);
     if (this.active >= this.matches.length) this.active = -1;
-    const open =
-      this.open && !!this.choices?.length && !this.input.matches(":disabled");
+    const open = this.open && !!this.choices?.length && !this.input.matches(":disabled");
     this.options.hidden = !open;
     this.input.setAttribute("aria-expanded", String(open));
     this.input.removeAttribute("aria-activedescendant");
@@ -246,14 +227,8 @@ export class FamilyBlacklistSettings {
         option.id = `blacklist-family-choice-${index}`;
         option.setAttribute("role", "option");
         option.setAttribute("aria-selected", String(index === this.active));
-        option.setAttribute(
-          "aria-label",
-          `${family.name} · ${family.domainName}`,
-        );
-        option.append(
-          el("span", "", family.name),
-          el("small", "", family.domainName),
-        );
+        option.setAttribute("aria-label", `${family.name} · ${family.domainName}`);
+        option.append(el("span", "", family.name), el("small", "", family.domainName));
         option.addEventListener("mousedown", (event) => event.preventDefault());
         option.addEventListener("click", () => this.pick(family));
         if (open && this.active === index)
@@ -261,7 +236,6 @@ export class FamilyBlacklistSettings {
         return option;
       }),
     );
-    if (!this.matches.length)
-      this.options.append(el("li", "empty", "No matching families."));
+    if (!this.matches.length) this.options.append(el("li", "empty", "No matching families."));
   }
 }

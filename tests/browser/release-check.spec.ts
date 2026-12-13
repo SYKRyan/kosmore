@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { launchTestBrowser } from "./browser";
 
 function rightEdge(control: Locator) {
-  return control.evaluate(node => node.getBoundingClientRect().right);
+  return control.evaluate((node) => node.getBoundingClientRect().right);
 }
 
 test("release controls share GitHub checks, survive navigation and preserve unsaved settings", async () => {
@@ -15,27 +15,17 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
   const context = await launchTestBrowser(profile, {
     channel: "chromium",
     headless: true,
-    args: [
-      `--disable-extensions-except=${bundle}`,
-      `--load-extension=${bundle}`,
-    ],
+    args: [`--disable-extensions-except=${bundle}`, `--load-extension=${bundle}`],
   });
   try {
-    const worker =
-      context.serviceWorkers()[0] ??
-      (await context.waitForEvent("serviceworker"));
-    const version = await worker.evaluate(
-      () => chrome.runtime.getManifest().version,
-    );
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const version = await worker.evaluate(() => chrome.runtime.getManifest().version);
     const settingsUrl = new URL("options.html", worker.url()).href;
     // Mock in the extension worker, which owns the network request.
     await worker.evaluate(() => {
       const fetchOriginal = globalThis.fetch;
       globalThis.fetch = async (input, init) => {
-        if (
-          String(input) !==
-          "https://api.github.com/repos/SYKRyan/kosmore/releases/latest"
-        )
+        if (String(input) !== "https://api.github.com/repos/SYKRyan/kosmore/releases/latest")
           return fetchOriginal(input, init);
         const data = await chrome.storage.session.get(["testTag", "testCalls"]);
         await chrome.storage.session.set({
@@ -50,23 +40,17 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
       };
     });
     const setTag = (tag: string) =>
-      worker.evaluate(
-        (testTag) => chrome.storage.session.set({ testTag }),
-        tag,
-      );
+      worker.evaluate((testTag) => chrome.storage.session.set({ testTag }), tag);
     const calls = () =>
-      worker.evaluate(
-        async () => (await chrome.storage.session.get("testCalls")).testCalls,
-      );
-    const account =
-      '<a data-testid="nav-account" href="/u/player">Your Profile</a>';
+      worker.evaluate(async () => (await chrome.storage.session.get("testCalls")).testCalls);
+    const account = '<a data-testid="nav-account" href="/u/player">Your Profile</a>';
     await context.route("https://kosmora.io/**", (route) =>
       route.fulfill(
         route.request().resourceType() === "document"
           ? {
               contentType: "text/html",
               body:
-                '<style>.rail{width:220px;padding:18px 12px 12px}.nr-foot{border-top:1px solid}.nr-util{display:flex;align-items:center;height:30px;gap:12px;padding:0 12px}.nr-util>svg{width:16px;height:16px}</style>' +
+                "<style>.rail{width:220px;padding:18px 12px 12px}.nr-foot{border-top:1px solid}.nr-util{display:flex;align-items:center;height:30px;gap:12px;padding:0 12px}.nr-util>svg{width:16px;height:16px}</style>" +
                 '<div class="nv2"><aside class="rail"><div class="nr-foot"><a class="nr-util" href="/help"><svg></svg><span>Help</span></a></div><div class="nr-me" style="display:flex">' +
                 account +
                 '<a class="nr-gear" href="/settings">Settings</a></div></aside></div><main></main>',
@@ -74,9 +58,8 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
           : { json: {} },
       ),
     );
-    await context.route(
-      "https://github.com/SYKRyan/kosmore/releases/**",
-      (route) => route.fulfill({ body: "Fixture release" }),
+    await context.route("https://github.com/SYKRyan/kosmore/releases/**", (route) =>
+      route.fulfill({ body: "Fixture release" }),
     );
     const game = await context.newPage();
     await game.goto("https://kosmora.io/home");
@@ -84,17 +67,15 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     const label = host.getByRole("button", { name: "Open KosMore Settings" });
     const beforeHelp = game.locator(".rail > [data-kosmore-release] + .nr-foot");
     await expect(beforeHelp).toHaveCount(1);
-    await game.locator(".nr-foot").evaluate(node => node.replaceWith(node.cloneNode(true)));
+    await game.locator(".nr-foot").evaluate((node) => node.replaceWith(node.cloneNode(true)));
     await expect(beforeHelp).toHaveCount(1);
     await expect(host).toHaveCount(1);
-    await expect(
-      game.locator('[data-testid="nav-account"] + .nr-gear'),
-    ).toHaveCount(1);
+    await expect(game.locator('[data-testid="nav-account"] + .nr-gear')).toHaveCount(1);
     await expect(label).toHaveCSS("color", "rgb(222, 193, 127)");
     const help = game.getByRole("link", { name: "Help", exact: true });
     const star = label.locator(".kosmore-star");
     expect(await rightEdge(star)).toBeCloseTo(await rightEdge(help.locator("svg")), 1);
-    const labelLeft = await label.evaluate(node => {
+    const labelLeft = await label.evaluate((node) => {
       const range = document.createRange();
       range.selectNodeContents(node.lastChild!);
       return range.getBoundingClientRect().left;
@@ -102,10 +83,7 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     expect(labelLeft).toBeCloseTo((await help.locator("span").boundingBox())!.x, 1);
     await expect.poll(calls).toBe(1);
     await label.hover();
-    await expect(label.locator(".kosmore-star")).toHaveCSS(
-      "color",
-      "rgb(66, 239, 220)",
-    );
+    await expect(label.locator(".kosmore-star")).toHaveCSS("color", "rgb(66, 239, 220)");
     await label.focus();
     const opened = context.waitForEvent("page");
     await label.press("Enter");
@@ -153,10 +131,14 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     expect(headerCheck!.x).toBeGreaterThan(await rightEdge(header.locator("h1")));
     await checkCompactRow(footer);
     for (const result of [status, footerStatus])
-      expect(await result.evaluate(node => getComputedStyle(node, "::before").content)).toBe("none");
+      expect(await result.evaluate((node) => getComputedStyle(node, "::before").content)).toBe(
+        "none",
+      );
     await footerCheck.click();
     await expect(footerStatus).toHaveText("Up to date");
-    expect(await footerStatus.evaluate(node => getComputedStyle(node, "::before").content)).toContain("·");
+    expect(
+      await footerStatus.evaluate((node) => getComputedStyle(node, "::before").content),
+    ).toContain("·");
     await checkCompactRow(footer);
     await expect(status).toBeEmpty();
     await setTag("v60000.0.0");
@@ -166,14 +148,14 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
       name: "New version available",
     });
     await expect(settingsLink).toHaveAttribute("href", url);
-    expect(await status.evaluate(node => getComputedStyle(node, "::before").content)).toContain("·");
+    expect(await status.evaluate((node) => getComputedStyle(node, "::before").content)).toContain(
+      "·",
+    );
     expect((await header.boundingBox())!.height).toBe(initialHeaderHeight);
     expect((await check.boundingBox())!.x).toBe(headerCheck!.x);
     await expect(footerStatus).toBeEmpty();
     await checkHeaderPlacement();
-    await expect(settings.locator("footer")).toContainText(
-      "v" + version,
-    );
+    await expect(settings.locator("footer")).toContainText("v" + version);
     const icon = host.getByRole("link", {
       name: "View KosMore 60000.0.0 release",
     });
@@ -201,9 +183,7 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
         markup.replace("<a ", '<a style="display:flex;align-items:center;min-height:64px" ') +
         '<a href="/invite">Invite friends</a></nav>';
     }, account);
-    await expect(game.locator(".nv-more [data-kosmore-release]")).toHaveCount(
-      1,
-    );
+    await expect(game.locator(".nv-more [data-kosmore-release]")).toHaveCount(1);
     await expect(icon).toHaveAttribute("href", url);
     const phoneProfile = game.locator('.nv-more [data-testid="nav-account"]');
     await expect(label).toHaveCSS("column-gap", "5px");
@@ -211,8 +191,10 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     const rowBox = (await host.boundingBox())!;
     expect(profileBox.x + profileBox.width - rowBox.x - rowBox.width).toBeCloseTo(10, 1);
     expect(profileBox.y + profileBox.height - rowBox.y - rowBox.height).toBeCloseTo(4, 1);
-    expect((await game.getByRole("link", {name: "Invite friends"}).boundingBox())!.y)
-      .toBeCloseTo(profileBox.y + profileBox.height + 18, 1);
+    expect((await game.getByRole("link", { name: "Invite friends" }).boundingBox())!.y).toBeCloseTo(
+      profileBox.y + profileBox.height + 18,
+      1,
+    );
     await openRelease(() => icon.click(), game);
     await label.click();
     await expect(game).toHaveURL("https://kosmora.io/collection");
@@ -227,7 +209,7 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     await check.click();
     await expect(status).toHaveText("Up to date");
     await expect(icon).toHaveCount(0);
-    expect(await rightEdge(label)).toBeCloseTo(await rightEdge(phoneProfile) - 10, 1);
+    expect(await rightEdge(label)).toBeCloseTo((await rightEdge(phoneProfile)) - 10, 1);
     await phoneProfile.click({ position: { x: 16, y: 20 } });
     await expect(game).toHaveURL("https://kosmora.io/u/player");
     await settings.setViewportSize({ width: 380, height: 760 });

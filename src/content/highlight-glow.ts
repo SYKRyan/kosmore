@@ -3,7 +3,7 @@ import { validHexColor } from "../shared/highlight-colors";
 // Select the frame and caption from the card so DOM replacements inherit the
 // current color. One stylesheet is shared by all visible cards of each color.
 export const customGlow = "data-kosmore-custom-highlight";
-const colors = new Map<string, {style: HTMLStyleElement; users: number}>();
+const colors = new Map<string, { style: HTMLStyleElement; users: number }>();
 
 export function setCustomGlow(root: HTMLElement, next?: string) {
   if (next && !validHexColor(next)) next = undefined;
@@ -23,12 +23,26 @@ export function setCustomGlow(root: HTMLElement, next?: string) {
     const style = document.createElement("style");
     const card = "[" + customGlow + '="' + next + '"]';
     const frame = ".ko-new-box.ko-new-on:not(.ko-new-star):has(" + card + ")";
-    style.textContent = card + ", " + frame + "::after, " + frame + " + .ko-new-caption { " +
-      "--kosmore-glow: " + next + "; --kosmore-near: color-mix(in srgb," + next + " 70%,transparent);" +
-      "--kosmore-far: color-mix(in srgb," + next + " 40%,transparent);" +
-      "--kosmore-inner: color-mix(in srgb," + next + " 30%,transparent); }";
+    style.textContent =
+      card +
+      ", " +
+      frame +
+      "::after, " +
+      frame +
+      " + .ko-new-caption { " +
+      "--kosmore-glow: " +
+      next +
+      "; --kosmore-near: color-mix(in srgb," +
+      next +
+      " 70%,transparent);" +
+      "--kosmore-far: color-mix(in srgb," +
+      next +
+      " 40%,transparent);" +
+      "--kosmore-inner: color-mix(in srgb," +
+      next +
+      " 30%,transparent); }";
     document.head.append(style);
-    color = {style, users: 0};
+    color = { style, users: 0 };
     colors.set(next, color);
   }
   color.users++;

@@ -52,14 +52,9 @@ export function includeExamplePolicy(
   previouslyHadPolicy: boolean,
   mode: ExamplePolicyMode = packagedExampleMode,
 ): PricingPolicy[] {
-  if (mode === "first-use" && (previouslyHadPolicy || policies.length > 0))
-    return policies;
+  if (mode === "first-use" && (previouslyHadPolicy || policies.length > 0)) return policies;
   if (
-    policies.some(
-      (p) =>
-        p.id === exampleId ||
-        p.name.toLowerCase() === exampleName.toLowerCase(),
-    )
+    policies.some((p) => p.id === exampleId || p.name.toLowerCase() === exampleName.toLowerCase())
   )
     return policies;
   const example: PricingPolicy = {
@@ -78,8 +73,7 @@ export function includeExamplePolicy(
         stopProcessing: true,
         expression: {
           version: 1,
-          source:
-            "if (Card.ActiveListingCount > 0) {\n    return Floor(Card.LowestListed - 1);\n}",
+          source: "if (Card.ActiveListingCount > 0) {\n    return Floor(Card.LowestListed - 1);\n}",
         },
       },
       {
@@ -102,17 +96,28 @@ export function includeExamplePolicy(
 
 export function exampleHighlightPolicy(): PricingPolicy {
   return {
-    id: "kosmore-highlight-example", name: "Example Policy", isDefault: true,
+    id: "kosmore-highlight-example",
+    name: "Example Policy",
+    isDefault: true,
     description: "Highlight shiny cards using the policy’s default color.",
     defaultColor: defaultHighlightColor,
-    rules: [{ id: "highlight-shiny", name: "Shiny cards", enabled: true, stopProcessing: true,
-      expression: { version: 1, source: "return Card.IsShiny;" } }],
+    rules: [
+      {
+        id: "highlight-shiny",
+        name: "Shiny cards",
+        enabled: true,
+        stopProcessing: true,
+        expression: { version: 1, source: "return Card.IsShiny;" },
+      },
+    ],
   };
 }
 
 export function selectedHighlightPolicy(policies: PricingPolicy[], id: string) {
-  return policies.find(policy => policy.id === id && policy.enabled !== false)
-    ?? policies.find(policy => policy.isDefault && policy.enabled !== false);
+  return (
+    policies.find((policy) => policy.id === id && policy.enabled !== false) ??
+    policies.find((policy) => policy.isDefault && policy.enabled !== false)
+  );
 }
 
 type NamedEntry = Record<string, unknown> & { id: string; name: string };
@@ -146,19 +151,20 @@ export function readPricingPolicies(value: unknown, highlights = false): Pricing
         }),
       isDefault: policy.isDefault === true,
       ...(policy.enabled === false && { enabled: false }),
-      ...(highlights && { defaultColor: validHexColor(policy.defaultColor) ? policy.defaultColor : defaultHighlightColor }),
+      ...(highlights && {
+        defaultColor: validHexColor(policy.defaultColor)
+          ? policy.defaultColor
+          : defaultHighlightColor,
+      }),
       ...(!highlights && policy.minimums && typeof policy.minimums === "object"
         ? {
             minimums: Object.fromEntries(
               Object.entries(policy.minimums).filter(
                 ([key, value]) =>
-                  (Object.hasOwn(SALE_MINIMUMS, key) ||
-                    Object.hasOwn(variantMinimums, key)) &&
+                  (Object.hasOwn(SALE_MINIMUMS, key) || Object.hasOwn(variantMinimums, key)) &&
                   validSalePrice(
                     value,
-                    Object.hasOwn(SALE_MINIMUMS, key)
-                      ? SALE_MINIMUMS[key as SaleRarity]
-                      : 0,
+                    Object.hasOwn(SALE_MINIMUMS, key) ? SALE_MINIMUMS[key as SaleRarity] : 0,
                   ),
               ),
             ),

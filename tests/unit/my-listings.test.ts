@@ -8,60 +8,37 @@ import {
   type ListingBatch,
   type TrackedListing,
 } from "../../src/kosmora/my-listings";
-import {
-  ListingCacheService,
-  LISTING_PRICE_KEY,
-} from "../../src/shared/listing-cache";
+import { ListingCacheService, LISTING_PRICE_KEY } from "../../src/shared/listing-cache";
 import { myListing } from "../fixtures/my-listings";
 import { COPY_A, COPY_B } from "../fixtures/data";
 
 it("counts only consecutive confirmed failures for the same physical copy", async () => {
-  const row = (
-    id: number,
-    overrides: Partial<TrackedListing> = {},
-  ): TrackedListing => ({
+  const row = (id: number, overrides: Partial<TrackedListing> = {}): TrackedListing => ({
     id: String(id),
     startPrice: String(id * 1_000_000),
     copyId: COPY_A,
     group: "unsold",
     ...overrides,
   });
-  const listings = [
-    row(5, { copyId: COPY_B }),
-    row(4),
-    row(3),
-    row(2, { group: "sold" }),
-    row(1),
-  ];
+  const listings = [row(5, { copyId: COPY_B }), row(4), row(3), row(2, { group: "sold" }), row(1)];
   expect(await failedListingPrice(listings, COPY_A, 2)).toBe("4000000");
   expect(await failedListingPrice(listings, COPY_A, 3)).toBeUndefined();
   expect(await failedListingPrice(listings, COPY_B, 2)).toBeUndefined();
   expect(
-    await failedListingPrice(
-      [row(6, { group: "selling" }), ...listings],
-      COPY_A,
-      2,
-    ),
+    await failedListingPrice([row(6, { group: "selling" }), ...listings], COPY_A, 2),
   ).toBeUndefined();
-  expect(
-    await failedListingPrice(
-      [row(6, { state: "cancelled" }), ...listings],
-      COPY_A,
-      2,
-    ),
-  ).toBe("4000000");
+  expect(await failedListingPrice([row(6, { state: "cancelled" }), ...listings], COPY_A, 2)).toBe(
+    "4000000",
+  );
 });
 
 it("checks a saved submission's outcome before counting a discount", async () => {
-  const [submitted, ...expired] = Array.from(
-    { length: 5 },
-    (_, i): TrackedListing => ({
-      id: String(i),
-      startPrice: "498000000",
-      copyId: COPY_A,
-      ...(i > 0 ? { state: "expired", group: "unsold" } : {}),
-    }),
-  );
+  const [submitted, ...expired] = Array.from({ length: 5 }, (_, i): TrackedListing => ({
+    id: String(i),
+    startPrice: "498000000",
+    copyId: COPY_A,
+    ...(i > 0 ? { state: "expired", group: "unsold" } : {}),
+  }));
   const endsAt = "2026-11-10T01:00:00.000Z";
   const rows = [submitted, ...expired];
   const lookups: string[] = [];
@@ -82,17 +59,14 @@ class MemoryStore {
   data: Record<string, unknown> = {};
   async get(key: string | string[] | null) {
     return structuredClone(
-      key === null
-        ? this.data
-        : Object.fromEntries([key].flat().map((k) => [k, this.data[k]])),
+      key === null ? this.data : Object.fromEntries([key].flat().map((k) => [k, this.data[k]])),
     );
   }
   async set(data: Record<string, unknown>) {
     Object.assign(this.data, structuredClone(data));
   }
   async remove(keys: string | string[]) {
-    for (const key of typeof keys === "string" ? [keys] : keys)
-      delete this.data[key];
+    for (const key of typeof keys === "string" ? [keys] : keys) delete this.data[key];
   }
 }
 const setup = () => {
@@ -101,10 +75,7 @@ const setup = () => {
   return { local, session, service: new ListingCacheService(local, session) };
 };
 const signal = () => new AbortController().signal;
-function page(
-  items: ReturnType<typeof myListing>[],
-  limits: ListingLimits,
-): ListingBatch {
+function page(items: ReturnType<typeof myListing>[], limits: ListingLimits): ListingBatch {
   const groups = { selling: 0, sold: 0, unsold: 0 },
     included = { selling: 0, sold: 0, unsold: 0 };
   const selected = items.filter((item) => {
@@ -112,11 +83,7 @@ function page(
     groups[group]++;
     return included[group]++ < limits[group];
   });
-  return parseListingBatch(
-    { items: selected, groups },
-    "fixtureplayer",
-    limits,
-  );
+  return parseListingBatch({ items: selected, groups }, "fixtureplayer", limits);
 }
 it("validates personal prices, sellers and finishes without losing group coverage", () => {
   const result = page(
@@ -128,18 +95,12 @@ it("validates personal prices, sellers and finishes without losing group coverag
     ],
     initialListingLimits(),
   );
-  expect(
-    result.listings.map((i) => [i.subjectId, i.startPrice, i.finish]),
-  ).toEqual([
+  expect(result.listings.map((i) => [i.subjectId, i.startPrice, i.finish])).toEqual([
     ["42", "17000000", "veil"],
     ["46", "17000000", "fullart"],
   ]);
   expect(listingComplete(result)).toBe(true);
-  for (const override of [
-    { startPrice: "bad" },
-    { endsAt: "bad" },
-    { group: "unknown" },
-  ])
+  for (const override of [{ startPrice: "bad" }, { endsAt: "bad" }, { group: "unknown" }])
     expect(() =>
       parseListingBatch(
         {
@@ -183,9 +144,7 @@ it("extends history only on demand, saves 100 rows, and can reopen without the s
   expect(calls).toEqual([50, 100, 125]);
   const restarted = new ListingCacheService(local, new MemoryStore());
   const saved = await restarted.tracked(account, id);
-  expect(saved.listings.map((r) => r.id)).toEqual(
-    all.slice(0, 100).map((r) => r.id),
-  );
+  expect(saved.listings.map((r) => r.id)).toEqual(all.slice(0, 100).map((r) => r.id));
   expect(saved.hasMore).toBe(true);
   expect((await restarted.tracked("other", id)).listings).toEqual([]);
   expect(calls).toHaveLength(3);
@@ -205,9 +164,7 @@ it("coalesces explicit refreshes and imports the newest 180 across statuses and 
     return page(all, limits);
   };
   await Promise.all(
-    [id, "44"].map((subject) =>
-      service.history(account, subject, "refresh", read, signal()),
-    ),
+    [id, "44"].map((subject) => service.history(account, subject, "refresh", read, signal())),
   );
   expect(reads).toBe(1);
   expect(await first(service)).toMatchObject({ id: all[179].id });
@@ -230,8 +187,7 @@ it("retains captured and server-reconciled legacy prices and migrates on the nex
       v: 1,
       entries: {
         "fixtureplayer:43": {
-          listing: page([myListing(4, "43")], initialListingLimits())
-            .listings[0],
+          listing: page([myListing(4, "43")], initialListingLimits()).listings[0],
         },
       },
     },
@@ -244,9 +200,11 @@ it("retains captured and server-reconciled legacy prices and migrates on the nex
     id: myListing(4).id,
   });
   await service.record(account, [capture(3, 7000)]);
-  expect(
-    (await service.tracked(account, id)).listings.map((r) => r.id),
-  ).toEqual([myListing(3).id, myListing(2).id, captured.id]);
+  expect((await service.tracked(account, id)).listings.map((r) => r.id)).toEqual([
+    myListing(3).id,
+    myListing(2).id,
+    captured.id,
+  ]);
 });
 
 it("deduplicates confirmations, prunes old submissions, and keeps out-of-order replies from changing the latest", async () => {
@@ -255,10 +213,7 @@ it("deduplicates confirmations, prunes old submissions, and keeps out-of-order r
     account,
     Array.from({ length: 101 }, (_, i) => capture(i + 1, i + 1000)),
   );
-  await service.record(account, [
-    capture(101, 3000, "99000000"),
-    capture(500, 990),
-  ]);
+  await service.record(account, [capture(101, 3000, "99000000"), capture(500, 990)]);
   const saved = await service.tracked(account, id);
   expect(saved.listings).toHaveLength(100);
   expect(saved.listings[0]).toMatchObject({

@@ -31,7 +31,9 @@ export class CollectionLookAhead {
     document.addEventListener("change", filterChanged, true);
   }
 
-  observe(root: HTMLElement) { this.observer?.observe(root); }
+  observe(root: HTMLElement) {
+    this.observer?.observe(root);
+  }
   remove(root: HTMLElement) {
     this.observer?.unobserve(root);
     // A grid replacement can change the filter without changing the URL.
@@ -64,15 +66,21 @@ export class CollectionLookAhead {
       this.reset();
       this.direction = direction;
       this.height = innerHeight;
-      this.observer = new IntersectionObserver((records, observer) => {
-        if (this.observer !== observer) return;
-        for (const record of records) {
-          const root = record.target as HTMLElement;
-          if (record.isIntersecting) this.nearby.add(root);
-          else this.nearby.delete(root);
-        }
-        this.schedule();
-      }, { rootMargin: direction > 0 ? `0px 0px ${innerHeight}px 0px` : `${innerHeight}px 0px 0px 0px` });
+      this.observer = new IntersectionObserver(
+        (records, observer) => {
+          if (this.observer !== observer) return;
+          for (const record of records) {
+            const root = record.target as HTMLElement;
+            if (record.isIntersecting) this.nearby.add(root);
+            else this.nearby.delete(root);
+          }
+          this.schedule();
+        },
+        {
+          rootMargin:
+            direction > 0 ? `0px 0px ${innerHeight}px 0px` : `${innerHeight}px 0px 0px 0px`,
+        },
+      );
       for (const root of this.roots()) this.observer.observe(root);
     }
     this.schedule();
@@ -89,9 +97,10 @@ export class CollectionLookAhead {
         for (const root of this.nearby) {
           if (!root.isConnected) continue;
           const rect = root.getBoundingClientRect();
-          const ahead = this.direction > 0
-            ? rect.top >= innerHeight && rect.top < innerHeight * 2
-            : rect.bottom <= 0 && rect.bottom > -innerHeight;
+          const ahead =
+            this.direction > 0
+              ? rect.top >= innerHeight && rect.top < innerHeight * 2
+              : rect.bottom <= 0 && rect.bottom > -innerHeight;
           if (!ahead || rect.width <= 0 || rect.height <= 0) continue;
           const id = this.idOf(root);
           if (id) ids.add(id);

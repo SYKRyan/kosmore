@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
 import { summarizeAuctions } from "../../src/shared/auction-summary";
-import { pendingListingPrice, updateSaleChanges, type SaleChanges } from "../../src/shared/sale-status";
 import {
-  parseServicesCard,
-  parseServicesListings,
-  type CardView,
-} from "../../src/shared/services";
+  pendingListingPrice,
+  updateSaleChanges,
+  type SaleChanges,
+} from "../../src/shared/sale-status";
+import { parseServicesCard, parseServicesListings, type CardView } from "../../src/shared/services";
 import { serviceRow } from "../fixtures/services";
 
 const now = Date.parse("2026-11-25");
@@ -34,23 +34,18 @@ it("keeps the public minimum when a more expensive owned auction has bids", () =
   expect(summarizeAuctions(view, view, "veil", now)?.highlight).toBeUndefined();
 });
 
-it.each([0, 1, 9, 10, null])(
-  "uses the owned bid count on a tie (%s)",
-  (bids) => {
-    const view = snapshot("7500000", bids);
-    expect(summarizeAuctions(view, view, "plain", now)).toMatchObject({
+it.each([0, 1, 9, 10, null])("uses the owned bid count on a tie (%s)", (bids) => {
+  const view = snapshot("7500000", bids);
+  expect(summarizeAuctions(view, view, "plain", now)).toMatchObject({
     lowestListing: { price: "7500000", bids: bids ?? undefined, soleOwnListing: true },
-      highlight: bids ? "bid" : "lowest",
-    });
-  },
-);
+    highlight: bids ? "bid" : "lowest",
+  });
+});
 
 it("prefers the largest owned bid count at the floor and checks any owned bid for the status", () => {
   const view = snapshot("7500000", 0);
   view.listings.push({ ...view.listings[0], bids: 10 });
-  expect(summarizeAuctions(view, view, "plain", now)?.lowestListing?.bids).toBe(
-    10,
-  );
+  expect(summarizeAuctions(view, view, "plain", now)?.lowestListing?.bids).toBe(10);
   view.listings[1].price = "9000000";
   expect(summarizeAuctions(view, view, "plain", now)).toMatchObject({
     highlight: "bid",
@@ -75,7 +70,9 @@ it("highlights the price only for a sole confirmed owned listing", () => {
   const view = snapshot("7500000", 3);
   const price = () => summarizeAuctions(view, view, "plain", now)?.lowestListing;
   expect(price()?.soleOwnListing).toBe(true);
-  expect(summarizeAuctions({ ...view, stale: true }, view, "plain", now)?.lowestListing?.soleOwnListing).toBeUndefined();
+  expect(
+    summarizeAuctions({ ...view, stale: true }, view, "plain", now)?.lowestListing?.soleOwnListing,
+  ).toBeUndefined();
   view.card.auctions.push({ ...view.card.auctions[0] });
   expect(price()?.soleOwnListing).toBeUndefined();
   view.listings.push({ ...view.listings[0], id: "a".repeat(24) });
@@ -84,9 +81,7 @@ it("highlights the price only for a sole confirmed owned listing", () => {
 
 it("warns only with a usable comparison, excluding ended and stale listings", () => {
   const view = snapshot("9000000", 0);
-  expect(summarizeAuctions(view, view, "plain", now)?.highlight).toBe(
-    "undercut",
-  );
+  expect(summarizeAuctions(view, view, "plain", now)?.highlight).toBe("undercut");
   const summary = () => summarizeAuctions(view, view, "plain", now)?.highlight;
   view.listings[0].price = undefined;
   expect(summary()).toBeUndefined();
@@ -112,22 +107,40 @@ it("compares confirmed prices by finish until private prices catch up", () => {
   expect(summarizeAuctions(view, view, "plain", now + 1, pending())?.highlight).toBe("bid");
   changes.c.canceled = now + 1;
   expect(compare()).toBe("undercut");
-  expect(pendingListingPrice(changes, "plain", now + 2, undefined, now + 1, [])?.cheapest).toBe(9000000n);
-  expect(pendingListingPrice(changes, "plain", now + 2, undefined, now + 1, [
-    { finish: "plain", startPrice: "9000000" },
-  ]).cheapest).toBeUndefined();
-  expect(pendingListingPrice(changes, "plain", now + 300001, undefined, now + 300001).cheapest).toBeUndefined();
-  expect(pendingListingPrice(changes, "plain", now + 2, { at: now + 1, count: 0, auctionIds: new Set() }).cheapest).toBeUndefined();
+  expect(pendingListingPrice(changes, "plain", now + 2, undefined, now + 1, [])?.cheapest).toBe(
+    9000000n,
+  );
+  expect(
+    pendingListingPrice(changes, "plain", now + 2, undefined, now + 1, [
+      { finish: "plain", startPrice: "9000000" },
+    ]).cheapest,
+  ).toBeUndefined();
+  expect(
+    pendingListingPrice(changes, "plain", now + 300001, undefined, now + 300001).cheapest,
+  ).toBeUndefined();
+  expect(
+    pendingListingPrice(changes, "plain", now + 2, { at: now + 1, count: 0, auctionIds: new Set() })
+      .cheapest,
+  ).toBeUndefined();
   view.card.auctions = [];
   expect(compare()).toBe("lowest");
-  expect(summarizeAuctions({ ...view, stale: true }, undefined, "plain", now + 1, pending())?.highlight).toBeUndefined();
+  expect(
+    summarizeAuctions({ ...view, stale: true }, undefined, "plain", now + 1, pending())?.highlight,
+  ).toBeUndefined();
 });
 
 it("enriches a price-less confirmation only from the same auction", () => {
-  const prior = { old: { listed: now - 1, subjectId: "42", finish: "plain" as const, startPrice: "100" } };
+  const prior = {
+    old: { listed: now - 1, subjectId: "42", finish: "plain" as const, startPrice: "100" },
+  };
   const relist = { auctionId: "new", relistOf: "old", at: now, kind: "listed" as const };
   const next = updateSaleChanges(prior, [relist], [], now);
   expect(next.new.startPrice).toBeUndefined();
-  const enriched = updateSaleChanges(next, [], [{ id: "new", subjectId: "42", startPrice: "125" }], now);
+  const enriched = updateSaleChanges(
+    next,
+    [],
+    [{ id: "new", subjectId: "42", startPrice: "125" }],
+    now,
+  );
   expect(enriched.new.startPrice).toBe("125");
 });

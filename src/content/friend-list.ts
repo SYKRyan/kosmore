@@ -23,25 +23,17 @@ export class FriendList {
   setData(data: FriendDetails[]) {
     this.data = data;
     this.list.replaceChildren();
-    if (!data.some((item) => item.friend.key === this.expanded))
-      this.expanded = undefined;
+    if (!data.some((item) => item.friend.key === this.expanded)) this.expanded = undefined;
     for (const detail of data) {
       const row = el("section", "friend-row");
       row.setAttribute("role", "listitem");
       row.dataset.friend = detail.friend.key;
       const summary = button(
         "",
-        () =>
-          this.expand(
-            this.expanded === detail.friend.key ? undefined : detail.friend.key,
-          ),
+        () => this.expand(this.expanded === detail.friend.key ? undefined : detail.friend.key),
         "friend-summary",
       );
-      const avatar = el(
-        "span",
-        "friend-avatar",
-        detail.friend.handle.slice(0, 2).toUpperCase(),
-      );
+      const avatar = el("span", "friend-avatar", detail.friend.handle.slice(0, 2).toUpperCase());
       avatar.setAttribute("aria-hidden", "true");
       const label = el("span", "friend-label"),
         chevron = el("span", "chevron", "▾");
@@ -56,10 +48,7 @@ export class FriendList {
       );
       summary.append(avatar, label, chevron);
       summary.setAttribute("aria-label", detail.friend.handle);
-      summary.setAttribute(
-        "aria-controls",
-        `friend-details-${detail.friend.key}`,
-      );
+      summary.setAttribute("aria-controls", `friend-details-${detail.friend.key}`);
       const content = el("div", "friend-details");
       content.id = `friend-details-${detail.friend.key}`;
       content.setAttribute("role", "region");
@@ -87,17 +76,10 @@ export class FriendList {
       const matched = new Set(detail.families.map((f) => familyKey(f.name)));
       for (const family of detail.reminder.families)
         families.append(
-          el(
-            "span",
-            `family-badge${matched.has(familyKey(family)) ? " matched" : ""}`,
-            family,
-          ),
+          el("span", `family-badge${matched.has(familyKey(family)) ? " matched" : ""}`, family),
         );
       const familySection = el("section", "detail-section");
-      familySection.append(
-        el("h3", "detail-title", "Family preferences"),
-        families,
-      );
+      familySection.append(el("h3", "detail-title", "Family preferences"), families);
       const noteSection = el("section", "detail-section note-section");
       noteSection.append(
         el("h3", "detail-title", "Private notes"),

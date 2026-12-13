@@ -13,14 +13,8 @@ function medianPrice(sorted: bigint[]): string {
   if (sorted.length % 2) return formatKosmo(sorted[middle].toString());
   // A midpoint can be half a micro-Kosmo. Preserve that seventh decimal exactly.
   const tenths = (sorted[middle - 1] + sorted[middle]) * 5n;
-  const fraction = (tenths % 10_000_000n)
-    .toString()
-    .padStart(7, "0")
-    .replace(/0+$/, "");
-  return (
-    (tenths / 10_000_000n).toLocaleString("en-US") +
-    (fraction ? `.${fraction}` : "")
-  );
+  const fraction = (tenths % 10_000_000n).toString().padStart(7, "0").replace(/0+$/, "");
+  return (tenths / 10_000_000n).toLocaleString("en-US") + (fraction ? `.${fraction}` : "");
 }
 
 /** Round the arithmetic mean to the nearest micro-Kosmo. */
@@ -33,8 +27,7 @@ export function dailySalePrices(history: MarketHistory) {
   const days = new Map<string, bigint[]>();
   const seen = new Set<string>();
   for (const sale of history.sales) {
-    if (seen.has(sale.auctionId) || (history.daily?.length && sale.numberOne))
-      continue;
+    if (seen.has(sale.auctionId) || (history.daily?.length && sale.numberOne)) continue;
     seen.add(sale.auctionId);
     const day = new Date(sale.soldAt).toISOString().slice(0, 10);
     const prices = days.get(day) ?? [];
@@ -105,9 +98,7 @@ export function summarizePrices(histories: MarketHistory[]): PriceSummary {
         history[key] === null ? [] : [BigInt(history[key])],
       );
       if (!prices.length) return null;
-      const extreme = prices.reduce((a, b) =>
-        (key === "low" ? a < b : a > b) ? a : b,
-      );
+      const extreme = prices.reduce((a, b) => ((key === "low" ? a < b : a > b) ? a : b));
       return formatKosmo(extreme.toString());
     };
     const active = histories.filter((h) => h.count > 0);
@@ -115,9 +106,7 @@ export function summarizePrices(histories: MarketHistory[]): PriceSummary {
       min: range("low"),
       max: range("high"),
       median:
-        active.length === 1 && active[0].median !== null
-          ? formatKosmo(active[0].median)
-          : null,
+        active.length === 1 && active[0].median !== null ? formatKosmo(active[0].median) : null,
       sampled: false,
     };
   }

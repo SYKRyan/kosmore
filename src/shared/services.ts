@@ -9,8 +9,7 @@ export function servicesBase(value: string) {
   const url = new URL(value.trim());
   if (
     (url.protocol !== "https:" &&
-      !(url.protocol === "http:" &&
-        ["localhost", "127.0.0.1"].includes(url.hostname))) ||
+      !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) ||
     url.username ||
     url.password ||
     url.search ||
@@ -54,16 +53,24 @@ export interface ServicesCard {
   markets: Record<Finish, MarketHistory>;
 }
 
-export interface CardView {
-  card?: ServicesCard;
+export type PriceStatus = "fresh" | "pending" | "failed" | "deferred";
+export interface PriceTiming {
   fetchedAt?: number;
+  until: number;
+  stale: boolean;
+  status?: PriceStatus;
+  retryAt?: number;
+}
+
+export interface CardView extends PriceTiming {
+  sampledAt?: number;
+  samples?: import("./market-resolver").Sample[];
+  card?: ServicesCard;
   missing?: boolean;
   listings?: ServicesListing[];
   listingsAsOf?: number;
   listingsUntil?: number;
   accessBlocked?: boolean;
-  stale: boolean;
-  until: number;
 }
 
 export class CardNotFoundError extends Error {}
@@ -117,11 +124,7 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
       }),
     };
   }
-  if (
-    !Array.isArray(card.families) ||
-    !Array.isArray(card.quests) ||
-    !Array.isArray(data.auctions)
-  )
+  if (!Array.isArray(card.families) || !Array.isArray(card.quests) || !Array.isArray(data.auctions))
     throw new Error("Invalid card details.");
   return {
     id,
@@ -137,7 +140,9 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
       return {
         finish: serviceFinish(row.finish),
         price: amount(row.price),
-        ...(typeof row.bids === "number" && Number.isSafeInteger(row.bids) && row.bids >= 0 && { bids: row.bids }),
+        ...(typeof row.bids === "number" &&
+          Number.isSafeInteger(row.bids) &&
+          row.bids >= 0 && { bids: row.bids }),
         endsAt: date(row.endsAt),
       };
     }),
@@ -145,25 +150,20 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
   };
 }
 
-export function parseServicesListings(
-  value: unknown,
-  id: string,
-): ServicesListing[] {
+export function parseServicesListings(value: unknown, id: string): ServicesListing[] {
   if (!Array.isArray(value)) throw new Error("Open listings unavailable.");
   return value.map((raw) => {
     const row = object(raw);
-    if (
-      object(row.card).id !== id ||
-      typeof row.id !== "string" ||
-      !/^[0-9a-f]{24}$/.test(row.id)
-    )
+    if (object(row.card).id !== id || typeof row.id !== "string" || !/^[0-9a-f]{24}$/.test(row.id))
       throw new Error("Invalid listing.");
     return {
       id: row.id,
       finish: serviceFinish(row.finish),
       startPrice: amount(row.startPrice),
       ...(typeof row.price === "string" && /^\d+$/.test(row.price) && { price: row.price }),
-      ...(typeof row.bids === "number" && Number.isSafeInteger(row.bids) && row.bids >= 0 && { bids: row.bids }),
+      ...(typeof row.bids === "number" &&
+        Number.isSafeInteger(row.bids) &&
+        row.bids >= 0 && { bids: row.bids }),
       endsAt: date(row.endsAt),
     };
   });

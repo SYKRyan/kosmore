@@ -3,3 +3,7 @@ node_modules/
 .inspection/
 pnpm-lock.yaml
 test-results/
+releases/
+playwright-report/
+public/fonts/
+src/assets/

@@ -8,11 +8,7 @@ import {
   type FriendReminder,
 } from "../shared/friend-reminders";
 import { messageOf } from "../shared/types";
-import {
-  foldFamilyName,
-  matchFamily,
-  type FamilyChoice,
-} from "../kosmora/families";
+import { foldFamilyName, matchFamily, type FamilyChoice } from "../kosmora/families";
 
 export class FriendReminders {
   readonly host = el("div");
@@ -29,11 +25,7 @@ export class FriendReminders {
   private activeOption = -1;
   private optionsOpen = false;
   private status = el("p", "status", "Loading your reminders…");
-  private saveButton = button(
-    "Save reminders",
-    () => void this.save(),
-    "primary",
-  );
+  private saveButton = button("Save reminders", () => void this.save(), "primary");
   private cancelButton = button("Cancel", () => this.reset());
   private families: string[] = [];
   private saved = emptyFriendReminder();
@@ -47,25 +39,17 @@ export class FriendReminders {
     retryFamilies: () => void,
     options?: { profile: boolean; controls: HTMLElement[]; id?: string },
   ) {
-    this.retryButton = button(
-      "Retry families",
-      retryFamilies,
-      "retry-families",
-    );
+    this.retryButton = button("Retry families", retryFamilies, "retry-families");
     this.retryButton.hidden = true;
     this.host.id =
-      options?.id ??
-      (options?.profile ? "kosmore-profile-reminders" : FRIEND_REMINDERS_ID);
+      options?.id ?? (options?.profile ? "kosmore-profile-reminders" : FRIEND_REMINDERS_ID);
     if (options?.profile) this.host.dataset.kosmoreProfile = "editor";
     const shadow = this.host.attachShadow({ mode: "open" });
     const style = el("style");
     style.textContent = css;
     const content = el("section", "content");
     content.setAttribute("aria-label", `Private reminders for ${handle}`);
-    content.append(
-      el("p", "brand", "✦ KosMore · Private reminders"),
-      el("h2", "", handle),
-    );
+    content.append(el("p", "brand", "✦ KosMore · Private reminders"), el("h2", "", handle));
     if (options?.profile) {
       content.querySelector(".brand")!.textContent = "✦ KosMore";
       content.querySelector("h2")!.remove();
@@ -81,8 +65,7 @@ export class FriendReminders {
     this.notes.id = "friend-notes";
     this.notes.rows = 4;
     this.notes.maxLength = MAX_NOTES_LENGTH;
-    this.notes.placeholder =
-      "Trading preferences, ideas for gifts, or anything to remember…";
+    this.notes.placeholder = "Trading preferences, ideas for gifts, or anything to remember…";
     this.notes.addEventListener("input", () => this.changed());
     notesSection.append(notesTitle, this.notes);
     const familySection = el("div", "section families-section");
@@ -136,9 +119,7 @@ export class FriendReminders {
         this.renderOptions();
       } else if (e.key === "Enter") {
         e.preventDefault();
-        const picked = this.optionsOpen
-          ? this.matches[this.activeOption]
-          : undefined;
+        const picked = this.optionsOpen ? this.matches[this.activeOption] : undefined;
         if (picked) this.pickFamily(picked);
         else this.commitFamily();
       }
@@ -155,13 +136,7 @@ export class FriendReminders {
     this.familyHint.setAttribute("aria-live", "polite");
     const familyActions = el("div", "family-actions");
     familyActions.append(this.addButton);
-    familySection.append(
-      familyTitle,
-      picker,
-      this.familyHint,
-      this.retryButton,
-      familyActions,
-    );
+    familySection.append(familyTitle, picker, this.familyHint, this.retryButton, familyActions);
     const footer = el("div", "footer");
     this.status.setAttribute("role", "status");
     const actions = el("div", "footer-actions");
@@ -241,12 +216,10 @@ export class FriendReminders {
     this.controls();
   }
   receive(value: FriendReminder) {
-    if (this.saving || JSON.stringify(this.saved) === JSON.stringify(value))
-      return;
+    if (this.saving || JSON.stringify(this.saved) === JSON.stringify(value)) return;
     if (this.dirty) {
       this.saved = structuredClone(value);
-      this.status.textContent =
-        "Updated in another tab. Save to replace it, or Cancel to load it.";
+      this.status.textContent = "Updated in another tab. Save to replace it, or Cancel to load it.";
       this.status.classList.remove("error");
       this.controls();
     } else this.load(value);
@@ -283,8 +256,7 @@ export class FriendReminders {
       ...this.families.map((family) => {
         const token = el("li", "token");
         if (this.choices && !matchFamily(this.choices, family))
-          token.title =
-            "Previously saved family; not found in the current game list.";
+          token.title = "Previously saved family; not found in the current game list.";
         const remove = button("×", () => {
           this.families = this.families.filter((f) => f !== family);
           this.renderTokens();
@@ -303,10 +275,8 @@ export class FriendReminders {
   private commitFamily(): boolean {
     if (!this.input.value.trim()) return true;
     try {
-      const family =
-        this.choices && matchFamily(this.choices, this.input.value);
-      if (!family)
-        throw new Error("Choose a valid family from Kosmora's list.");
+      const family = this.choices && matchFamily(this.choices, this.input.value);
+      if (!family) throw new Error("Choose a valid family from Kosmora's list.");
       return this.pickFamily(family);
     } catch (error) {
       this.failed(error);
@@ -334,15 +304,13 @@ export class FriendReminders {
     this.matches = (this.choices ?? [])
       .filter(
         (f) =>
-          !this.families.some(
-            (name) => foldFamilyName(name) === foldFamilyName(f.name),
-          ) && foldFamilyName(f.name).includes(query),
+          !this.families.some((name) => foldFamilyName(name) === foldFamilyName(f.name)) &&
+          foldFamilyName(f.name).includes(query),
       )
       .sort(
         (a, b) =>
           Number(foldFamilyName(b.name).startsWith(query)) -
-            Number(foldFamilyName(a.name).startsWith(query)) ||
-          a.name.localeCompare(b.name),
+            Number(foldFamilyName(a.name).startsWith(query)) || a.name.localeCompare(b.name),
       )
       .slice(0, 20);
     if (this.activeOption >= this.matches.length) this.activeOption = -1;
@@ -355,18 +323,9 @@ export class FriendReminders {
         const option = el("li", index === this.activeOption ? "active" : "");
         option.id = `family-choice-${index}`;
         option.setAttribute("role", "option");
-        option.setAttribute(
-          "aria-selected",
-          String(index === this.activeOption),
-        );
-        option.setAttribute(
-          "aria-label",
-          `${family.name} · ${family.domainName}`,
-        );
-        option.append(
-          el("span", "", family.name),
-          el("small", "", family.domainName),
-        );
+        option.setAttribute("aria-selected", String(index === this.activeOption));
+        option.setAttribute("aria-label", `${family.name} · ${family.domainName}`);
+        option.append(el("span", "", family.name), el("small", "", family.domainName));
         option.addEventListener("mousedown", (e) => e.preventDefault());
         option.addEventListener("click", () => this.pickFamily(family));
         if (open && index === this.activeOption)
@@ -374,8 +333,7 @@ export class FriendReminders {
         return option;
       }),
     );
-    if (!this.matches.length)
-      this.options.append(el("li", "empty", "No matching families."));
+    if (!this.matches.length) this.options.append(el("li", "empty", "No matching families."));
   }
   private async save() {
     if (!this.ready || this.saving || !this.commitFamily()) return;

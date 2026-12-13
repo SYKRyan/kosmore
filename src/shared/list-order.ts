@@ -1,6 +1,13 @@
 export function canMoveItem(length: number, from: number, to: number) {
-  return Number.isInteger(from) && Number.isInteger(to) &&
-    from >= 0 && from < length && to >= 0 && to < length && from !== to;
+  return (
+    Number.isInteger(from) &&
+    Number.isInteger(to) &&
+    from >= 0 &&
+    from < length &&
+    to >= 0 &&
+    to < length &&
+    from !== to
+  );
 }
 
 export function moveItem<T>(items: readonly T[], from: number, to: number): T[] | undefined {

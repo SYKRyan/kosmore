@@ -1,28 +1,14 @@
-import {
-  test,
-  expect,
-  type BrowserContext,
-  type Page,
-  type Worker,
-} from "@playwright/test";
-import { mkdtemp, readFile, rm, mkdir } from "node:fs/promises";
+import { test, expect, type BrowserContext, type Page, type Worker } from "@playwright/test";
+import { cp, mkdtemp, readFile, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { launchTestBrowser } from "./browser";
-import {
-  createBackup,
-  serializeBackup,
-  type StoredValues,
-} from "../../src/shared/backup";
+import { createBackup, serializeBackup, type StoredValues } from "../../src/shared/backup";
 import { defaults, parseSettings, SETTINGS_KEY } from "../../src/shared/settings";
 import { ALBUM_A, ALBUM_B, card, face, me, prices } from "../fixtures/data";
 import { auctionPage } from "../fixtures/auctions";
 
-let context: BrowserContext,
-  worker: Worker,
-  options: Page,
-  extensionId: string,
-  profile: string;
+let context: BrowserContext, worker: Worker, options: Page, extensionId: string, profile: string;
 const note = (text: string) => ({ schemaVersion: 1, text });
 const reminder = (
   notes: string,
@@ -53,44 +39,47 @@ function sourceValues(): StoredValues {
         },
       },
       salesLastSaleAdjustment: -1.25,
-      salesPricingFunctions: [{ name: "FloorPrice", description: "Starting price", returns: "decimal", source: "return 12;" }],
-      salesPricingPolicies: [{ id: "policy-1", name: "Standard", isDefault: true, rules: [
-        { id: "floor", name: "Floor", enabled: false }, { id: "median", name: "Median", enabled: true },
-      ] }],
+      salesPricingFunctions: [
+        {
+          name: "FloorPrice",
+          description: "Starting price",
+          returns: "decimal",
+          source: "return 12;",
+        },
+      ],
+      salesPricingPolicies: [
+        {
+          id: "policy-1",
+          name: "Standard",
+          isDefault: true,
+          rules: [
+            { id: "floor", name: "Floor", enabled: false },
+            { id: "median", name: "Median", enabled: true },
+          ],
+        },
+      ],
       stats: [...defaults().stats].reverse(),
     },
     "kosmore.marketFinishes": ["veil"],
-    "kosmore.friend.fixtureplayer.absentfriend": reminder(
-      "Private gift ideas 🌌\nSecond line",
-    ),
+    "kosmore.friend.fixtureplayer.absentfriend": reminder("Private gift ideas 🌌\nSecond line"),
     "kosmore.friend.otherplayer.batu": reminder("Other account", []),
-    "kosmore.cardNotes.fixtureplayer.42": note(
-      "Northern lights 星\nSaved card note",
-    ),
+    "kosmore.cardNotes.fixtureplayer.42": note("Northern lights 星\nSaved card note"),
     "kosmore.cardNotes.otherplayer.99": note("Other account's card note"),
   };
 }
-async function launch(existingProfile?: string) {
-  const path = existingProfile ?? await mkdtemp(resolve(tmpdir(), "kosmore-backup-test-"));
+async function launch(existingProfile?: string, bundle = "dist") {
+  const path = existingProfile ?? (await mkdtemp(resolve(tmpdir(), "kosmore-backup-test-")));
   const browser = await launchTestBrowser(path, {
     channel: "chromium",
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    args: [
-      `--disable-extensions-except=${resolve("dist")}`,
-      `--load-extension=${resolve("dist")}`,
-    ],
+    args: [`--disable-extensions-except=${resolve(bundle)}`, `--load-extension=${resolve(bundle)}`],
   });
-  const background =
-    browser.serviceWorkers()[0] ??
-    (await browser.waitForEvent("serviceworker"));
+  const background = browser.serviceWorkers()[0] ?? (await browser.waitForEvent("serviceworker"));
   return { path, browser, background, id: new URL(background.url()).host };
 }
 async function cleanup(path: string) {
-  if (
-    dirname(path) !== resolve(tmpdir()) ||
-    !basename(path).startsWith("kosmore-backup-test-")
-  )
+  if (dirname(path) !== resolve(tmpdir()) || !basename(path).startsWith("kosmore-backup-test-"))
     throw new Error("Unexpected test profile path");
   await rm(path, {
     recursive: true,
@@ -106,25 +95,18 @@ async function choose(
   page: Page,
   contents = serializeBackup(createBackup(sourceValues(), "0.2.2")),
 ) {
-  await page
-    .getByLabel("Choose a backup JSON file", { exact: true })
-    .setInputFiles({
-      name: "KosMore-backup.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(contents),
-    });
-  await expect(
-    page.locator("#backup-restore").getByRole("status"),
-  ).toContainText("Backup validated");
+  await page.getByLabel("Choose a backup JSON file", { exact: true }).setInputFiles({
+    name: "KosMore-backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(contents),
+  });
+  await expect(page.locator("#backup-restore").getByRole("status")).toContainText(
+    "Backup validated",
+  );
 }
 test.beforeAll(async () => {
   const launched = await launch();
-  ({
-    browser: context,
-    background: worker,
-    id: extensionId,
-    path: profile,
-  } = launched);
+  ({ browser: context, background: worker, id: extensionId, path: profile } = launched);
 });
 test.afterAll(async () => {
   await context?.close();
@@ -138,9 +120,7 @@ test.beforeEach(async () => {
   }, sourceValues());
   options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/options.html`);
-  await expect(
-    options.getByRole("button", { name: "Export backup", exact: true }),
-  ).toBeEnabled();
+  await expect(options.getByRole("button", { name: "Export backup", exact: true })).toBeEnabled();
 });
 test.afterEach(async () => {
   await options?.close();
@@ -155,13 +135,9 @@ test("backup exports saved values and restores all accounts in a fresh browser w
   // A draft is deliberately different from the saved backup.
   await options.getByLabel("Tooltip width", { exact: true }).fill("720");
   const downloading = options.waitForEvent("download");
-  await options
-    .getByRole("button", { name: "Export backup", exact: true })
-    .click();
+  await options.getByRole("button", { name: "Export backup", exact: true }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toMatch(
-    /^KosMore-backup-\d{4}-\d{2}-\d{2}-\d{6}\.json$/,
-  );
+  expect(download.suggestedFilename()).toMatch(/^KosMore-backup-\d{4}-\d{2}-\d{2}-\d{6}\.json$/);
   const contents = await readFile((await download.path())!, "utf8"),
     exported = JSON.parse(contents);
   expect(exported.settings.popupWidth).toBe(560);
@@ -181,38 +157,33 @@ test("backup exports saved values and restores all accounts in a fresh browser w
     await destination.goto(`chrome-extension://${target.id}/options.html`);
     await choose(destination, contents);
     const backup = destination.locator("#backup-restore");
-    await expect(backup.getByLabel("Import mode", { exact: true })).toHaveValue(
-      "merge",
+    await expect(backup.getByLabel("Import mode", { exact: true })).toHaveValue("merge");
+    await expect(backup.getByRole("region", { name: "Backup preview" })).toContainText(
+      "fixtureplayer, otherplayer",
     );
-    await expect(
-      backup.getByRole("region", { name: "Backup preview" }),
-    ).toContainText("fixtureplayer, otherplayer");
-    await expect(backup.locator("dt", { hasText: "Pricing policies" }).locator("+ dd")).toHaveText(process.env.KOSMORE_EXAMPLE_POLICY_MODE === "always" ? "2" : "1");
-    await backup
-      .getByRole("button", { name: "Import backup", exact: true })
-      .click();
+    await expect(backup.locator("dt", { hasText: "Pricing policies" }).locator("+ dd")).toHaveText(
+      process.env.KOSMORE_EXAMPLE_POLICY_MODE === "always" ? "2" : "1",
+    );
+    await backup.getByRole("button", { name: "Import backup", exact: true }).click();
     await expect(backup.getByRole("status")).toContainText("Backup imported");
     const data = await snapshot(target.background);
     const expected = parseSettings(sourceValues()[SETTINGS_KEY]);
     // Merge retains the fresh destination's first-use example after the imported default.
     expected.salesPricingPolicies.push({ ...defaults().salesPricingPolicies[0], isDefault: false });
-    expect(data).toEqual({ ...sourceValues(), [SETTINGS_KEY]: expected, "unrelated.sentinel": "keep" });
+    expect(data).toEqual({
+      ...sourceValues(),
+      [SETTINGS_KEY]: expected,
+      "unrelated.sentinel": "keep",
+    });
     expect(
       await target.background.evaluate(
-        async () =>
-          (await chrome.storage.session.get("kosmore.popup.888"))[
-            "kosmore.popup.888"
-          ],
+        async () => (await chrome.storage.session.get("kosmore.popup.888"))["kosmore.popup.888"],
       ),
     ).toEqual({ pinned: true });
-    await expect(
-      destination.getByLabel("Tooltip width", { exact: true }),
-    ).toHaveValue("560");
+    await expect(destination.getByLabel("Tooltip width", { exact: true })).toHaveValue("560");
     await destination.reload();
     await expect(destination.getByRole("button", { name: "Edit Standard" })).toBeVisible();
-    await expect(
-      destination.getByLabel("Tooltip width", { exact: true }),
-    ).toHaveValue("560");
+    await expect(destination.getByLabel("Tooltip width", { exact: true })).toHaveValue("560");
     expect(network).toBe(0);
   } finally {
     context.off("request", count);
@@ -242,11 +213,15 @@ test("Policy Save alone persists a new policy across an extension reload and exp
   const backup = JSON.parse(await readFile((await (await downloading).path())!, "utf8"));
   expect(backup.settings.salesPricingPolicies).toMatchObject([
     { name: "Standard", isDefault: false },
-    ...(process.env.KOSMORE_EXAMPLE_POLICY_MODE === "always" ? [{ name: "Example Policy", isDefault: false }] : []),
+    ...(process.env.KOSMORE_EXAMPLE_POLICY_MODE === "always"
+      ? [{ name: "Example Policy", isDefault: false }]
+      : []),
     { name: "Overnight", isDefault: true, rules: [{ name: "Floor", enabled: false }] },
   ]);
   expect(backup.settings.salesLastSaleAdjustment).toBe(-1.25);
-  expect(backup.settings.salesPricingFunctions).toMatchObject([{name:"FloorPrice",source:"return 12;"}]);
+  expect(backup.settings.salesPricingFunctions).toMatchObject([
+    { name: "FloorPrice", source: "return 12;" },
+  ]);
   await context.close();
   const restarted = await launch(profile);
   context = restarted.browser;
@@ -265,55 +240,36 @@ test("Policy Save alone persists a new policy across an extension reload and exp
 test("backup merge retains destination-only notes while replace previews removals and requires confirmation", async () => {
   const existing = {
     ...sourceValues(),
-    "kosmore.friend.fixtureplayer.absentfriend": reminder(
-      "Destination version",
-      ["Astronomy"],
-    ),
+    "kosmore.friend.fixtureplayer.absentfriend": reminder("Destination version", ["Astronomy"]),
     "kosmore.cardNotes.fixtureplayer.100": note("Destination only"),
     "kosmore.cardNotes.destination.200": note("Another account"),
     "unrelated.sentinel": "keep",
   };
-  await worker.evaluate(
-    async (data) => chrome.storage.local.set(data),
-    existing,
-  );
+  await worker.evaluate(async (data) => chrome.storage.local.set(data), existing);
   const backup = options.locator("#backup-restore");
   await choose(options);
   await expect(backup.locator(".backup-impact")).toContainText("0 removed");
-  await backup
-    .getByRole("button", { name: "Import backup", exact: true })
-    .click();
+  await backup.getByRole("button", { name: "Import backup", exact: true }).click();
   await expect(backup.getByRole("status")).toContainText("Backup imported");
   expect((await snapshot())["kosmore.cardNotes.fixtureplayer.100"]).toEqual(
     note("Destination only"),
   );
-  expect(
-    (await snapshot())["kosmore.friend.fixtureplayer.absentfriend"],
-  ).toEqual(sourceValues()["kosmore.friend.fixtureplayer.absentfriend"]);
+  expect((await snapshot())["kosmore.friend.fixtureplayer.absentfriend"]).toEqual(
+    sourceValues()["kosmore.friend.fixtureplayer.absentfriend"],
+  );
   const before = await snapshot();
   await choose(options);
-  await backup
-    .getByLabel("Import mode", { exact: true })
-    .selectOption("replace");
+  await backup.getByLabel("Import mode", { exact: true }).selectOption("replace");
   await expect(backup.locator(".backup-impact")).toContainText("2 removed");
-  await expect(
-    backup.getByRole("button", { name: "Import backup", exact: true }),
-  ).toBeDisabled();
+  await expect(backup.getByRole("button", { name: "Import backup", exact: true })).toBeDisabled();
   await backup.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(await snapshot()).toEqual(before);
   await choose(options);
+  await backup.getByLabel("Import mode", { exact: true }).selectOption("replace");
   await backup
-    .getByLabel("Import mode", { exact: true })
-    .selectOption("replace");
-  await backup
-    .getByLabel(
-      "Replace all saved KosMore settings and notes with this backup.",
-      { exact: true },
-    )
+    .getByLabel("Replace all saved KosMore settings and notes with this backup.", { exact: true })
     .check();
-  await backup
-    .getByRole("button", { name: "Import backup", exact: true })
-    .click();
+  await backup.getByRole("button", { name: "Import backup", exact: true }).click();
   await expect(backup.getByRole("status")).toContainText("Backup imported");
   const after = await snapshot();
   expect(after["kosmore.cardNotes.fixtureplayer.100"]).toBeUndefined();
@@ -329,22 +285,16 @@ test("backup preview and cancellation preserve unsaved settings, and invalid fil
   await width.fill("720");
   const backup = options.locator("#backup-restore");
   await choose(options, serializeBackup(imported));
-  await expect(
-    backup.getByRole("button", { name: "Import backup", exact: true }),
-  ).toBeDisabled();
-  await expect(
-    backup.getByText(/Save or cancel your unsaved settings/),
-  ).toBeVisible();
+  await expect(backup.getByRole("button", { name: "Import backup", exact: true })).toBeDisabled();
+  await expect(backup.getByText(/Save or cancel your unsaved settings/)).toBeVisible();
   await backup.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(width).toHaveValue("720");
   expect(await snapshot()).toEqual(before);
-  await backup
-    .getByLabel("Choose a backup JSON file", { exact: true })
-    .setInputFiles({
-      name: "bad.json",
-      mimeType: "application/json",
-      buffer: Buffer.from("{bad}"),
-    });
+  await backup.getByLabel("Choose a backup JSON file", { exact: true }).setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{bad}"),
+  });
   await expect(backup.getByRole("status")).toContainText("not valid JSON");
   expect(await snapshot()).toEqual(before);
   await choose(options, serializeBackup(imported));
@@ -355,12 +305,8 @@ test("backup preview and cancellation preserve unsaved settings, and invalid fil
       exact: true,
     })
     .click();
-  await expect(
-    backup.getByRole("button", { name: "Import backup", exact: true }),
-  ).toBeEnabled();
-  await backup
-    .getByRole("button", { name: "Import backup", exact: true })
-    .click();
+  await expect(backup.getByRole("button", { name: "Import backup", exact: true })).toBeEnabled();
+  await backup.getByRole("button", { name: "Import backup", exact: true }).click();
   await expect(backup.getByRole("status")).toContainText("Backup imported");
   await expect(width).toHaveValue("620");
 });
@@ -375,18 +321,14 @@ test("backup screen remains usable by keyboard on a narrow viewport", async () =
   const backup = options.locator("#backup-restore"),
     mode = backup.getByLabel("Import mode", { exact: true });
   const previewOffsets = await backup.evaluate((section) => {
-    const headingLeft = section
-      .querySelector("h3")!
-      .getBoundingClientRect().left;
+    const headingLeft = section.querySelector("h3")!.getBoundingClientRect().left;
     return [
       ...section.querySelectorAll(
         ".backup-preview > :is(dl, label, select, .sub, .backup-actions)",
       ),
     ]
       .filter((control) => control.getClientRects().length > 0)
-      .map((control) =>
-        Math.abs(control.getBoundingClientRect().left - headingLeft),
-      );
+      .map((control) => Math.abs(control.getBoundingClientRect().left - headingLeft));
   });
   for (const offset of previewOffsets) expect(offset).toBeLessThanOrEqual(1);
   await mode.focus();
@@ -398,14 +340,10 @@ test("backup screen remains usable by keyboard on a narrow viewport", async () =
   await confirmation.focus();
   await confirmation.press("Space");
   await expect(confirmation).toBeChecked();
-  await expect(
-    backup.getByRole("button", { name: "Import backup", exact: true }),
-  ).toBeEnabled();
-  expect(
-    await options.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
+  await expect(backup.getByRole("button", { name: "Import backup", exact: true })).toBeEnabled();
+  expect(await options.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true,
+  );
   await mkdir("test-results/screenshots", { recursive: true });
   await backup.screenshot({
     path: "test-results/screenshots/backup-restore-390.png",
@@ -444,6 +382,7 @@ test("backup imports update open game settings and notes while preserving a dirt
   });
   try {
     await game.goto("https://kosmora.io/collection");
+    await game.waitForFunction(() => window.__kosmoreRelay === true);
     await game.locator(".kc-article").hover();
     const popup = game.locator("#kosmore-root");
     await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
@@ -461,27 +400,137 @@ test("backup imports update open game settings and notes while preserving a dirt
     };
     await choose(options, serializeBackup(imported));
     const backup = options.locator("#backup-restore");
-    await backup
-      .getByRole("button", { name: "Import backup", exact: true })
-      .click();
+    await backup.getByRole("button", { name: "Import backup", exact: true }).click();
     await expect(backup.getByRole("status")).toContainText("Backup imported");
     await expect(input).toHaveValue("Imported note");
     await expect.poll(async () => (await popup.boundingBox())!.width).toBe(620);
     await input.fill("Keep this unsaved draft");
-    imported.cardNotes.find(
-      (row) => row.account === "fixtureplayer",
-    )!.value.text = "New stored note";
+    imported.cardNotes.find((row) => row.account === "fixtureplayer")!.value.text =
+      "New stored note";
     await choose(options, serializeBackup(imported));
-    await backup
-      .getByRole("button", { name: "Import backup", exact: true })
-      .click();
+    await backup.getByRole("button", { name: "Import backup", exact: true }).click();
     await expect(backup.getByRole("status")).toContainText("Backup imported");
     await expect(input).toHaveValue("Keep this unsaved draft");
-    await expect(popup.locator(".notes-status")).toContainText(
-      "Updated in another tab",
-    );
+    await expect(popup.locator(".notes-status")).toContainText("Updated in another tab");
     expect(writes).toBe(0);
   } finally {
     await game.close();
+  }
+});
+
+test("upgrades an existing profile in place, preserves private data and indexes existing copies", async () => {
+  const fixture = await mkdtemp(resolve(tmpdir(), "kosmore-backup-test-"));
+  const bundle = resolve(fixture, "extension");
+  await cp(resolve(process.env.KOSMORE_UPGRADE_FROM ?? "dist"), bundle, { recursive: true });
+  const before = await launch(undefined, bundle);
+  let browser = before.browser;
+  if (process.env.KOSMORE_UPGRADE_FROM)
+    expect(["2.5.0", "2.5.1", "2.5.2", "2.5.3", "2.5.4", "2.5.5"]).toContain(
+      await before.background.evaluate(() => chrome.runtime.getManifest().version),
+    );
+  const saved = {
+    ...sourceValues(),
+    "kosmore.listingRecord.fixtureplayer.42": {
+      v: 2,
+      listings: [
+        {
+          id: "30000000-0000-4000-8000-000000000001",
+          startPrice: "4200000",
+          submittedAt: Date.now(),
+        },
+      ],
+    },
+  };
+  try {
+    await before.background.evaluate(async (saved) => {
+      await chrome.storage.local.set(saved);
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("kosmore.pricing-collection", 4);
+        req.onerror = () => reject(req.error);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          db.createObjectStore("observed", { keyPath: ["account", "subject", "key"] }).createIndex(
+            "account",
+            "account",
+          );
+          for (const name of ["marketSales", "markets", "openings", "albums", "fusionReceipts"])
+            db.createObjectStore(name);
+        };
+        req.onsuccess = () => {
+          const db = req.result,
+            tx = db.transaction(["observed", "markets"], "readwrite");
+          tx.objectStore("observed").put({
+            account: "fixtureplayer",
+            subject: "42",
+            key: "legacy-copy",
+            at: 1,
+            source: "collection detail",
+          });
+          tx.objectStore("markets").put({ at: 1 }, "expired");
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      });
+    }, saved);
+    await browser.close();
+    await cp(resolve("dist"), bundle, { recursive: true });
+    const after = await launch(before.path, bundle);
+    browser = after.browser;
+    expect(after.id).toBe(before.id);
+    expect(await after.background.evaluate(() => chrome.runtime.getManifest().version)).toBe(
+      "2.5.6",
+    );
+    const game = await browser.newPage();
+    const calls: string[] = [];
+    await game.route("https://kosmora.io/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.startsWith("/api/")) {
+        calls.push(path);
+        return route.fulfill({ json: prices() });
+      }
+      return route.fulfill({ contentType: "text/html", body: "<main>Game</main>" });
+    });
+    await game.goto("https://kosmora.io/collection");
+    await game.evaluate(async () => {
+      await (await fetch("/api/cards/42/prices?finish=plain")).json();
+    });
+    await expect
+      .poll(() =>
+        after.background.evaluate(async () => {
+          return new Promise<unknown>((resolve, reject) => {
+            const req = indexedDB.open("kosmore.pricing-collection");
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              const db = req.result;
+              if (db.version !== 5) {
+                db.close();
+                resolve(db.version);
+                return;
+              }
+              const tx = db.transaction(["observed", "markets"]);
+              const row = tx
+                .objectStore("observed")
+                .index("byCopy")
+                .get(["fixtureplayer", "legacy-copy"]);
+              const expired = tx.objectStore("markets").count("expired");
+              tx.oncomplete = () => {
+                db.close();
+                resolve([row.result?.subject, expired.result]);
+              };
+              tx.onabort = () => reject(tx.error);
+            };
+          });
+        }),
+      )
+      .toEqual(["42", 0]);
+    expect(await snapshot(after.background)).toMatchObject(saved);
+    expect(calls).toEqual(["/api/cards/42/prices"]);
+  } finally {
+    await browser.close();
+    await cleanup(before.path);
+    await cleanup(fixture);
   }
 });

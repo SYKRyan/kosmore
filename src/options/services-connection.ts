@@ -66,9 +66,7 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
     if (
       !handle ||
       !playerId ||
-      !window.confirm(
-        "Erase all synced listing history for " + handle + " across browsers?",
-      )
+      !window.confirm("Erase all synced listing history for " + handle + " across browsers?")
     )
       return;
     busy = true;
@@ -81,9 +79,7 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
       });
       busy = false;
       render();
-      feedback.replaceChildren(
-        note("Synced listing history erased for " + handle + "."),
-      );
+      feedback.replaceChildren(note("Synced listing history erased for " + handle + "."));
     } catch (error) {
       busy = false;
       render(messageOf(error));
@@ -116,10 +112,14 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
     const url = parsed();
     const linked = current.handle && url === current.base;
     const description = !ready
-      ? (error ? "Connection status unavailable." : "Checking connection…")
+      ? error
+        ? "Connection status unavailable."
+        : "Checking connection…"
       : current.blocked
         ? "Access blocked. Ask the administrator to restore access, then retry."
-        : current.handle ? `Linked to ${current.handle}.` : "Select Connect to link your Kosmora account.";
+        : current.handle
+          ? `Linked to ${current.handle}.`
+          : "Select Connect to link your Kosmora account.";
     if (status.textContent !== description) status.textContent = description;
     status.classList.toggle("success", !!current.handle && !current.blocked);
     connect.textContent = linked ? "Reconnect" : "Connect";
@@ -133,8 +133,13 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
     disconnect.hidden = !linked;
     disconnect.disabled = busy;
     input.disabled = busy || !ready;
-    const message = error ?? (busy ? "Working…" : ready && !url
-      ? "Leave the URL field empty to restore the default Services URL." : "");
+    const message =
+      error ??
+      (busy
+        ? "Working…"
+        : ready && !url
+          ? "Leave the URL field empty to restore the default Services URL."
+          : "");
     feedback.replaceChildren(...(message ? [note(message, !!error)] : []));
   }
 
@@ -158,9 +163,7 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
     const edited = input.value;
     const base = parsed();
     if (!base && input.value.trim()) {
-      render(
-        "Use HTTPS, or use HTTP with localhost or 127.0.0.1 for local testing.",
-      );
+      render("Use HTTPS, or use HTTP with localhost or 127.0.0.1 for local testing.");
       return;
     }
     saving = saving
@@ -189,8 +192,7 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
       let error: string | undefined;
       let hint: string | undefined;
       try {
-        if (!(await access))
-          throw new Error("Allow access to this host to connect.");
+        if (!(await access)) throw new Error("Allow access to this host to connect.");
         await saving.catch(() => {});
         const args = { inviteCode: invite.value.trim(), base };
         if (copy) {
@@ -202,13 +204,11 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
           linkField.hidden = false;
           try {
             await navigator.clipboard.writeText(url);
-            hint =
-              "Link copied. Paste it into another tab in this browser and authorize KosMore.";
+            hint = "Link copied. Paste it into another tab in this browser and authorize KosMore.";
           } catch {
             linkInput.focus();
             linkInput.select();
-            hint =
-              "Copy the sign-in link below and paste it into another tab in this browser.";
+            hint = "Copy the sign-in link below and paste it into another tab in this browser.";
           }
         } else {
           current = await request<ConnectionStatus>({

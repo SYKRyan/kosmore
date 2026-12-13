@@ -17,12 +17,7 @@ import {
   type ListingMetadata,
 } from "../kosmora/my-listings";
 import { isPopupLayoutChange, type PopupLayoutChange } from "./popup-layout";
-import {
-  validSaleChange,
-  validFinish,
-  type ListedCopies,
-  type SaleChange,
-} from "./sale-status";
+import { validSaleChange, validFinish, type ListedCopies, type SaleChange } from "./sale-status";
 export type Request =
   | {
       requestId: string;
@@ -33,11 +28,7 @@ export type Request =
     }
   | {
       requestId: string;
-      op:
-        | "servicesStatus"
-        | "servicesRetry"
-        | "servicesDisconnect"
-        | "servicesEraseHistory";
+      op: "servicesStatus" | "servicesRetry" | "servicesDisconnect" | "servicesEraseHistory";
     }
   | {
       requestId: string;
@@ -47,7 +38,14 @@ export type Request =
   | { requestId: string; op: "servicesFinishLink"; query: string }
   | {
       requestId: string;
-      op: "servicesObserve" | "servicesPrefetch" | "servicesRead" | "servicesPeek" | "servicesCollectionVisible" | "servicesCollectionAhead";
+      op:
+        | "servicesNearby"
+        | "servicesObserve"
+        | "servicesPrefetch"
+        | "servicesRead"
+        | "servicesPeek"
+        | "servicesCollectionVisible"
+        | "servicesCollectionAhead";
       ids: string[];
       account?: string;
     }
@@ -61,11 +59,7 @@ export type Request =
     }
   | {
       requestId: string;
-      op:
-        | "listingCache"
-        | "listingInvalidate"
-        | "listingSavedPrice"
-        | "listingAccountVerified";
+      op: "listingCache" | "listingInvalidate" | "listingSavedPrice" | "listingAccountVerified";
       accountKey: string;
       subjectId: string;
     }
@@ -98,11 +92,21 @@ export type Request =
   | { requestId: string; op: "popupActive" }
   | { requestId: string; op: "browserZoom" }
   | { requestId: string; op: "checkRelease" }
-  | { requestId: string; op: "popupLayout"; change: PopupLayoutChange; view?: {account: string; id: string} }
-  | { requestId: string; op: "setTooltipScale"; percent: number; view?: {account: string; id: string} }
+  | {
+      requestId: string;
+      op: "popupLayout";
+      change: PopupLayoutChange;
+      view?: { account: string; id: string };
+    }
+  | {
+      requestId: string;
+      op: "setTooltipScale";
+      percent: number;
+      view?: { account: string; id: string };
+    }
   | { requestId: string; op: "friendPopupState" }
   | { requestId: string; op: "friendPopupLayout"; change: PopupLayoutChange }
-  | { requestId: string; op: "sessions" }
+  | { requestId: string; op: "sessions"; accountKey?: string }
   | {
       requestId: string;
       op: "albums" | "families";
@@ -130,8 +134,7 @@ export interface Session {
   account: Account;
 }
 export type Result<T> =
-  | { requestId: string; ok: true; data: T }
-  | { requestId: string; ok: false; error: string };
+  { requestId: string; ok: true; data: T } | { requestId: string; ok: false; error: string };
 export const validId = (x: unknown): x is string =>
   typeof x === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(x);
 export function isRequest(x: unknown): x is Request {
@@ -146,12 +149,14 @@ export function isRequest(x: unknown): x is Request {
       Number.isSafeInteger(r.copies.at) &&
       r.copies.at > 0 &&
       r.copies.at <= Date.now() &&
-      (r.copies.finishes === undefined || (r.copies.finishes !== null && typeof r.copies.finishes === "object" &&
-        Object.entries(r.copies.finishes).every(([id, f]) => listingCopyId(id) === id && validFinish(f)))) &&
+      (r.copies.finishes === undefined ||
+        (r.copies.finishes !== null &&
+          typeof r.copies.finishes === "object" &&
+          Object.entries(r.copies.finishes).every(
+            ([id, f]) => listingCopyId(id) === id && validFinish(f),
+          ))) &&
       Array.isArray(r.copies.auctionIds) &&
-      r.copies.auctionIds.every(
-        (id) => typeof id === "string" && listingCopyId(id) === id,
-      )) ||
+      r.copies.auctionIds.every((id) => typeof id === "string" && listingCopyId(id) === id)) ||
       (r.op === "listingObserved" &&
         /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
         r.subjectId === "0" &&
@@ -200,13 +205,25 @@ export function isRequest(x: unknown): x is Request {
           (["more", "refresh"].includes(r.mode) &&
             (r.limits === undefined || validListingLimits(r.limits))))) ||
       (r.op === "listingCancel" && validId(r.target)) ||
-      (r.op === "openOptions" &&
-        (r.section === undefined || r.section === "stat-boxes")) ||
-      ["sessions", "popupState", "popupActive", "friendPopupState", "browserZoom", "checkRelease"].includes(r.op) ||
+      (r.op === "openOptions" && (r.section === undefined || r.section === "stat-boxes")) ||
+      [
+        "sessions",
+        "popupState",
+        "popupActive",
+        "friendPopupState",
+        "browserZoom",
+        "checkRelease",
+      ].includes(r.op) ||
       (((r.op === "popupLayout" && isPopupLayoutChange(r.change)) ||
-        (r.op === "setTooltipScale" && Number.isInteger(r.percent) && r.percent >= 20 && r.percent <= 200)) &&
-        (r.view === undefined || (typeof r.view?.account === "string" && /^[a-z0-9_]{1,24}$/.test(r.view.account) &&
-          typeof r.view.id === "string" && /^[\w-]{1,80}$/.test(r.view.id)))) ||
+        (r.op === "setTooltipScale" &&
+          Number.isInteger(r.percent) &&
+          r.percent >= 20 &&
+          r.percent <= 200)) &&
+        (r.view === undefined ||
+          (typeof r.view?.account === "string" &&
+            /^[a-z0-9_]{1,24}$/.test(r.view.account) &&
+            typeof r.view.id === "string" &&
+            /^[\w-]{1,80}$/.test(r.view.id)))) ||
       (r.op === "friendPopupLayout" &&
         isPopupLayoutChange(r.change, { minWidth: 240, minHeight: 160 })) ||
       ((r.op === "albums" || r.op === "families") &&
@@ -223,7 +240,8 @@ export function isTabRequest(x: unknown): x is TabRequest {
     (r.op === "session" ||
       (r.op === "cancelListingBatch" && validId(r.target)) ||
       (r.op === "listingCacheChanged" &&
-        /^[a-z0-9_]{1,24}$/.test(r.accountKey) && (!r.ids || (Array.isArray(r.ids) && r.ids.every(validCardId)))) ||
+        /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
+        (!r.ids || (Array.isArray(r.ids) && r.ids.every(validCardId)))) ||
       (r.op === "readListingBatch" &&
         /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
         validListingLimits(r.limits)) ||
@@ -240,8 +258,6 @@ export async function request<T>(
     requestId,
   })) as Result<T>;
   if (!r || r.requestId !== requestId || !r.ok)
-    throw new Error(
-      r && !r.ok ? r.error : "KosMore could not contact the game tab.",
-    );
+    throw new Error(r && !r.ok ? r.error : "KosMore could not contact the game tab.");
   return r.data;
 }

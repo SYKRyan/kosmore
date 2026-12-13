@@ -25,9 +25,7 @@ it("does not bind a stale panel to a new URL selection or social subpage", () =>
   expect(selectedSocialFriend()).toBeNull();
 });
 it("rejects conflicting or foreign profile links rather than using a history row", () => {
-  document
-    .querySelector('.sb-links a[href="/u/batu"]')!
-    .setAttribute("href", "/u/another");
+  document.querySelector('.sb-links a[href="/u/batu"]')!.setAttribute("href", "/u/another");
   document
     .querySelector(".sb-page")!
     .insertAdjacentHTML("beforeend", '<a href="/u/batu">Historical player</a>');

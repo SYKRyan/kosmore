@@ -1,30 +1,15 @@
 import { expect, it, vi } from "vitest";
 import { installPageRelay } from "../../src/page-relay-install";
 import { parseObservedAuctions } from "../../src/kosmora/auctions";
-import {
-  HistoryResolver,
-  listenToPageRelay,
-} from "../../src/content/sale-rate-feed";
+import { HistoryResolver, listenToPageRelay } from "../../src/content/sale-rate-feed";
 import { SaleObservationStore } from "../../src/content/sale-observation-store";
-import {
-  isRelayMessage,
-  RELAY_DATA,
-  RELAY_READY,
-  RELAY_LISTED,
-} from "../../src/shared/page-relay";
+import { isRelayMessage, RELAY_DATA, RELAY_READY, RELAY_LISTED } from "../../src/shared/page-relay";
 import type { Finish, MarketHistory } from "../../src/shared/types";
-import {
-  RELAY_SALE_BATCH,
-  saleSelectionKeys,
-} from "../../src/shared/sale-family-selection";
+import { RELAY_SALE_BATCH, saleSelectionKeys } from "../../src/shared/sale-family-selection";
 import { auction } from "../fixtures/auctions";
 
 const ORIGIN = "https://kosmora.io";
-type Listener = (event: {
-  source: unknown;
-  origin?: string;
-  data: unknown;
-}) => void;
+type Listener = (event: { source: unknown; origin?: string; data: unknown }) => void;
 function fakeWindow(fetchImpl: typeof fetch = vi.fn()) {
   const listeners: Listener[] = [];
   const win = {
@@ -72,24 +57,26 @@ it("relays copies of the game's own auction GETs only, buffering until the conte
   expect(original).toHaveBeenCalledTimes(5);
 });
 
-it("never relays failed responses and never breaks the page's request", async () => {
+it("relays only a cooldown hint for a 429 and preserves the page response", async () => {
   const { win, dispatch } = fakeWindow(
     vi.fn(() => json({ code: "rate_limited" }, 429)) as unknown as typeof fetch,
   );
   installPageRelay(win);
   dispatch({ type: RELAY_READY });
-  expect((await win.fetch("/api/auctions")).status).toBe(429);
+  const response = await win.fetch("/api/auctions");
+  expect(response.status).toBe(429);
+  expect(await response.json()).toEqual({ code: "rate_limited" });
   await flush();
-  expect(win.postMessage).not.toHaveBeenCalled();
+  expect(win.postMessage.mock.calls).toEqual([
+    [{ type: "kosmore.native429", retry: null, at: expect.any(Number) }, ORIGIN],
+  ]);
 });
 
 it("invalidates personal prices only after successful single or batch listings, never quotes or failures", async () => {
   const original = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
     return new Response(
-      JSON.stringify(
-        path.includes("batch") ? { listed: 1 } : { auctionId: auction(1).id },
-      ),
+      JSON.stringify(path.includes("batch") ? { listed: 1 } : { auctionId: auction(1).id }),
       { status: path.includes("failed") ? 503 : 200 },
     );
   });
@@ -109,12 +96,15 @@ it("invalidates personal prices only after successful single or batch listings, 
       confirmedAt: expect.any(Number),
       listings: [expect.objectContaining({ auctionId: auction(1).id })],
     },
-    { type: RELAY_LISTED, path: "/api/market/listings/batch", confirmedAt: expect.any(Number), listings: [] },
+    {
+      type: RELAY_LISTED,
+      path: "/api/market/listings/batch",
+      confirmedAt: expect.any(Number),
+      listings: [],
+    },
   ]);
   expect(original).toHaveBeenCalledTimes(5);
-  const failed = fakeWindow(
-    vi.fn(() => json({}, 503)) as unknown as typeof fetch,
-  );
+  const failed = fakeWindow(vi.fn(() => json({}, 503)) as unknown as typeof fetch);
   installPageRelay(failed.win);
   failed.dispatch({ type: RELAY_READY });
   await failed.win.fetch("/api/auctions", { method: "POST" });
@@ -132,9 +122,7 @@ it("relays only selection identities for native batch reads and draft updates", 
     suggestion: { start: "secret-price" },
   };
   const response = { items: [item, { block: "unavailable", subjectId: "99" }] };
-  const { win, dispatch } = fakeWindow(
-    vi.fn(() => json(response)) as unknown as typeof fetch,
-  );
+  const { win, dispatch } = fakeWindow(vi.fn(() => json(response)) as unknown as typeof fetch);
   Object.assign(win.location, {
     pathname: "/market/sell/batch",
     href: `${ORIGIN}/market/sell/batch?s=42.v`,
@@ -170,20 +158,14 @@ it("relays only selection identities for native batch reads and draft updates", 
     revision: 2,
     keys: ["42.f"],
   });
-  expect(JSON.stringify(win.postMessage.mock.calls)).not.toContain(
-    "secret-price",
-  );
-  expect(JSON.stringify(win.postMessage.mock.calls)).not.toContain(
-    "private-copy",
-  );
+  expect(JSON.stringify(win.postMessage.mock.calls)).not.toContain("secret-price");
+  expect(JSON.stringify(win.postMessage.mock.calls)).not.toContain("private-copy");
   await win.fetch("https://evil.example/api/market/listings/batch");
   Object.assign(win.location, { pathname: "/market" });
   await win.fetch("/api/market/listings/batch");
   await flush();
   expect(win.postMessage).toHaveBeenCalledTimes(2);
-  expect(
-    saleSelectionKeys({ items: [item, { subjectId: "bad" }] }, "batch"),
-  ).toBeUndefined();
+  expect(saleSelectionKeys({ items: [item, { subjectId: "bad" }] }, "batch")).toBeUndefined();
 });
 
 it("observes Request draft bodies without consuming the native request", async () => {
@@ -216,9 +198,7 @@ it("observes Request draft bodies without consuming the native request", async (
 });
 
 it("validates relay messages by type and allow-listed path", () => {
-  expect(
-    isRelayMessage({ type: RELAY_DATA, path: "/api/auctions", data: {} }),
-  ).toBe(true);
+  expect(isRelayMessage({ type: RELAY_DATA, path: "/api/auctions", data: {} })).toBe(true);
   for (const bad of [
     null,
     { type: RELAY_DATA, path: "/api/collection", data: {} },
@@ -263,10 +243,7 @@ it("records relayed listings in the content script and announces readiness", () 
   dispatch({ type: RELAY_DATA, path: "/api/me", data });
   expect(store.observations.size).toBe(0);
   dispatch({ type: RELAY_DATA, path: "/api/auctions", data });
-  expect([...store.observations.values()].map((o) => o.subjectId)).toEqual([
-    "42",
-    "43",
-  ]);
+  expect([...store.observations.values()].map((o) => o.subjectId)).toEqual(["42", "43"]);
   expect(store.observations.get(auction(1).id)!.outcome).toBe("open");
 });
 

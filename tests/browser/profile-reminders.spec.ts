@@ -16,11 +16,7 @@ import { profileFixture } from "../fixtures/profile";
 import { socialFixture } from "../fixtures/social";
 import { familyCatalog } from "../fixtures/families";
 
-let context: BrowserContext,
-  worker: Worker,
-  page: Page,
-  profile: string,
-  extensionId: string;
+let context: BrowserContext, worker: Worker, page: Page, profile: string, extensionId: string;
 let account = "FixturePlayer",
   writes = 0,
   familiesFail = false;
@@ -44,22 +40,17 @@ const stored = () => ({
   },
 });
 const editor = () => page.locator("#kosmore-profile-reminders");
-const trigger = () =>
-  page.locator("#kosmore-profile-trigger").getByRole("button");
+const trigger = () => page.locator("#kosmore-profile-trigger").getByRole("button");
 async function checkAddPlacement(host: Locator) {
   const box = await host.locator(".token-editor").boundingBox();
-  const add = await host
-    .getByRole("button", { name: "Add", exact: true })
-    .boundingBox();
+  const add = await host.getByRole("button", { name: "Add", exact: true }).boundingBox();
   expect(add!.y).toBeGreaterThan(box!.y + box!.height);
   expect(Math.abs(add!.x + add!.width - box!.x - box!.width)).toBeLessThan(2);
   const footer = await host.locator(".footer").boundingBox();
   const status = await host.getByRole("status").boundingBox();
   const actions = await host.locator(".footer-actions").boundingBox();
   expect(Math.abs(status!.x - footer!.x)).toBeLessThan(2);
-  expect(
-    Math.abs(actions!.x + actions!.width - footer!.x - footer!.width),
-  ).toBeLessThan(2);
+  expect(Math.abs(actions!.x + actions!.width - footer!.x - footer!.width)).toBeLessThan(2);
 }
 async function open() {
   await trigger().click();
@@ -73,14 +64,9 @@ test.beforeAll(async () => {
     channel: "chromium",
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    args: [
-      `--disable-extensions-except=${resolve("dist")}`,
-      `--load-extension=${resolve("dist")}`,
-    ],
+    args: [`--disable-extensions-except=${resolve("dist")}`, `--load-extension=${resolve("dist")}`],
   });
-  worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
+  worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   extensionId = new URL(worker.url()).host;
   await context.route("https://kosmora.io/**", async (route) => {
     const url = new URL(route.request().url()),
@@ -145,12 +131,7 @@ test.afterAll(async () => {
 test("profile badge sits below the header above Albums and opens the shared family and notes controls", async () => {
   await expect(trigger()).toBeVisible();
   await expect(page.locator(".pf-name")).toHaveText("batu");
-  expect(
-    await page
-      .locator(".pf-banner")
-      .locator("#kosmore-profile-trigger")
-      .count(),
-  ).toBe(0);
+  expect(await page.locator(".pf-banner").locator("#kosmore-profile-trigger").count()).toBe(0);
   expect(
     await page
       .locator("#kosmore-profile-trigger")
@@ -168,17 +149,11 @@ test("profile badge sits below the header above Albums and opens the shared fami
   await open();
   await expect(editor()).toHaveAttribute("role", "dialog");
   await checkAddPlacement(editor());
-  await expect(
-    editor().getByRole("list", { name: "Preferred families" }),
-  ).toContainText("Cinéma");
+  await expect(editor().getByRole("list", { name: "Preferred families" })).toContainText("Cinéma");
   await editor().getByLabel("Families they like", { exact: true }).fill("Fish");
   await editor().getByRole("option", { name: /Fish/ }).click();
-  await editor()
-    .getByLabel("Notes", { exact: true })
-    .fill("Updated from profile 🐟");
-  await editor()
-    .getByRole("button", { name: "Save reminders", exact: true })
-    .click();
+  await editor().getByLabel("Notes", { exact: true }).fill("Updated from profile 🐟");
+  await editor().getByRole("button", { name: "Save reminders", exact: true }).click();
   await expect(editor().getByRole("status")).toHaveText("Saved locally");
   const value = await worker.evaluate(
     async (key) => (await chrome.storage.local.get(key))[key],
@@ -191,12 +166,8 @@ test("profile badge sits below the header above Albums and opens the shared fami
   await page.goto("https://kosmora.io/social?f=batu");
   await page.locator("#kosmore-social-trigger").getByRole("button").click();
   const social = page.locator("#kosmore-friend-reminders");
-  await expect(social.getByLabel("Notes", { exact: true })).toHaveValue(
-    "Updated from profile 🐟",
-  );
-  await expect(
-    social.getByRole("list", { name: "Preferred families" }),
-  ).toContainText("Fish");
+  await expect(social.getByLabel("Notes", { exact: true })).toHaveValue("Updated from profile 🐟");
+  await expect(social.getByRole("list", { name: "Preferred families" })).toContainText("Fish");
   await checkAddPlacement(social);
   await social.screenshot({
     path: "test-results/screenshots/social-reminders-add-button.png",
@@ -206,26 +177,18 @@ test("profile badge sits below the header above Albums and opens the shared fami
 test("pin moves the same unsaved editor above Albums, uses two columns, and persists across profiles", async () => {
   await open();
   await editor().getByLabel("Notes", { exact: true }).fill("Unsaved pin draft");
-  await editor()
-    .getByRole("button", { name: "Pin reminders to profile", exact: true })
-    .click();
+  await editor().getByRole("button", { name: "Pin reminders to profile", exact: true }).click();
   await expect(editor()).toHaveAttribute("data-mode", "widget");
   await expect(page.locator("#kosmore-profile-trigger")).toBeHidden();
-  await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue(
-    "Unsaved pin draft",
-  );
+  await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue("Unsaved pin draft");
   expect(
-    await editor().evaluate((node) =>
-      node.nextElementSibling?.classList.contains("pf-albums"),
-    ),
+    await editor().evaluate((node) => node.nextElementSibling?.classList.contains("pf-albums")),
   ).toBe(true);
   const widget = await editor().boundingBox(),
     brand = await editor().locator(".brand").boundingBox(),
     pin = await editor().locator(".profile-pin").boundingBox();
   expect(Math.abs(brand!.x - widget!.x - 24)).toBeLessThan(2);
-  expect(
-    Math.abs(pin!.x + pin!.width - widget!.x - widget!.width + 19),
-  ).toBeLessThan(2);
+  expect(Math.abs(pin!.x + pin!.width - widget!.x - widget!.width + 19)).toBeLessThan(2);
   await expect(editor().locator("h2")).toHaveCount(0);
   expect(brand!.y).toBeLessThan(widget!.y + 50);
   expect(brand!.x + brand!.width).toBeLessThan(pin!.x);
@@ -243,19 +206,13 @@ test("pin moves the same unsaved editor above Albums, uses two columns, and pers
     "Bring a gift 🌌\nPrivate profile note",
   );
   await page.goto("https://kosmora.io/u/FriendB");
-  await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue(
-    "Only Friend B",
-  );
+  await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue("Only Friend B");
   await expect(editor()).not.toContainText("batu");
-  await editor()
-    .getByRole("button", { name: "Unpin profile reminders", exact: true })
-    .click();
+  await editor().getByRole("button", { name: "Unpin profile reminders", exact: true }).click();
   await expect(editor()).toHaveAttribute("data-mode", "popup");
   await expect(trigger()).toBeVisible();
   await expect(editor()).toBeVisible();
-  await editor()
-    .getByRole("button", { name: "Close profile reminders" })
-    .click();
+  await editor().getByRole("button", { name: "Close profile reminders" }).click();
   await expect(editor()).toBeHidden();
 });
 
@@ -273,26 +230,19 @@ test("Social launches below Collection/Profile and pins above Between You indepe
   await expect(socialEditor).toHaveCount(0);
   await socialTrigger.getByRole("button").click();
   await expect(socialEditor).toHaveAttribute("role", "dialog");
-  await socialEditor
-    .getByLabel("Notes", { exact: true })
-    .fill("Unsaved Social pin draft");
-  await socialEditor
-    .getByRole("button", { name: "Pin reminders to Social", exact: true })
-    .click();
+  await socialEditor.getByLabel("Notes", { exact: true }).fill("Unsaved Social pin draft");
+  await socialEditor.getByRole("button", { name: "Pin reminders to Social", exact: true }).click();
   await expect(socialEditor).toHaveAttribute("data-mode", "widget");
   await expect(socialTrigger).toBeHidden();
   await expect(socialEditor.getByLabel("Notes", { exact: true })).toHaveValue(
     "Unsaved Social pin draft",
   );
-  expect(
-    await socialEditor.evaluate((node) => node.nextElementSibling?.textContent),
-  ).toBe("Between you");
+  expect(await socialEditor.evaluate((node) => node.nextElementSibling?.textContent)).toBe(
+    "Between you",
+  );
   expect(
     await worker.evaluate(
-      async () =>
-        (await chrome.storage.local.get("kosmore.settings"))[
-          "kosmore.settings"
-        ],
+      async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
     ),
   ).toMatchObject({
     socialRemindersPinned: true,
@@ -301,41 +251,27 @@ test("Social launches below Collection/Profile and pins above Between You indepe
   await page.goto("https://kosmora.io/u/batu");
   await expect(trigger()).toBeVisible();
   await open();
-  await editor()
-    .getByRole("button", { name: "Pin reminders to profile", exact: true })
-    .click();
+  await editor().getByRole("button", { name: "Pin reminders to profile", exact: true }).click();
   await page.goto("https://kosmora.io/social?f=batu");
   await expect(socialEditor).toHaveAttribute("data-mode", "widget");
-  await socialEditor
-    .getByRole("button", { name: "Unpin social reminders", exact: true })
-    .click();
+  await socialEditor.getByRole("button", { name: "Unpin social reminders", exact: true }).click();
   await expect(socialEditor).toHaveAttribute("data-mode", "popup");
   await expect(socialTrigger).toBeVisible();
   expect(
     await worker.evaluate(
-      async () =>
-        (await chrome.storage.local.get("kosmore.settings"))[
-          "kosmore.settings"
-        ],
+      async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
     ),
   ).toMatchObject({
     socialRemindersPinned: false,
     profileRemindersPinned: true,
   });
-  await socialEditor
-    .getByRole("button", { name: "Pin reminders to Social", exact: true })
-    .click();
+  await socialEditor.getByRole("button", { name: "Pin reminders to Social", exact: true }).click();
   await page.goto("https://kosmora.io/u/batu");
   await expect(editor()).toHaveAttribute("data-mode", "widget");
-  await editor()
-    .getByRole("button", { name: "Unpin profile reminders", exact: true })
-    .click();
+  await editor().getByRole("button", { name: "Unpin profile reminders", exact: true }).click();
   expect(
     await worker.evaluate(
-      async () =>
-        (await chrome.storage.local.get("kosmore.settings"))[
-          "kosmore.settings"
-        ],
+      async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
     ),
   ).toMatchObject({
     socialRemindersPinned: true,
@@ -346,16 +282,12 @@ test("Social launches below Collection/Profile and pins above Between You indepe
 test("Social popup, mobile widget, and its own settings preserve shared reminders", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("https://kosmora.io/social?f=batu");
-  const socialTrigger = page
-    .locator("#kosmore-social-trigger")
-    .getByRole("button");
+  const socialTrigger = page.locator("#kosmore-social-trigger").getByRole("button");
   const socialEditor = page.locator("#kosmore-friend-reminders");
   await socialTrigger.focus();
   await socialTrigger.press("Enter");
   await expect(socialEditor.getByLabel("Notes", { exact: true })).toBeEnabled();
-  await socialEditor
-    .getByRole("button", { name: "Close social reminders", exact: true })
-    .focus();
+  await socialEditor.getByRole("button", { name: "Close social reminders", exact: true }).focus();
   await page.keyboard.press("Escape");
   await expect(socialEditor).toBeHidden();
   await expect(socialTrigger).toBeFocused();
@@ -363,16 +295,10 @@ test("Social popup, mobile widget, and its own settings preserve shared reminder
   await page.locator(".sb-card-name").click();
   await expect(socialEditor).toBeHidden();
   await socialTrigger.click();
-  await socialEditor
-    .getByLabel("Notes", { exact: true })
-    .fill("Mobile Social draft");
-  await socialEditor
-    .getByRole("button", { name: "Pin reminders to Social", exact: true })
-    .click();
+  await socialEditor.getByLabel("Notes", { exact: true }).fill("Mobile Social draft");
+  await socialEditor.getByRole("button", { name: "Pin reminders to Social", exact: true }).click();
   await expect(socialEditor).toHaveAttribute("data-mode", "widget");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    390,
-  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await mkdir("test-results/screenshots", { recursive: true });
   await page.screenshot({
     path: "test-results/screenshots/social-reminders-pinned-390.png",
@@ -380,9 +306,7 @@ test("Social popup, mobile widget, and its own settings preserve shared reminder
   });
   const options = await context.newPage();
   try {
-    await options.goto(
-      `chrome-extension://${extensionId}/options.html#social-reminders`,
-    );
+    await options.goto(`chrome-extension://${extensionId}/options.html#social-reminders`);
     const section = options.locator("#social-reminders");
     const pin = section.getByRole("switch", {
       name: "Keep reminders pinned on Social",
@@ -423,10 +347,7 @@ test("Social popup, mobile widget, and its own settings preserve shared reminder
     await showSocial.check();
     await expect(socialTrigger).toBeVisible();
     expect(
-      await worker.evaluate(
-        async (key) => (await chrome.storage.local.get(key))[key],
-        key,
-      ),
+      await worker.evaluate(async (key) => (await chrome.storage.local.get(key))[key], key),
     ).toMatchObject({ notes: "Bring a gift 🌌\nPrivate profile note" });
   } finally {
     await options.close();
@@ -438,18 +359,14 @@ test("keyboard, popup dismissal and narrow profile layout stay usable", async ()
   await trigger().focus();
   await trigger().press("Enter");
   await expect(editor().getByLabel("Notes", { exact: true })).toBeEnabled();
-  await expect(
-    editor().getByRole("button", { name: "Pin reminders to profile" }),
-  ).toBeFocused();
+  await expect(editor().getByRole("button", { name: "Pin reminders to profile" })).toBeFocused();
   await page.screenshot({
     path: "test-results/screenshots/profile-reminders-popup-390.png",
   });
   await editor().getByLabel("Families they like", { exact: true }).focus();
   await page.keyboard.press("Escape");
   await expect(editor()).toBeVisible();
-  await editor()
-    .getByRole("button", { name: "Pin reminders to profile" })
-    .focus();
+  await editor().getByRole("button", { name: "Pin reminders to profile" }).focus();
   const box = await editor().boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(12);
   expect(box!.x + box!.width).toBeLessThanOrEqual(378);
@@ -457,16 +374,12 @@ test("keyboard, popup dismissal and narrow profile layout stay usable", async ()
   await expect(editor()).toBeHidden();
   await expect(trigger()).toBeFocused();
   await trigger().press("Enter");
-  await editor()
-    .getByRole("button", { name: "Pin reminders to profile" })
-    .click();
+  await editor().getByRole("button", { name: "Pin reminders to profile" }).click();
   await expect(editor()).toHaveAttribute("data-mode", "widget");
   const families = await editor().locator(".families-section").boundingBox(),
     notes = await editor().locator(".notes-section").boundingBox();
   expect(notes!.y).toBeGreaterThan(families!.y);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    390,
-  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.screenshot({
     path: "test-results/screenshots/profile-reminders-widget-390.png",
     fullPage: true,
@@ -475,9 +388,7 @@ test("keyboard, popup dismissal and narrow profile layout stay usable", async ()
 
 test("pinned notes follow the token box height as saved families grow and tokens are removed", async () => {
   await open();
-  await editor()
-    .getByRole("button", { name: "Pin reminders to profile", exact: true })
-    .click();
+  await editor().getByRole("button", { name: "Pin reminders to profile", exact: true }).click();
   const families = [
     "Video Games",
     "Puzzle Video Games",
@@ -508,10 +419,7 @@ test("pinned notes follow the token box height as saved families grow and tokens
   const aligned = async () => {
     const box = (await tokenBox.boundingBox())!,
       area = (await notes.boundingBox())!;
-    return Math.max(
-      Math.abs(box.y - area.y),
-      Math.abs(box.height - area.height),
-    );
+    return Math.max(Math.abs(box.y - area.y), Math.abs(box.height - area.height));
   };
   await expect.poll(aligned).toBeLessThan(2);
   const expanded = (await notes.boundingBox())!.height;
@@ -535,9 +443,7 @@ test("master and page visibility apply live and retain pin preferences and notes
     await social.goto("https://kosmora.io/social?f=batu");
     const socialTrigger = social.locator("#kosmore-social-trigger");
     await expect(socialTrigger).toBeVisible();
-    await options.goto(
-      `chrome-extension://${extensionId}/options.html#social-reminders`,
-    );
+    await options.goto(`chrome-extension://${extensionId}/options.html#social-reminders`);
     const section = options.locator("#social-reminders");
     const master = section.getByRole("switch", {
       name: "Enable social reminders",
@@ -596,10 +502,7 @@ test("master and page visibility apply live and retain pin preferences and notes
     await expect(showProfile).not.toBeChecked();
     await expect(editor()).toHaveCount(0);
     expect(
-      await worker.evaluate(
-        async (key) => (await chrome.storage.local.get(key))[key],
-        key,
-      ),
+      await worker.evaluate(async (key) => (await chrome.storage.local.get(key))[key], key),
     ).toMatchObject({ notes: "Bring a gift 🌌\nPrivate profile note" });
     await showProfile.check();
     await expect(section.getByRole("status")).toContainText("Saved.");
@@ -619,23 +522,15 @@ test("profile reminders stay in sync with Social and protect account boundaries"
     await social.goto("https://kosmora.io/social?f=batu");
     await social.locator("#kosmore-social-trigger").getByRole("button").click();
     const controls = social.locator("#kosmore-friend-reminders");
-    await controls
-      .getByLabel("Notes", { exact: true })
-      .fill("Shared from Social");
-    await controls
-      .getByRole("button", { name: "Save reminders", exact: true })
-      .click();
-    await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue(
-      "Shared from Social",
-    );
+    await controls.getByLabel("Notes", { exact: true }).fill("Shared from Social");
+    await controls.getByRole("button", { name: "Save reminders", exact: true }).click();
+    await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue("Shared from Social");
     account = "OtherPlayer";
     await page.evaluate(() => {
       document.querySelector(".rail a")!.setAttribute("href", "/u/OtherPlayer");
     });
     await trigger().click();
-    await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue(
-      "Other account only",
-    );
+    await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue("Other account only");
     await expect(editor().locator(".tokens")).toContainText("Pop Singers");
   } finally {
     await social.close();
@@ -647,17 +542,11 @@ test("family failures keep saved notes usable and stale profile markup does not 
   await open();
   await expect(editor().getByText(/Family list unavailable/)).toBeVisible();
   await editor().getByLabel("Notes", { exact: true }).fill("");
-  await editor()
-    .getByRole("button", { name: "Save reminders", exact: true })
-    .click();
+  await editor().getByRole("button", { name: "Save reminders", exact: true }).click();
   await expect(editor().getByRole("status")).toHaveText("Saved locally");
   familiesFail = false;
-  await editor()
-    .getByRole("button", { name: "Retry families", exact: true })
-    .click();
-  await expect(
-    editor().getByLabel("Families they like", { exact: true }),
-  ).toBeEnabled();
+  await editor().getByRole("button", { name: "Retry families", exact: true }).click();
+  await expect(editor().getByLabel("Families they like", { exact: true })).toBeEnabled();
   await page.evaluate(() => {
     history.pushState({}, "", "/u/FriendB");
     document.body.append(document.createElement("hr"));
@@ -668,7 +557,5 @@ test("family failures keep saved notes usable and stale profile markup does not 
     document.querySelector(".pf-name")!.textContent = "FriendB";
   });
   await trigger().click();
-  await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue(
-    "Only Friend B",
-  );
+  await expect(editor().getByLabel("Notes", { exact: true })).toHaveValue("Only Friend B");
 });

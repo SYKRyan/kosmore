@@ -3,16 +3,7 @@ import { GameClient } from "../../src/kosmora/client";
 import { pricingValues } from "../../src/shared/pricing-card";
 import { defaults } from "../../src/shared/settings";
 import { ALBUM_FRESH_MS, ALBUM_RETAIN_MS, membershipAge } from "../../src/shared/album-cache";
-import {
-  ALBUM_A,
-  COPY_A,
-  COPY_B,
-  OPENING,
-  albums,
-  card,
-  me,
-  opening,
-} from "../fixtures/data";
+import { ALBUM_A, COPY_A, COPY_B, OPENING, albums, card, me, opening } from "../fixtures/data";
 import { serviceDetails } from "../fixtures/services";
 import { parseServicesCard } from "../../src/shared/services";
 import type { CardContext } from "../../src/shared/types";
@@ -41,10 +32,7 @@ function serviceMessages(wait?: Promise<void>) {
 
 it("honors server throttling without retrying or sending further requests during the cooldown", async () => {
   const fetcher = vi.fn(async () =>
-    Response.json(
-      { code: "rate_limited" },
-      { status: 429, headers: { "Retry-After": "10" } },
-    ),
+    Response.json({ code: "rate_limited" }, { status: 429, headers: { "Retry-After": "10" } }),
   );
   const client = new GameClient(fetcher as typeof fetch);
   await expect(client.account()).rejects.toThrow("rate limiting");
@@ -55,10 +43,7 @@ it("briefly caches display account checks while actions still verify the server"
   let handle = me.handle;
   const fetcher = vi.fn(async () => Response.json({ ...me, handle }));
   const client = new GameClient(fetcher as typeof fetch);
-  await Promise.all([
-    client.account(undefined, false),
-    client.account(undefined, false),
-  ]);
+  await Promise.all([client.account(undefined, false), client.account(undefined, false)]);
   await client.account(undefined, false);
   expect(fetcher).toHaveBeenCalledTimes(1);
   handle = "OtherAccount";
@@ -68,40 +53,67 @@ it("briefly caches display account checks while actions still verify the server"
 it("discards private responses that started without a verified owner without asking Kosmora to verify", async () => {
   const fetcher = vi.fn(async () => Response.json(me));
   const sendMessage = vi.fn(async () => true);
-  vi.stubGlobal("chrome", {runtime: {sendMessage}});
+  vi.stubGlobal("chrome", { runtime: { sendMessage } });
   const client = new GameClient(fetcher as typeof fetch);
   const started = Date.now() - 1000;
-  const receipt = {auctionId: COPY_A, subjectId:"42", startPrice:"1000000", submittedAt:started};
+  const receipt = {
+    auctionId: COPY_A,
+    subjectId: "42",
+    startPrice: "1000000",
+    submittedAt: started,
+  };
   client.observeIdentity(me);
   await client.cachePricingCollection(card(), true, started);
-  await client.receivePackData({kind:"opening", data:opening, startedAt:started}, true);
-  await client.captureListings([receipt], {confirmedAt:Date.now()});
+  await client.receivePackData({ kind: "opening", data: opening, startedAt: started }, true);
+  await client.captureListings([receipt], { confirmedAt: Date.now() });
   expect(fetcher).not.toHaveBeenCalled();
   expect(sendMessage).not.toHaveBeenCalled();
   await client.account();
   // A response that crosses the verification boundary still has an uncertain owner.
   await client.cachePricingCollection(card(), true, started);
-  await client.receivePackData({kind:"opening", data:opening, startedAt:started}, true);
-  await client.captureListings([receipt], {confirmedAt:Date.now()});
+  await client.receivePackData({ kind: "opening", data: opening, startedAt: started }, true);
+  await client.captureListings([receipt], { confirmedAt: Date.now() });
   expect(sendMessage).not.toHaveBeenCalled();
   expect(fetcher).toHaveBeenCalledTimes(1);
   await client.cachePricingCollection(card(), true, Date.now());
-  expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({op:"pricingCollectionObserved",account:"fixtureplayer"}));
+  expect(sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ op: "pricingCollectionObserved", account: "fixtureplayer" }),
+  );
 });
 it("loads a saved starting price for HasMyLastListing only from the active account", async () => {
   let handle = "First";
-  const sendMessage = vi.fn(async (msg: {account: string}) =>
-    [msg.account === "first" ? {myLast: "12500000"} : {}]);
-  vi.stubGlobal("chrome", {runtime:{sendMessage}});
-  const client = new GameClient(vi.fn(async () => Response.json({...me,handle})) as typeof fetch);
-  const target = {subjectId:"42", name:"A", rarity:"Rare", numberOne:false, variant:{veil:false,fullArt:false}};
-  for (handle of ["First","Second"]) {
+  const sendMessage = vi.fn(async (msg: { account: string }) => [
+    msg.account === "first" ? { myLast: "12500000" } : {},
+  ]);
+  vi.stubGlobal("chrome", { runtime: { sendMessage } });
+  const client = new GameClient(
+    vi.fn(async () => Response.json({ ...me, handle })) as typeof fetch,
+  );
+  const target = {
+    subjectId: "42",
+    name: "A",
+    rarity: "Rare",
+    numberOne: false,
+    variant: { veil: false, fullArt: false },
+  };
+  for (handle of ["First", "Second"]) {
     await client.account();
-    const data = await client.pricingData(target, new Set(["Card.HasMyLastListing"]), 5, new AbortController().signal);
+    const data = await client.pricingData(
+      target,
+      new Set(["Card.HasMyLastListing"]),
+      5,
+      new AbortController().signal,
+    );
     const values = pricingValues(target, data, defaults());
     expect(values["Card.HasMyLastListing"]).toBe(handle === "First");
     expect(values["Card.MyLastListing"]).toBe(handle === "First" ? 12500000n : null);
-    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({op:"policySnapshots",account:handle.toLowerCase(),targets:[target]}));
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: "policySnapshots",
+        account: handle.toLowerCase(),
+        targets: [target],
+      }),
+    );
   }
 });
 it("discards late private reads from an account that changed during loading", async () => {
@@ -126,9 +138,7 @@ it("discards late private reads from an account that changed during loading", as
   await rejected;
   await client.insights("42");
   expect(
-    fetcher.mock.calls.filter(([path]) =>
-      String(path).startsWith("/api/collection/"),
-    ),
+    fetcher.mock.calls.filter(([path]) => String(path).startsWith("/api/collection/")),
   ).toHaveLength(0);
 });
 it("bounds concurrent network reads and stops queued fetches after a server cooldown", async () => {
@@ -159,20 +169,21 @@ it("an added count of one confirms membership with one POST and no membership GE
   await client.observeCardDetails(card());
   const history = await client.history("42", "plain");
   await client.albums("42");
-  await client.add(
-    ALBUM_A,
-    albumCard(),
-    "fixtureplayer",
-    COPY_A,
-  );
+  await client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A);
   expect(await client.history("42", "plain")).toEqual(history);
   expect((await client.albums("42"))[0].contains).toBe(true);
   expect(h.posts()).toBe(1);
   expect(h.membershipReads()).toBe(0);
 });
 function albumCard(): CardContext {
-  return { subjectId: "42", name: "Northern Lights", variant: { veil: false, fullArt: false },
-    surface: "page", openingIds: [], anchor: document.body };
+  return {
+    subjectId: "42",
+    name: "Northern Lights",
+    variant: { veil: false, fullArt: false },
+    surface: "page",
+    openingIds: [],
+    anchor: document.body,
+  };
 }
 function harness({
   inventory = card().copies,
@@ -189,52 +200,49 @@ function harness({
   let added = contains,
     posts = 0,
     deletes = 0;
-  const fetcher = vi.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const path = String(input);
-      if (init?.method === "DELETE") {
-        deletes++;
-        // Kosmora's JSON transport sends {} even when the caller supplies no payload.
-        if (init.body !== "{}")
-          return Response.json({ code: "invalid_json" }, { status: 400 });
-        if (removeFailure)
-          return Response.json({ error: "unavailable" }, { status: 503 });
-        if (!removeNoChange) added = false;
-        if (timeout) throw new TypeError("network failed after commit");
-        return Response.json({ position: 1, copyId: COPY_B });
-      }
-      if (init?.method === "POST") {
-        posts++;
-        if (denied) return Response.json({}, { status: 403 });
-        if (full) return Response.json({}, { status: 409 });
-        const count = added ? 0 : 1;
-        added = true;
-        if (timeout) throw new TypeError("network failed after commit");
-        return Response.json({ added: count });
-      }
-      if (path === "/api/me")
-        return Response.json({
-          ...me,
-          handle: other ? "OtherAccount" : me.handle,
-        });
-      if (path.startsWith("/api/collection/")) return Response.json({ ...card(), copies: inventory });
-      if (path.startsWith("/api/albums")) {
-        const d = albums(added, full ? 2000 : undefined);
-        if (unknownMembership)
-          delete (d.albums[0] as { contains?: boolean }).contains;
-        if (missingAlbum) d.albums = [];
-        return Response.json(d);
-      }
-      if (path.startsWith("/api/openings/")) return Response.json(opening);
-      throw Error(path);
-    },
-  );
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (init?.method === "DELETE") {
+      deletes++;
+      // Kosmora's JSON transport sends {} even when the caller supplies no payload.
+      if (init.body !== "{}") return Response.json({ code: "invalid_json" }, { status: 400 });
+      if (removeFailure) return Response.json({ error: "unavailable" }, { status: 503 });
+      if (!removeNoChange) added = false;
+      if (timeout) throw new TypeError("network failed after commit");
+      return Response.json({ position: 1, copyId: COPY_B });
+    }
+    if (init?.method === "POST") {
+      posts++;
+      if (denied) return Response.json({}, { status: 403 });
+      if (full) return Response.json({}, { status: 409 });
+      const count = added ? 0 : 1;
+      added = true;
+      if (timeout) throw new TypeError("network failed after commit");
+      return Response.json({ added: count });
+    }
+    if (path === "/api/me")
+      return Response.json({
+        ...me,
+        handle: other ? "OtherAccount" : me.handle,
+      });
+    if (path.startsWith("/api/collection/")) return Response.json({ ...card(), copies: inventory });
+    if (path.startsWith("/api/albums")) {
+      const d = albums(added, full ? 2000 : undefined);
+      if (unknownMembership) delete (d.albums[0] as { contains?: boolean }).contains;
+      if (missingAlbum) d.albums = [];
+      return Response.json(d);
+    }
+    if (path.startsWith("/api/openings/")) return Response.json(opening);
+    throw Error(path);
+  });
   return {
     client: new GameClient(fetcher as typeof fetch),
     fetcher,
     posts: () => posts,
     deletes: () => deletes,
-    membershipReads: () => fetcher.mock.calls.filter(([path]) => String(path).startsWith("/api/albums?contains=")).length,
+    membershipReads: () =>
+      fetcher.mock.calls.filter(([path]) => String(path).startsWith("/api/albums?contains="))
+        .length,
   };
 }
 it("removes the exact album subject without requiring a selected or currently owned copy", async () => {
@@ -242,20 +250,16 @@ it("removes the exact album subject without requiring a selected or currently ow
   await h.client.remove(ALBUM_A, "00042", "fixtureplayer");
   expect(h.deletes()).toBe(1);
   expect(h.posts()).toBe(0);
-  const deletion = h.fetcher.mock.calls.find(
-    ([, init]) => init?.method === "DELETE",
-  )!;
+  const deletion = h.fetcher.mock.calls.find(([, init]) => init?.method === "DELETE")!;
   expect(deletion[0]).toBe(`/api/albums/${ALBUM_A}/items/42`);
   expect(deletion[1]?.body).toBe("{}");
   expect(deletion[1]?.headers).toMatchObject({
     "x-kosmora": "1",
     "Content-Type": "application/json",
   });
-  expect(
-    h.fetcher.mock.calls.some(([path]) =>
-      String(path).startsWith("/api/collection/"),
-    ),
-  ).toBe(false);
+  expect(h.fetcher.mock.calls.some(([path]) => String(path).startsWith("/api/collection/"))).toBe(
+    false,
+  );
 });
 it("confirms a committed removal after a lost response without retrying DELETE", async () => {
   const h = harness({ contains: true, timeout: true });
@@ -267,15 +271,9 @@ it("does not remove an absent subject or write after unverified membership or an
   const absent = harness();
   await absent.client.remove(ALBUM_A, "42", "fixtureplayer");
   expect(absent.deletes()).toBe(0);
-  for (const options of [
-    { other: true },
-    { missingAlbum: true },
-    { unknownMembership: true },
-  ]) {
+  for (const options of [{ other: true }, { missingAlbum: true }, { unknownMembership: true }]) {
     const h = harness({ contains: true, ...options });
-    await expect(
-      h.client.remove(ALBUM_A, "42", "fixtureplayer"),
-    ).rejects.toThrow();
+    await expect(h.client.remove(ALBUM_A, "42", "fixtureplayer")).rejects.toThrow();
     expect(h.deletes()).toBe(0);
     expect(h.posts()).toBe(0);
   }
@@ -283,15 +281,11 @@ it("does not remove an absent subject or write after unverified membership or an
 it("rejects invalid removal identifiers and never reports an unconfirmed removal as success", async () => {
   const h = harness({ contains: true });
   await expect(h.client.remove("bad", "42", "fixtureplayer")).rejects.toThrow();
-  await expect(
-    h.client.remove(ALBUM_A, "42/anything", "fixtureplayer"),
-  ).rejects.toThrow();
+  await expect(h.client.remove(ALBUM_A, "42/anything", "fixtureplayer")).rejects.toThrow();
   expect(h.fetcher).not.toHaveBeenCalled();
   for (const options of [{ removeFailure: true }, { removeNoChange: true }]) {
     const failed = harness({ contains: true, ...options });
-    await expect(
-      failed.client.remove(ALBUM_A, "42", "fixtureplayer"),
-    ).rejects.toThrow();
+    await expect(failed.client.remove(ALBUM_A, "42", "fixtureplayer")).rejects.toThrow();
     expect(failed.deletes()).toBe(1);
     expect(failed.posts()).toBe(0);
   }
@@ -302,44 +296,30 @@ it("serializes removals and additions for the same album subject", async () => {
     release = resolve;
   });
   let contains = true;
-  const fetcher = vi.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "DELETE") {
-        await held;
-        contains = false;
-        return Response.json({});
-      }
-      return Response.json(String(input) === "/api/me" ? me : albums(contains));
-    },
-  );
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      await held;
+      contains = false;
+      return Response.json({});
+    }
+    return Response.json(String(input) === "/api/me" ? me : albums(contains));
+  });
   const client = new GameClient(fetcher as typeof fetch);
   const pending = client.remove(ALBUM_A, "42", "fixtureplayer");
   await expect(client.remove(ALBUM_A, "42", "fixtureplayer")).rejects.toThrow(
     "already in progress",
   );
-  await expect(
-    client.add(
-      ALBUM_A,
-      albumCard(),
-      "fixtureplayer",
-      COPY_A,
-    ),
-  ).rejects.toThrow("already in progress");
+  await expect(client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A)).rejects.toThrow(
+    "already in progress",
+  );
   release();
   await pending;
-  expect(
-    fetcher.mock.calls.filter(([, init]) => init?.method === "DELETE"),
-  ).toHaveLength(1);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
 });
 it("a duplicate add confirms membership with one POST and no membership GET", async () => {
   const h = harness({ contains: true });
   await h.client.observeCardDetails(card());
-  const result = await h.client.add(
-    ALBUM_A,
-    albumCard(),
-    "fixtureplayer",
-    COPY_A,
-  );
+  const result = await h.client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A);
   expect(result.outcome).toBe("present");
   expect(h.posts()).toBe(1);
   expect((await h.client.albums("42"))[0].contains).toBe(true);
@@ -353,8 +333,11 @@ it("ages membership at both exact boundaries without extending either window on 
     await h.client.account();
     await h.client.observeAlbums(albums(true), at, "42");
     for (const [elapsed, age] of [
-      [0, "fresh"], [ALBUM_FRESH_MS - 1, "fresh"], [ALBUM_FRESH_MS, "stale"],
-      [ALBUM_RETAIN_MS - 1, "stale"], [ALBUM_RETAIN_MS, "unknown"],
+      [0, "fresh"],
+      [ALBUM_FRESH_MS - 1, "fresh"],
+      [ALBUM_FRESH_MS, "stale"],
+      [ALBUM_RETAIN_MS - 1, "stale"],
+      [ALBUM_RETAIN_MS, "unknown"],
     ] as const) {
       vi.setSystemTime(at + elapsed);
       const tile = (await h.client.albums("42"))[0];
@@ -404,14 +387,21 @@ it("isolates catalog and evidence on account switch and ignores late observation
   vi.useFakeTimers();
   try {
     let handle = "A";
-    const fetcher = vi.fn(async (url: RequestInfo | URL) => Response.json(
-      String(url) === "/api/me" ? { ...me, handle } : { albums: [{ id: ALBUM_A, name: handle, items: 3 }] },
-    ));
+    const fetcher = vi.fn(async (url: RequestInfo | URL) =>
+      Response.json(
+        String(url) === "/api/me"
+          ? { ...me, handle }
+          : { albums: [{ id: ALBUM_A, name: handle, items: 3 }] },
+      ),
+    );
     const client = new GameClient(fetcher as typeof fetch);
     await client.account();
     const at = Date.now();
     await client.observeAlbums(albums(true), at, "42");
-    expect((await client.albums("42"))[0]).toMatchObject({ contains: true, name: "Space & discovery" });
+    expect((await client.albums("42"))[0]).toMatchObject({
+      contains: true,
+      name: "Space & discovery",
+    });
     vi.setSystemTime(at + 100);
     handle = "B";
     await client.account();
@@ -423,7 +413,9 @@ it("isolates catalog and evidence on account switch and ignores late observation
     handle = "A";
     await client.account();
     expect((await client.albums("42"))[0].confirmedAt).toBe(at);
-    expect(fetcher.mock.calls.filter(([url]) => String(url).startsWith("/api/albums"))).toEqual([["/api/albums", expect.anything()]]);
+    expect(fetcher.mock.calls.filter(([url]) => String(url).startsWith("/api/albums"))).toEqual([
+      ["/api/albums", expect.anything()],
+    ]);
   } finally {
     vi.useRealTimers();
   }
@@ -431,12 +423,7 @@ it("isolates catalog and evidence on account switch and ignores late observation
 it("uses only the explicit add endpoint and confirms a timeout without repeating the write", async () => {
   const h = harness({ timeout: true });
   await h.client.observeCardDetails(card());
-  await h.client.add(
-    ALBUM_A,
-    albumCard(),
-    "fixtureplayer",
-    COPY_A,
-  );
+  await h.client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A);
   expect(h.posts()).toBe(1);
   const write = h.fetcher.mock.calls.find(([, i]) => i?.method === "POST")!;
   expect(write[0]).toBe(`/api/albums/${ALBUM_A}/items`);
@@ -457,7 +444,9 @@ it("reports a server rejection for a full album without repeating the write", as
 });
 it("a definitive rejection uses one POST and no reconciliation read", async () => {
   const h = harness({ denied: true });
-  await expect(h.client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A)).rejects.toMatchObject({ status: 403 });
+  await expect(h.client.add(ALBUM_A, albumCard(), "fixtureplayer", COPY_A)).rejects.toMatchObject({
+    status: 403,
+  });
   expect(h.posts()).toBe(1);
   expect(h.membershipReads()).toBe(0);
 });
@@ -466,12 +455,7 @@ it("rejects unowned copies and account switches before writing", async () => {
     const h = harness(opts);
     await h.client.observeCardDetails(card());
     await expect(
-      h.client.add(
-        ALBUM_A,
-        albumCard(),
-        "fixtureplayer",
-        opts.other ? COPY_A : COPY_B,
-      ),
+      h.client.add(ALBUM_A, albumCard(), "fixtureplayer", opts.other ? COPY_A : COPY_B),
     ).rejects.toThrow();
     expect(h.posts()).toBe(0);
   }
@@ -480,19 +464,32 @@ it.each([
   { slot: 0, manual: undefined, expected: COPY_A },
   { slot: 0, manual: COPY_B, expected: COPY_B },
   { slot: 1, manual: undefined, expected: COPY_B },
-])("uses the cached slot or explicit override with one ownership check and one POST ($slot, $manual)", async ({ slot, manual, expected }) => {
-  const first = card().copies[0];
-  const h = harness({ inventory: [first, { ...first, id: COPY_B, acquired_at: "2026-12-01" }] });
-  await h.client.account();
-  await h.client.receivePackData({ kind: "opening", data: opening });
-  h.fetcher.mockClear();
-  const context: CardContext = { ...albumCard(), surface: "summary", openingIds: [opening.id], entryIndex: slot };
-  await h.client.add(ALBUM_A, context, "fixtureplayer", manual);
-  expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual([
-    "/api/me", "/api/collection/42", `/api/albums/${ALBUM_A}/items`,
-  ]);
-  expect(JSON.parse(String(h.fetcher.mock.calls[2][1]?.body))).toEqual({ subjectIds: ["42"], copyId: expected });
-});
+])(
+  "uses the cached slot or explicit override with one ownership check and one POST ($slot, $manual)",
+  async ({ slot, manual, expected }) => {
+    const first = card().copies[0];
+    const h = harness({ inventory: [first, { ...first, id: COPY_B, acquired_at: "2026-12-01" }] });
+    await h.client.account();
+    await h.client.receivePackData({ kind: "opening", data: opening });
+    h.fetcher.mockClear();
+    const context: CardContext = {
+      ...albumCard(),
+      surface: "summary",
+      openingIds: [opening.id],
+      entryIndex: slot,
+    };
+    await h.client.add(ALBUM_A, context, "fixtureplayer", manual);
+    expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual([
+      "/api/me",
+      "/api/collection/42",
+      `/api/albums/${ALBUM_A}/items`,
+    ]);
+    expect(JSON.parse(String(h.fetcher.mock.calls[2][1]?.body))).toEqual({
+      subjectIds: ["42"],
+      copyId: expected,
+    });
+  },
+);
 it("does not post when the inspected copy is gone and every remaining copy is unavailable", async () => {
   const h = harness({ inventory: [{ ...card().copies[0], state: "escrow" }] });
   const result = await h.client.add(ALBUM_A, { ...albumCard(), copyId: COPY_B }, "fixtureplayer");
@@ -516,17 +513,9 @@ it("resolves repeated subjects by verified opening slot plus identity", async ()
     entryIndex: 1,
     variant: { veil: false, fullArt: false },
   } as CardContext;
+  expect((await h.client.tooltipCopies(ctx, "fixtureplayer", true)).chosen?.id).toBe(COPY_B);
   expect(
-    (await h.client.tooltipCopies(ctx, "fixtureplayer", true)).chosen?.id,
-  ).toBe(COPY_B);
-  expect(
-    (
-      await h.client.tooltipCopies(
-        { ...ctx, entryIndex: undefined },
-        "fixtureplayer",
-        true,
-      )
-    ).chosen,
+    (await h.client.tooltipCopies({ ...ctx, entryIndex: undefined }, "fixtureplayer", true)).chosen,
   ).toBeUndefined();
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
 });
@@ -543,18 +532,10 @@ it("requires the selected pack slot to match even when only one other owned copy
     entryIndex: 0,
     variant: { veil: false, fullArt: false },
   };
-  expect(
-    (await h.client.tooltipCopies(ctx, "fixtureplayer", false)).copies,
-  ).toBeUndefined();
+  expect((await h.client.tooltipCopies(ctx, "fixtureplayer", false)).copies).toBeUndefined();
   expect(h.fetcher).toHaveBeenCalledTimes(1);
-  expect(
-    (await h.client.tooltipCopies(ctx, "fixtureplayer", true)).chosen?.id,
-  ).toBe(COPY_A);
-  const other = await h.client.tooltipCopies(
-    { ...ctx, entryIndex: 1 },
-    "fixtureplayer",
-    false,
-  );
+  expect((await h.client.tooltipCopies(ctx, "fixtureplayer", true)).chosen?.id).toBe(COPY_A);
+  const other = await h.client.tooltipCopies({ ...ctx, entryIndex: 1 }, "fixtureplayer", false);
   expect(other.chosen).toBeUndefined();
   expect(other.problem).toContain("Choose an owned copy");
   expect(other.copies?.map((copy) => copy.id)).toEqual([COPY_A]);
@@ -569,8 +550,14 @@ it("uses the only confirmed copy for a recap album shortcut without fetching the
   const h = harness();
   await h.client.account();
   await h.client.observeCardDetails(card());
-  const context: CardContext = { subjectId: "42", name: "Northern Lights", anchor: document.body,
-    surface: "summary", openingIds: [opening.id], variant: { veil: false, fullArt: false } };
+  const context: CardContext = {
+    subjectId: "42",
+    name: "Northern Lights",
+    anchor: document.body,
+    surface: "summary",
+    openingIds: [opening.id],
+    variant: { veil: false, fullArt: false },
+  };
   const result = await h.client.tooltipCopies(context, "fixtureplayer", true);
   expect(result.chosen?.id).toBe(COPY_A);
   expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
@@ -579,17 +566,37 @@ it("uses the only confirmed copy for a recap album shortcut without fetching the
 it("a newly opened tooltip tab resolves the observed slot and owned copies using only extension storage", async () => {
   const h = harness();
   await h.client.account();
-  const copies = [COPY_A, COPY_B].map(id => ({ id, subjectId: "42", state: "available",
-    variant: { veil: false, fullArt: false } }));
-  const sendMessage = vi.fn(async () => ({ id: COPY_B, copies, complete: true, openingKnown: true }));
+  const copies = [COPY_A, COPY_B].map((id) => ({
+    id,
+    subjectId: "42",
+    state: "available",
+    variant: { veil: false, fullArt: false },
+  }));
+  const sendMessage = vi.fn(async () => ({
+    id: COPY_B,
+    copies,
+    complete: true,
+    openingKnown: true,
+  }));
   vi.stubGlobal("chrome", { runtime: { sendMessage } });
   try {
-    const context: CardContext = { subjectId: "42", name: "Northern Lights", anchor: document.body,
-      surface: "summary", openingIds: [opening.id], entryIndex: 1, variant: copies[0].variant };
+    const context: CardContext = {
+      subjectId: "42",
+      name: "Northern Lights",
+      anchor: document.body,
+      surface: "summary",
+      openingIds: [opening.id],
+      entryIndex: 1,
+      variant: copies[0].variant,
+    };
     expect((await h.client.tooltipCopies(context, "fixtureplayer", true)).chosen?.id).toBe(COPY_B);
-    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ op: "tooltipObservation", account: "fixtureplayer" }));
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ op: "tooltipObservation", account: "fixtureplayer" }),
+    );
     expect(h.fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me"]);
-  } finally { vi.unstubAllGlobals(); }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("pages through family counts past Kosmora's 1000-family limit", async () => {
@@ -609,9 +616,7 @@ it("pages through family counts past Kosmora's 1000-family limit", async () => {
   expect(counts.size).toBe(1200);
   expect(counts.get("f1199")).toBe(1199);
   expect(
-    fetcher.mock.calls
-      .map(([input]) => String(input))
-      .filter((u) => u.includes("/me/families")),
+    fetcher.mock.calls.map(([input]) => String(input)).filter((u) => u.includes("/me/families")),
   ).toEqual([
     "/api/me/families?sort=closest&limit=1000",
     "/api/me/families?sort=closest&limit=1000&offset=1000",
@@ -628,9 +633,7 @@ it("shares one card read between callers once the account is known", async () =>
   // Fusion badges and card overlays reading the same card.
   await Promise.all([client.insights("42"), client.insights("42")]);
   expect(messages).toHaveBeenCalledTimes(1);
-  expect(
-    fetcher.mock.calls.filter(([u]) => String(u) === "/api/collection/42"),
-  ).toHaveLength(0);
+  expect(fetcher.mock.calls.filter(([u]) => String(u) === "/api/collection/42")).toHaveLength(0);
 });
 
 it("queries only the requested family IDs and falls back if one is missing", async () => {
@@ -646,17 +649,13 @@ it("queries only the requested family IDs and falls back if one is missing", asy
     ];
     const ids = url.searchParams.get("ids");
     return Response.json({
-      families: ids
-        ? rows.filter((row) => !omit && ids.split(",").includes(row.id))
-        : rows,
+      families: ids ? rows.filter((row) => !omit && ids.split(",").includes(row.id)) : rows,
       total: rows.length,
     });
   });
   const client = new GameClient(fetcher);
   await client.account();
-  expect(await client.familyCountsFor(["second", "second"])).toEqual(
-    new Map([["second", 3]]),
-  );
+  expect(await client.familyCountsFor(["second", "second"])).toEqual(new Map([["second", 3]]));
   expect(paths[1].searchParams.get("ids")).toBe("second");
   expect(paths[1].searchParams.get("limit")).toBe("1");
   omit = true;
@@ -670,12 +669,11 @@ it("coalesces concurrent pack inventory checks without another account request",
     Response.json({ packs: [{ status: "ready", openingId: OPENING }] }),
   );
   const client = new GameClient(fetcher);
-  expect(
-    await Promise.all([client.readyPackIds(), client.readyPackIds()]),
-  ).toEqual([[OPENING], [OPENING]]);
-  expect(fetcher.mock.calls.map(([input]) => input)).toEqual([
-    "/api/packs/inventory",
+  expect(await Promise.all([client.readyPackIds(), client.readyPackIds()])).toEqual([
+    [OPENING],
+    [OPENING],
   ]);
+  expect(fetcher.mock.calls.map(([input]) => input)).toEqual(["/api/packs/inventory"]);
 });
 
 it("uses Services for market counts, summaries and price chips without game requests", async () => {
@@ -712,19 +710,11 @@ it("does not use the absence of a listing to infer an unsold outcome", async () 
   const one = { id: "1", startPrice: "19", group: "unsold" } as const;
   const two = { id: "2", startPrice: "29", group: "unsold" } as const;
   const unknown = { id: "3", startPrice: "39" };
-  expect(
-    await client.discountListingPrice("42", "", 2, [one, two], signal),
-  ).toBe("19");
+  expect(await client.discountListingPrice("42", "", 2, [one, two], signal)).toBe("19");
   expect(
     await client.discountListingPrice("42", "", 2, [one, unknown, two], signal),
   ).toBeUndefined();
   expect(
-    await client.discountListingPrice(
-      "42",
-      "",
-      1,
-      [{ ...unknown, group: "selling" }, one],
-      signal,
-    ),
+    await client.discountListingPrice("42", "", 1, [{ ...unknown, group: "selling" }, one], signal),
   ).toBeUndefined();
 });

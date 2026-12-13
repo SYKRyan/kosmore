@@ -23,7 +23,8 @@ import { isTyping, shortcutFromEvent, shortcutKey } from "../shared/hotkeys";
 import type { Settings } from "../shared/types";
 import { cachedFamilies, parseFamilyChoices } from "../kosmora/families";
 import { NativeReadCache } from "../shared/native-read-cache";
-import { parseAccount } from "../kosmora/contracts";
+import { documentTransport } from "../kosmora/native-transport";
+import { parseAccount, object } from "../kosmora/contracts";
 import { button, el } from "./ui";
 import { openViewEditor, installViewStyles } from "./collection-editor";
 import { materialIcon } from "./material-icon";
@@ -31,15 +32,18 @@ import { pinIcon, headerIcon } from "./icons";
 import { RELAY_PACK } from "../shared/page-relay";
 import { moveItem } from "../shared/list-order";
 
+let previousPath = location.pathname;
+(window as Window & { navigation?: EventTarget }).navigation?.addEventListener(
+  "currententrychange",
+  () => {
+    if (location.pathname !== previousPath) documentTransport().routeChanged();
+    previousPath = location.pathname;
+  },
+);
 const onCollection = () => /^\/collection\/?$/.test(location.pathname);
 const here = () => location.pathname + location.search;
-async function json(path: string) {
-  const response = await fetch("/api/" + path, {
-    credentials: "same-origin",
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error("Kosmora could not load " + path + ".");
-  return response.json();
+function json(path: string) {
+  return documentTransport().read("/" + path, undefined, false, undefined, "collection views");
 }
 function families() {
   return cachedFamilies(new NativeReadCache(chrome.storage.local), async () =>
@@ -59,10 +63,8 @@ export function installCollectionViews() {
     navigating = false,
     inCollection = onCollection();
   let historyEntry =
-    (
-      performance.getEntriesByType("navigation")[0] as
-        PerformanceNavigationTiming | undefined
-    )?.type === "back_forward";
+    (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)
+      ?.type === "back_forward";
   let host: HTMLElement | undefined,
     popup: HTMLElement | undefined,
     modal: HTMLDialogElement | undefined;
@@ -100,6 +102,7 @@ export function installCollectionViews() {
     publishCollectionSelection(account, id);
   }
   function resetIdentity() {
+    documentTransport().invalidate();
     shareCollectionIdentity();
     gridFilters = undefined;
     identityEpoch++;
@@ -111,10 +114,16 @@ export function installCollectionViews() {
     modal?.close();
     clearUI();
   }
-  function verify() {
-    if (identity) return identity;
+  function verify(fresh = false) {
+    if (!fresh && identity) return identity;
+    if (!fresh && account && documentTransport().hasDisplayIdentity(account))
+      return Promise.resolve(account);
     const version = identityEpoch;
-    const operation = json("me")
+    const operation = (
+      fresh
+        ? documentTransport().read("/me", undefined, true, undefined, "collection views")
+        : documentTransport().displayIdentity()
+    )
       .then((data) => {
         if (version !== identityEpoch) throw new Error("The account changed.");
         const verified = parseAccount(data);
@@ -126,7 +135,7 @@ export function installCollectionViews() {
           clearUI();
         }
         account = key;
-        talents = data.features?.talents3 === true;
+        talents = (object(data).features as { talents3?: boolean } | undefined)?.talents3 === true;
         return verified;
       })
       .catch((error) => {
@@ -134,7 +143,7 @@ export function installCollectionViews() {
         throw error;
       });
     shareCollectionIdentity(operation);
-    identity = operation.then(verified => verified.key);
+    identity = operation.then((verified) => verified.key);
     const current = identity;
     void current
       .finally(() => {
@@ -158,19 +167,32 @@ export function installCollectionViews() {
       void verify().catch(() => {});
     }
   }
-  async function eligibility(key: string) {
+  async function eligibility(key: string, fresh = false) {
+    const cache = new NativeReadCache(chrome.storage.local);
+    const name = "talents." + key;
+    const load = async () => {
+      const at = Date.now();
+      const data = await documentTransport().read(
+        "/talents3",
+        undefined,
+        fresh,
+        key,
+        "collection views",
+      );
+      const allowed = hasExpertEye(data as Parameters<typeof hasExpertEye>[0]);
+      if (fresh && account === key) await cache.observe(name, 30000, allowed, at);
+      return allowed;
+    };
     const result =
-      talents && hasExpertEye(await json("talents3").catch(() => null));
+      talents &&
+      (await (fresh ? load() : cache.get(name, 30000, load, undefined, false)).catch(() => false));
     if (key !== account) throw new Error("The account changed.");
     expert = result;
     return result;
   }
   function rememberNavigation(view: CollectionView, path: string) {
     try {
-      sessionStorage.setItem(
-        pendingKey,
-        JSON.stringify({ account, id: view.id, path }),
-      );
+      sessionStorage.setItem(pendingKey, JSON.stringify({ account, id: view.id, path }));
     } catch {}
   }
   function matchEntry() {
@@ -183,51 +205,29 @@ export function installCollectionViews() {
     } catch {}
     const enabled = list().views.filter((v) => v.enabled);
     selectView(
-      (
-        enabled.find((v) => v.id === id) ??
-        enabled.find((v) => matchesView(v, filters, expert))
-      )?.id ?? null,
+      (enabled.find((v) => v.id === id) ?? enabled.find((v) => matchesView(v, filters, expert)))
+        ?.id ?? null,
     );
   }
   async function resolveEntry() {
     const version = entryVersion,
       href = location.href;
     await initialSettings;
-    if (
-      !settings?.collectionViewsEnabled ||
-      !onCollection() ||
-      !entry ||
-      version !== entryVersion
-    )
+    if (!settings?.collectionViewsEnabled || !onCollection() || !entry || version !== entryVersion)
       return;
     const hasViews = Object.values(settings.collectionViews).some((a) =>
       a.views.some((v) => v.enabled),
     );
     // Without a restore target, let the native read proceed before verifying identity for the UI.
-    if (
-      !hasViews ||
-      !settings.collectionViewsRestore ||
-      location.search ||
-      historyEntry
-    )
+    if (!hasViews || !settings.collectionViewsRestore || location.search || historyEntry)
       document.dispatchEvent(new Event(USE_ENTRY));
     if (!Object.keys(settings.collectionViews).length) return;
     const key = await verify();
-    if (
-      version !== entryVersion ||
-      href !== location.href ||
-      !settings.collectionViewsEnabled
-    )
+    if (version !== entryVersion || href !== location.href || !settings.collectionViewsEnabled)
       return;
     const view = preferredView(list());
-    if (
-      view &&
-      settings.collectionViewsRestore &&
-      !location.search &&
-      !historyEntry
-    ) {
-      const allowed =
-        view.filters.sort === "median" ? await eligibility(key) : false;
+    if (view && settings.collectionViewsRestore && !location.search && !historyEntry) {
+      const allowed = view.filters.sort === "median" ? await eligibility(key) : false;
       if (
         version !== entryVersion ||
         href !== location.href ||
@@ -267,13 +267,10 @@ export function installCollectionViews() {
       (!settings ||
         (settings.collectionViewsEnabled &&
           settings.collectionViewsRestore &&
-          Object.values(settings.collectionViews).some((a) =>
-            a.views.some((v) => v.enabled),
-          )))
+          Object.values(settings.collectionViews).some((a) => a.views.some((v) => v.enabled))))
     ) {
       event.preventDefault();
-      if (navigating)
-        queueMicrotask(() => document.dispatchEvent(new Event(REPLACE_ENTRY)));
+      if (navigating) queueMicrotask(() => document.dispatchEvent(new Event(REPLACE_ENTRY)));
       else startEntry();
     }
   });
@@ -302,12 +299,13 @@ export function installCollectionViews() {
     } else schedule();
   }
   // Navigation API observes Next router replaceState as well as bare SPA entries.
-  (
-    window as Window & { navigation?: EventTarget }
-  ).navigation?.addEventListener("currententrychange", (e) => {
-    const type = (e as Event & { navigationType?: string }).navigationType;
-    route(type === "traverse", type === "push");
-  });
+  (window as Window & { navigation?: EventTarget }).navigation?.addEventListener(
+    "currententrychange",
+    (e) => {
+      const type = (e as Event & { navigationType?: string }).navigationType;
+      route(type === "traverse", type === "push");
+    },
+  );
   window.addEventListener("popstate", () => route(true));
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) route(true);
@@ -320,10 +318,7 @@ export function installCollectionViews() {
       e.data.kind !== "identity"
     )
       return;
-    const hint =
-      typeof e.data.data?.handle === "string"
-        ? e.data.data.handle.toLowerCase()
-        : "";
+    const hint = typeof e.data.data?.handle === "string" ? e.data.data.handle.toLowerCase() : "";
     if (account && hint !== account) {
       resetIdentity();
       resetEntry(false);
@@ -331,7 +326,10 @@ export function installCollectionViews() {
     if (hint) prepareGlobalShortcuts();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || !changes[SETTINGS_KEY]) return;
+    if (area !== "local") return;
+    const hint = changes["kosmore.gameAccountHint"]?.newValue;
+    if (account && typeof hint === "string" && account !== hint) resetIdentity();
+    if (!changes[SETTINGS_KEY]) return;
     const next = parseSettings(changes[SETTINGS_KEY].newValue),
       old = settings;
     settings = next;
@@ -344,13 +342,9 @@ export function installCollectionViews() {
       return;
     }
     if (old && !old.collectionViewsEnabled && onCollection()) resetEntry(false);
-    if (
-      !next.collectionViewsControls ||
-      (!next.collectionViewsEdit && !next.collectionViewsCreate)
-    )
+    if (!next.collectionViewsControls || (!next.collectionViewsEdit && !next.collectionViewsCreate))
       modal?.close();
-    if (selected && !list().views.some((v) => v.enabled && v.id === selected))
-      selectView(null);
+    if (selected && !list().views.some((v) => v.enabled && v.id === selected)) selectView(null);
     if (!account && onCollection() && !entry) resetEntry(false);
     schedule();
   });
@@ -371,21 +365,16 @@ export function installCollectionViews() {
     void response.then(respond, () => respond(null));
     return true;
   });
-  const changesAllowed = () =>
-    settings?.collectionViewsEnabled && settings.collectionViewsControls;
+  const changesAllowed = () => settings?.collectionViewsEnabled && settings.collectionViewsControls;
   async function write(base: ViewList, edited: ViewList, key: string) {
-    if ((await verify()) !== key)
+    if ((await verify(true)) !== key)
       throw new Error("The account changed. Reopen Collection Views.");
     await saveViewChange({ account: key, base, edited });
     settings = await readSettings();
     schedule();
   }
   function error(error: unknown) {
-    const n = el(
-      "div",
-      "kmv-error",
-      error instanceof Error ? error.message : String(error),
-    );
+    const n = el("div", "kmv-error", error instanceof Error ? error.message : String(error));
     n.setAttribute("role", "alert");
     (host ?? document.body).append(n);
     setTimeout(() => n.remove(), 6000);
@@ -399,16 +388,10 @@ export function installCollectionViews() {
     if ((await verify()) !== key || !settings?.collectionViewsEnabled) return;
     const live = list().views.find((v) => v.id === view.id && v.enabled);
     if (!live) return;
-    const path = viewPath(
-      live,
-      live.filters.sort === "median" && (await eligibility(key)),
-    );
-    if (location.href !== href || account !== key || attempt !== activation)
-      return;
-    if (base.last !== live.id)
-      await write(base, { ...base, last: live.id }, key);
-    if (location.href !== href || account !== key || attempt !== activation)
-      return;
+    const path = viewPath(live, live.filters.sort === "median" && (await eligibility(key, true)));
+    if (location.href !== href || account !== key || attempt !== activation) return;
+    if (base.last !== live.id) await write(base, { ...base, last: live.id }, key);
+    if (location.href !== href || account !== key || attempt !== activation) return;
     selectView(live.id);
     closePopup();
     schedule();
@@ -478,16 +461,9 @@ export function installCollectionViews() {
       void verify()
         .then(async (key) => {
           const v = preferredView(list());
-          if (
-            !v ||
-            !settings?.collectionViewsRestore ||
-            !settings.collectionViewsEnabled
-          )
+          if (!v || !settings?.collectionViewsRestore || !settings.collectionViewsEnabled)
             return a.href;
-          const path = viewPath(
-            v,
-            v.filters.sort === "median" && (await eligibility(key)),
-          );
+          const path = viewPath(v, v.filters.sort === "median" && (await eligibility(key)));
           rememberNavigation(v, path);
           return path;
         })
@@ -504,9 +480,7 @@ export function installCollectionViews() {
       create = !view;
     if (
       !changesAllowed() ||
-      !(create
-        ? settings?.collectionViewsCreate
-        : settings?.collectionViewsEdit)
+      !(create ? settings?.collectionViewsCreate : settings?.collectionViewsEdit)
     )
       return;
     const current = view ? base.views.find((v) => v.id === view.id) : undefined;
@@ -539,9 +513,7 @@ export function installCollectionViews() {
       save: async (next) => {
         if (
           !changesAllowed() ||
-          !(create
-            ? settings?.collectionViewsCreate
-            : settings?.collectionViewsEdit)
+          !(create ? settings?.collectionViewsCreate : settings?.collectionViewsEdit)
         )
           throw new Error("Editing is disabled.");
         const edited = {
@@ -590,19 +562,13 @@ export function installCollectionViews() {
       !(await eligibility(key))
     )
       filters.sort = "median";
-    if (
-      filters.sort === "median" &&
-      view.filters.sort !== "median" &&
-      !(await eligibility(key))
-    )
+    if (filters.sort === "median" && view.filters.sort !== "median" && !(await eligibility(key)))
       delete filters.sort;
     await write(
       base,
       {
         ...base,
-        views: base.views.map((v) =>
-          v.id === view.id ? { ...v, filters } : v,
-        ),
+        views: base.views.map((v) => (v.id === view.id ? { ...v, filters } : v)),
       },
       key,
     );
@@ -611,16 +577,13 @@ export function installCollectionViews() {
     if (wasOpen) host?.focus();
     const status = el("span", "kmv-status", "Changes saved");
     status.setAttribute("role", "status");
-    (host instanceof HTMLButtonElement ? host.parentElement : host)?.append(
-      status,
-    );
+    (host instanceof HTMLButtonElement ? host.parentElement : host)?.append(status);
     setTimeout(() => status.remove(), 1800);
   }
   function closePopup() {
     popup?.remove();
     popup = undefined;
-    if (host instanceof HTMLButtonElement)
-      host.setAttribute("aria-expanded", "false");
+    if (host instanceof HTMLButtonElement) host.setAttribute("aria-expanded", "false");
   }
   function clearUI() {
     closePopup();
@@ -663,14 +626,10 @@ export function installCollectionViews() {
       },
       "kmv-pin",
     );
-    pin.setAttribute(
-      "aria-label",
-      pinned ? "Unpin Collection Views" : "Pin Collection Views",
-    );
+    pin.setAttribute("aria-label", pinned ? "Unpin Collection Views" : "Pin Collection Views");
     pin.append(pinned ? headerIcon("unpin") : pinIcon());
     pin.title = pin.getAttribute("aria-label")!;
-    if (!pinned)
-      head.append(el("strong", "", "✦ Collection Views"), pin);
+    if (!pinned) head.append(el("strong", "", "✦ Collection Views"), pin);
     const tabs = el("div", "kmv-tabs"),
       actions = el("div", pinned ? "kmv-save-actions" : "kmv-actions");
     const views = list().views.filter((v) => v.enabled);
@@ -709,9 +668,7 @@ export function installCollectionViews() {
           dragging = null;
           root
             .querySelectorAll(".kmv-dragging,.kmv-drop-target")
-            .forEach((n) =>
-              n.classList.remove("kmv-dragging", "kmv-drop-target"),
-            );
+            .forEach((n) => n.classList.remove("kmv-dragging", "kmv-drop-target"));
         });
         pair.addEventListener("dragover", (event) => {
           if (!dragging || dragging === v.id) return;
@@ -720,15 +677,11 @@ export function installCollectionViews() {
           pair.classList.add("kmv-drop-target");
         });
         pair.addEventListener("dragleave", (event) => {
-          if (!(
-            event.relatedTarget instanceof Node &&
-            pair.contains(event.relatedTarget)
-          ))
+          if (!(event.relatedTarget instanceof Node && pair.contains(event.relatedTarget)))
             pair.classList.remove("kmv-drop-target");
         });
         pair.addEventListener("drop", (event) => {
-          if (!dragging || !settings?.collectionViewsEdit || !changesAllowed())
-            return;
+          if (!dragging || !settings?.collectionViewsEdit || !changesAllowed()) return;
           event.preventDefault();
           const base = list();
           const enabled = base.views.filter((item) => item.enabled);
@@ -737,16 +690,10 @@ export function installCollectionViews() {
           const reordered = moveItem(enabled, from, to);
           if (!reordered) return;
           let index = 0;
-          const views = base.views.map((item) =>
-            item.enabled ? reordered[index++] : item,
-          );
+          const views = base.views.map((item) => (item.enabled ? reordered[index++] : item));
           void write(base, { ...base, views }, account).catch(error);
         });
-        const editButton = button(
-          "",
-          () => void edit(v).catch(error),
-          "kmv-edit",
-        );
+        const editButton = button("", () => void edit(v).catch(error), "kmv-edit");
         editButton.setAttribute("aria-label", "Edit " + v.name);
         editButton.title = "Edit " + v.name;
         editButton.append(materialIcon("edit"));
@@ -754,51 +701,25 @@ export function installCollectionViews() {
       }
       (pinned ? choices : tabs).append(pair);
     }
-    const action = (
-      label: string,
-      icon: string,
-      run: () => void,
-      kind: string,
-    ) => {
+    const action = (label: string, icon: string, run: () => void, kind: string) => {
       const b = button("", run, (pinned ? "ui-seg-btn " : "") + kind);
       b.append(materialIcon(icon), el("span", "kmv-label", label));
       actions.append(b);
     };
     const active = list().views.find((v) => v.id === selected && v.enabled);
     if (active && settings!.collectionViewsUpdate)
-      action(
-        "Save",
-        "save",
-        () => void update(active).catch(error),
-        "kmv-save",
-      );
+      action("Save", "save", () => void update(active).catch(error), "kmv-save");
     if (settings!.collectionViewsCreate)
-      action(
-        "Save As",
-        "save_as",
-        () => void edit().catch(error),
-        "kmv-create",
-      );
+      action("Save As", "save_as", () => void edit().catch(error), "kmv-create");
     if (pinned) {
       if (actions.childElementCount) tabs.append(actions);
       root.append(tabs, pin);
     } else root.append(head, tabs, actions);
     root.addEventListener("keydown", (e) => {
-      if (
-        ![
-          "ArrowLeft",
-          "ArrowRight",
-          "ArrowUp",
-          "ArrowDown",
-          "Home",
-          "End",
-        ].includes(e.key)
-      )
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key))
         return;
       const buttons = [
-          ...root.querySelectorAll<HTMLButtonElement>(
-            pinned ? '[role="tab"]' : "button",
-          ),
+          ...root.querySelectorAll<HTMLButtonElement>(pinned ? '[role="tab"]' : "button"),
         ],
         index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       if (index < 0) return;
@@ -809,9 +730,7 @@ export function installCollectionViews() {
             ? 0
             : e.key === "End"
               ? buttons.length - 1
-              : (index +
-                  (["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1) +
-                  buttons.length) %
+              : (index + (["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1) + buttons.length) %
                 buttons.length
         ];
       if (pinned) {
@@ -836,11 +755,8 @@ export function installCollectionViews() {
     document.body.append(box);
     box.showPopover();
     const r = host!.getBoundingClientRect();
-    box.style.left =
-      Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
-    box.style.top =
-      Math.max(8, Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8)) +
-      "px";
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+    box.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8)) + "px";
     host!.setAttribute("aria-expanded", "true");
     box.querySelector("button")?.focus();
     box.addEventListener("toggle", () => {
@@ -859,8 +775,7 @@ export function installCollectionViews() {
     if (
       !onCollection() ||
       !changesAllowed() ||
-      (!account &&
-        Object.values(settings!.collectionViews).some((a) => a.views.length))
+      (!account && Object.values(settings!.collectionViews).some((a) => a.views.length))
     ) {
       clearUI();
       return;
@@ -888,9 +803,7 @@ export function installCollectionViews() {
     if (
       host?.isConnected &&
       signature === sig &&
-      (pinned
-        ? host.nextElementSibling === anchor
-        : host.previousElementSibling === anchor)
+      (pinned ? host.nextElementSibling === anchor : host.previousElementSibling === anchor)
     )
       return;
     const reopen = !!popup && !pinned;

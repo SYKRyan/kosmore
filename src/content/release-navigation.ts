@@ -65,8 +65,7 @@ function navigationRow(openSettings: () => void, desktop: boolean) {
     host,
     render(tag?: string) {
       const update =
-        validReleaseTag(tag) &&
-        compareRelease(tag, chrome.runtime.getManifest().version) > 0;
+        validReleaseTag(tag) && compareRelease(tag, chrome.runtime.getManifest().version) > 0;
       row.classList.toggle("update", update);
       link.hidden = !update;
       if (update) {
@@ -81,7 +80,10 @@ function navigationRow(openSettings: () => void, desktop: boolean) {
 export function startReleaseNavigation(openSettings: () => void) {
   // The More menu starts with the profile card. Share its grid cell so the
   // controls sit inside the card visually while remaining independent links.
-  const railStyle = el("style", "", `
+  const railStyle = el(
+    "style",
+    "",
+    `
     @media (width < 1024px) {
       :is(.nv-more > a[data-testid="nav-account"], .more-grid > a.more-profile):has(+ [data-kosmore-release]) {
         grid-area:1 / 1 / 2 / -1;
@@ -95,7 +97,8 @@ export function startReleaseNavigation(openSettings: () => void) {
         z-index:1;
       }
     }
-  `);
+  `,
+  );
   document.head.append(railStyle);
   const rows = new Map<Element, ReturnType<typeof navigationRow>>();
   let state: ReleaseState = {};
@@ -153,14 +156,14 @@ export function startReleaseNavigation(openSettings: () => void) {
       changes.full ||
       [...rows].some(
         ([anchor, row]) =>
-          !anchor.isConnected ||
-          rowSibling(anchor) !== row.host ||
-          !anchor.matches(anchorSelector),
+          !anchor.isConnected || rowSibling(anchor) !== row.host || !anchor.matches(anchorSelector),
       ) ||
       changes.roots.some(
         (root) =>
-          root.matches(anchorSelector) || root.querySelector(anchorSelector) ||
-          (root.closest(".rail") && (root.matches('a[href^="/u/"]') || root.querySelector('a[href^="/u/"]'))),
+          root.matches(anchorSelector) ||
+          root.querySelector(anchorSelector) ||
+          (root.closest(".rail") &&
+            (root.matches('a[href^="/u/"]') || root.querySelector('a[href^="/u/"]'))),
       )
     )
       mount();

@@ -63,11 +63,14 @@ export function headerIcon(
   path.setAttribute(
     "d",
     {
-      refresh: "M3 12a9 9 0 0 1 15.36-6.36L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-15.36 6.36L3 16 M3 21v-5h5",
+      refresh:
+        "M3 12a9 9 0 0 1 15.36-6.36L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-15.36 6.36L3 16 M3 21v-5h5",
       close: "M6 6l12 12 M18 6 6 18",
-      "pop-out": "M14 3h7v7 M21 3l-10 10 M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
+      "pop-out":
+        "M14 3h7v7 M21 3l-10 10 M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
       unpin: "M12 10l3-3 1-4 5 5-4 1-2 2 M14 16l-2 2-6-6 2-2 M9 15l-6 6 M3 3l18 18",
-      trash: "M3 6h18 M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2 M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14 M10 10v7 M14 10v7",
+      trash:
+        "M3 6h18 M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2 M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14 M10 10v7 M14 10v7",
     }[kind],
   );
   svg.append(path);
@@ -75,7 +78,21 @@ export function headerIcon(
 }
 
 export function cardIcon(
-  kind: "auction" | "verified" | "sale" | "history" | "friend" | "quest" | "trade" | "gift" | "lock" | "unknown" | "warning" | "card" | "art" | "check",
+  kind:
+    | "auction"
+    | "verified"
+    | "sale"
+    | "history"
+    | "friend"
+    | "quest"
+    | "trade"
+    | "gift"
+    | "lock"
+    | "unknown"
+    | "warning"
+    | "card"
+    | "art"
+    | "check",
   size = 14,
 ): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -95,8 +112,7 @@ export function cardIcon(
   path.setAttribute(
     "d",
     {
-      auction:
-        "M20 13 13 20a2 2 0 0 1-3 0l-8-8V3h9l9 8a2 2 0 0 1 0 2Z M7 7h.01",
+      auction: "M20 13 13 20a2 2 0 0 1-3 0l-8-8V3h9l9 8a2 2 0 0 1 0 2Z M7 7h.01",
       verified:
         "M23 12l-2.5 2.8.3 3.7-3.6.8-1.9 3.2-3.3-1.4-3.3 1.4-1.9-3.2-3.6-.8.3-3.7L1 12l2.5-2.8-.3-3.7 3.6-.8 1.9-3.2L12 2.9l3.3-1.4 1.9 3.2 3.6.8-.3 3.7Z",
       sale: "m14 13-8.5 8.5a2.12 2.12 0 0 1-3-3L11 10 M16 16l6-6 M8 8l6-6 M9 7l8 8 M21 11l-8-8",
@@ -125,10 +141,17 @@ export function auctionIcon(bids?: number) {
   svg.setAttribute("stroke-width", "0.8");
   const count = document.createElementNS("http://www.w3.org/2000/svg", "text");
   for (const [name, value] of Object.entries({
-    x: "12", y: "12", "text-anchor": "middle", "dominant-baseline": "central",
-    fill: "#64162a", stroke: "none", "font-family": "system-ui,sans-serif",
-    "font-size": bids > 9 ? "11" : "14", "font-weight": "700",
-  })) count.setAttribute(name, value);
+    x: "12",
+    y: "12",
+    "text-anchor": "middle",
+    "dominant-baseline": "central",
+    fill: "#64162a",
+    stroke: "none",
+    "font-family": "system-ui,sans-serif",
+    "font-size": bids > 9 ? "11" : "14",
+    "font-weight": "700",
+  }))
+    count.setAttribute(name, value);
   count.textContent = bids > 9 ? "9+" : String(bids);
   svg.append(count);
   return svg;
@@ -171,10 +194,7 @@ export function pinIcon(size = 16): SVGSVGElement {
   }))
     svg.setAttribute(key, value);
   const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute(
-    "d",
-    "M16 3 21 8 17 9 14 12 14 16 12 18 6 12 8 10 12 10 15 7Z M9 15 3 21",
-  );
+  path.setAttribute("d", "M16 3 21 8 17 9 14 12 14 16 12 18 6 12 8 10 12 10 15 7Z M9 15 3 21");
   svg.append(path);
   return svg;
 }

@@ -21,9 +21,8 @@ export function installTooltipWindow() {
     return result;
   }
   async function session(): Promise<TooltipWindowSession | undefined> {
-    return (await chrome.storage.session.get(WINDOW_SESSION))[
-      WINDOW_SESSION
-    ] as TooltipWindowSession | undefined;
+    return (await chrome.storage.session.get(WINDOW_SESSION))[WINDOW_SESSION] as
+      TooltipWindowSession | undefined;
   }
   async function notify(active: boolean) {
     const tabs = await chrome.tabs.query({ url: "https://kosmora.io/*" });
@@ -32,11 +31,7 @@ export function installTooltipWindow() {
     for (const tab of tabs)
       if (tab.id !== undefined)
         void chrome.tabs
-          .sendMessage(
-            tab.id,
-            { op: "tooltipWindowMode", active },
-            { frameId: 0 },
-          )
+          .sendMessage(tab.id, { op: "tooltipWindowMode", active }, { frameId: 0 })
           .catch(() => {});
   }
   async function clearSession() {
@@ -58,15 +53,13 @@ export function installTooltipWindow() {
   }
   async function checkOwner(state?: TooltipWindowSession) {
     if (state?.mode !== "pictureInPicture") return state;
-    if (await messageOwner(state.owner, "tooltipPipStatus").catch(() => false))
-      return state;
+    if (await messageOwner(state.owner, "tooltipPipStatus").catch(() => false)) return state;
     await clearSession();
   }
   chrome.tabs.onRemoved.addListener((id) => {
     void ordered(async () => {
       const state = await session();
-      if (state?.mode === "pictureInPicture" && state.owner.tabId === id)
-        await clearSession();
+      if (state?.mode === "pictureInPicture" && state.owner.tabId === id) await clearSession();
     });
   });
   // A navigating opener may be destroyed before its PiP pagehide message arrives.
@@ -75,8 +68,7 @@ export function installTooltipWindow() {
     if (change.status !== "complete") return;
     void ordered(async () => {
       const state = await session();
-      if (state?.mode === "pictureInPicture" && state.owner.tabId === id)
-        await checkOwner(state);
+      if (state?.mode === "pictureInPicture" && state.owner.tabId === id) await checkOwner(state);
     });
   });
   chrome.storage.local.onChanged.addListener((changes) => {
@@ -90,11 +82,7 @@ export function installTooltipWindow() {
       return;
     void ordered(async () => {
       const state = await session();
-      if (
-        !state ||
-        (settings.enablePopOuts &&
-          settings.popOutMode === (state.mode ?? "window"))
-      )
+      if (!state || (settings.enablePopOuts && settings.popOutMode === (state.mode ?? "window")))
         return;
       await closePopOut(state);
       await clearSession();
@@ -133,8 +121,7 @@ export function installTooltipWindow() {
   chrome.windows.onRemoved.addListener((id) => {
     void ordered(async () => {
       const state = await session();
-      if (state && state.mode !== "pictureInPicture" && state.windowId === id)
-        await clearSession();
+      if (state && state.mode !== "pictureInPicture" && state.windowId === id) await clearSession();
     });
   });
   chrome.windows.onBoundsChanged.addListener((win) => {
@@ -154,11 +141,9 @@ export function installTooltipWindow() {
     });
   });
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab)
-      return;
+    if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab) return;
     const game = sender.url?.startsWith("https://kosmora.io/");
-    const settingsPage =
-      sender.url?.split("#")[0] === chrome.runtime.getURL("options.html");
+    const settingsPage = sender.url?.split("#")[0] === chrome.runtime.getURL("options.html");
     const page = sender.url === chrome.runtime.getURL(WINDOW_PAGE);
     if (
       !(
@@ -170,15 +155,8 @@ export function installTooltipWindow() {
           "tooltipPipClosed",
         ].includes(msg?.op)
       ) &&
-      !(
-        settingsPage &&
-        ["tooltipWindowOpen", "tooltipPipClosed"].includes(msg?.op)
-      ) &&
-      !(
-        page &&
-        (msg?.op === "tooltipWindowFrame" ||
-          msg?.op === "tooltipWindowRemember")
-      )
+      !(settingsPage && ["tooltipWindowOpen", "tooltipPipClosed"].includes(msg?.op)) &&
+      !(page && (msg?.op === "tooltipWindowFrame" || msg?.op === "tooltipWindowRemember"))
     )
       return;
     const result = ordered(async () => {
@@ -194,11 +172,7 @@ export function installTooltipWindow() {
       }
       if (msg.op === "tooltipWindowStatus") return !!(await checkOwner(state));
       if (page) {
-        if (
-          !state ||
-          state.mode === "pictureInPicture" ||
-          state.windowId !== sender.tab!.windowId
-        )
+        if (!state || state.mode === "pictureInPicture" || state.windowId !== sender.tab!.windowId)
           return;
         if (!state.firstContentSize) {
           await rememberBounds(state, await chrome.windows.get(state.windowId));
@@ -210,12 +184,8 @@ export function installTooltipWindow() {
           chrome.windows.get(state.windowId),
           chrome.tabs.get(sender.tab!.id!),
         ]);
-        const frameWidth =
-          outer.width && tab.width ? Math.max(0, outer.width - tab.width) : 0;
-        const frameHeight =
-          outer.height && tab.height
-            ? Math.max(0, outer.height - tab.height)
-            : 0;
+        const frameWidth = outer.width && tab.width ? Math.max(0, outer.width - tab.width) : 0;
+        const frameHeight = outer.height && tab.height ? Math.max(0, outer.height - tab.height) : 0;
         // A user may already have resized the window before its page was ready.
         const stillOpening =
           outer.state === "normal" &&
@@ -254,21 +224,14 @@ export function installTooltipWindow() {
       const opening = !state;
       if (!state) {
         if (msg.op !== "tooltipWindowOpen") return false;
-        const saved = await chrome.storage.local.get([
-          SETTINGS_KEY,
-          WINDOW_SIZE,
-          WINDOW_SCALE,
-        ]);
+        const saved = await chrome.storage.local.get([SETTINGS_KEY, WINDOW_SIZE, WINDOW_SCALE]);
         const settings = parseSavedSettings(saved[SETTINGS_KEY]);
         if (
           !settingsPage &&
           (!settings.enablePopOuts ||
-            (settings.popOutMode === "pictureInPicture") !==
-              (typeof msg.instance === "string"))
+            (settings.popOutMode === "pictureInPicture") !== (typeof msg.instance === "string"))
         )
-          throw new Error(
-            "Pop-out settings have changed. Open the tooltip again.",
-          );
+          throw new Error("Pop-out settings have changed. Open the tooltip again.");
         const size = saved[WINDOW_SIZE] as
           | {
               width: number;
@@ -318,8 +281,7 @@ export function installTooltipWindow() {
             width: dimensions.width,
             height: dimensions.height,
           });
-          if (win?.id === undefined)
-            throw new Error("Browser did not create a window.");
+          if (win?.id === undefined) throw new Error("Browser did not create a window.");
           state = {
             windowId: win.id,
             source,
@@ -337,8 +299,7 @@ export function installTooltipWindow() {
         state.source = source;
       }
       try {
-        if (opening)
-          await chrome.storage.local.set({ [WINDOW_SCALE]: state.scale });
+        if (opening) await chrome.storage.local.set({ [WINDOW_SCALE]: state.scale });
         await chrome.storage.session.set({ [WINDOW_SESSION]: state });
       } catch (error) {
         if (opening && state.mode !== "pictureInPicture")

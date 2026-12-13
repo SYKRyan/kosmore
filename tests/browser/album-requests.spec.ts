@@ -14,18 +14,11 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
     channel: "chromium",
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    args: [
-      `--disable-extensions-except=${bundle}`,
-      `--load-extension=${bundle}`,
-    ],
+    args: [`--disable-extensions-except=${bundle}`, `--load-extension=${bundle}`],
   });
   try {
-    const worker =
-      context.serviceWorkers()[0] ??
-      (await context.waitForEvent("serviceworker"));
-    const version = await worker.evaluate(
-      () => chrome.runtime.getManifest().version,
-    );
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const version = await worker.evaluate(() => chrome.runtime.getManifest().version);
     const ids = Array.from({ length: count }, (_, i) => String(1000 + i));
     await worker.evaluate(
       async ({ ids, album }) => {
@@ -45,20 +38,22 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
               ];
             }),
         );
-        await navigator.locks.request("kosmore.settings", () => chrome.storage.local.set({
-          "kosmore.settings": {
-            schemaVersion: 1,
-            enabled: true,
-            hoverDelayMs: 100,
-            showSaleHistoryOverlay: false,
-            showActiveAuctionsOverlay: false,
-            showOnSaleOverlay: false,
-            showFriendInterestOverlay: false,
-            showQuestOverlay: false,
-            pinnedAlbums: { fixtureplayer: [album] },
-          },
-          "kosmore.albumMembership.fixtureplayer": evidence,
-        }));
+        await navigator.locks.request("kosmore.settings", () =>
+          chrome.storage.local.set({
+            "kosmore.settings": {
+              schemaVersion: 1,
+              enabled: true,
+              hoverDelayMs: 100,
+              showSaleHistoryOverlay: false,
+              showActiveAuctionsOverlay: false,
+              showOnSaleOverlay: false,
+              showFriendInterestOverlay: false,
+              showQuestOverlay: false,
+              pinnedAlbums: { fixtureplayer: [album] },
+            },
+            "kosmore.albumMembership.fixtureplayer": evidence,
+          }),
+        );
       },
       { ids, album: ALBUM_A },
     );
@@ -93,9 +88,7 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
       await page.evaluate(
         async ({ ids, check }) => {
           for (const [i, id] of ids.entries()) {
-            const anchor = document.querySelector<HTMLElement>(
-              `a[href="/card/${id}"] article`,
-            )!;
+            const anchor = document.querySelector<HTMLElement>(`a[href="/card/${id}"] article`)!;
             anchor.scrollIntoView({ block: "center" });
             const start = performance.now();
             for (;;) {
@@ -109,14 +102,8 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
               );
               await new Promise((done) => setTimeout(done, 130));
               const host = document.querySelector("#kosmore-root");
-              const tile =
-                host?.shadowRoot?.querySelector<HTMLButtonElement>(
-                  ".album-add",
-                );
-              if (
-                host?.getAttribute("aria-label") === "KosMore · Card " + id &&
-                tile
-              ) {
+              const tile = host?.shadowRoot?.querySelector<HTMLButtonElement>(".album-add");
+              if (host?.getAttribute("aria-label") === "KosMore · Card " + id && tile) {
                 if (check) {
                   const status = tile.querySelector("small")?.textContent;
                   const expected = [
@@ -127,19 +114,12 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
                     undefined,
                   ][i % 5];
                   if (status !== expected)
-                    throw Error(
-                      id + " status " + status + " expected " + expected,
-                    );
+                    throw Error(id + " status " + status + " expected " + expected);
                 }
                 break;
               }
               if (performance.now() - start > 5000)
-                throw Error(
-                  "Tooltip " +
-                    id +
-                    ": " +
-                    host?.shadowRoot?.textContent?.slice(-800),
-                );
+                throw Error("Tooltip " + id + ": " + host?.shadowRoot?.textContent?.slice(-800));
             }
           }
         },
@@ -148,12 +128,9 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
       const calls = requests.slice(start);
       return {
         total: calls.length,
-        membership: calls.filter((path) =>
-          path.startsWith("/api/albums?contains="),
-        ).length,
+        membership: calls.filter((path) => path.startsWith("/api/albums?contains=")).length,
         catalog: calls.filter((path) => path === "/api/albums").length,
-        ownership: calls.filter((path) => path.startsWith("/api/collection/"))
-          .length,
+        ownership: calls.filter((path) => path.startsWith("/api/collection/")).length,
       };
     }
     const page = await context.newPage();
@@ -175,8 +152,7 @@ test("pinned album request counts across card views, revisits, reloads and tabs"
     if (version !== "2.1.5") {
       expect(
         requests.filter(
-          (path) =>
-            path.includes("contains=") || path.startsWith("/api/collection/"),
+          (path) => path.includes("contains=") || path.startsWith("/api/collection/"),
         ),
       ).toEqual([]);
       expect(requests.filter((path) => path === "/api/albums")).toHaveLength(1);

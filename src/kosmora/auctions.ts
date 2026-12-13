@@ -1,14 +1,6 @@
 import { finishOf } from "../shared/sale-observations";
 import type { Finish } from "../shared/types";
-import {
-  amount,
-  count,
-  date,
-  object,
-  subjectId,
-  text,
-  uuid,
-} from "./contracts";
+import { amount, count, date, object, subjectId, text, uuid } from "./contracts";
 
 function listingPrice(value: unknown): string | undefined {
   try {
@@ -20,8 +12,7 @@ function listingPrice(value: unknown): string | undefined {
 
 export function parseAuctionPage(value: unknown, includePrices = true) {
   const page = object(value);
-  if (!Array.isArray(page.items))
-    throw new Error("Active auctions are unavailable.");
+  if (!Array.isArray(page.items)) throw new Error("Active auctions are unavailable.");
   return {
     items: page.items.map((value) => {
       const item = object(value);
@@ -36,18 +27,14 @@ export function parseAuctionPage(value: unknown, includePrices = true) {
         }),
         state: text(item.state),
         endsAt: date(item.endsAt),
-        price: includePrices
-          ? listingPrice(item.bestBid ?? item.startPrice)
-          : undefined,
+        price: includePrices ? listingPrice(item.bestBid ?? item.startPrice) : undefined,
       };
     }),
     nextOffset: page.nextOffset === null ? null : count(page.nextOffset),
   };
 }
 
-export type AuctionListing = ReturnType<
-  typeof parseAuctionPage
->["items"][number];
+export type AuctionListing = ReturnType<typeof parseAuctionPage>["items"][number];
 
 export async function activeAuctionSummary(
   id: string,
@@ -63,16 +50,11 @@ export async function activeAuctionSummary(
 }> {
   id = subjectId(id);
   if (!name.trim()) throw new Error("The card name is unavailable.");
-  const listings = new Map<
-    string,
-    ReturnType<typeof parseAuctionPage>["items"][number]
-  >();
+  const listings = new Map<string, ReturnType<typeof parseAuctionPage>["items"][number]>();
   let offset = 0;
   let found = false;
   const isActive = (item: AuctionListing, now: number) =>
-    item.subjectId === id &&
-    item.state === "open" &&
-    Date.parse(item.endsAt) > now;
+    item.subjectId === id && item.state === "open" && Date.parse(item.endsAt) > now;
   for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
     // Match the native Find at Market search, then filter by ID: names and
     // keywords alone can match other cards, and total includes those matches.
@@ -81,35 +63,24 @@ export async function activeAuctionSummary(
       sort: "ending",
       offset: String(offset),
     });
-    const page = parseAuctionPage(
-      await read(`/auctions?${query}`),
-      mode === "full",
-    );
+    const page = parseAuctionPage(await read(`/auctions?${query}`), mode === "full");
     const now = Date.now();
     if (!found && page.items.some((item) => isActive(item, now))) {
       found = true;
       onMatch?.();
     }
-    if (
-      found &&
-      (mode === "presence" || (mode === "observe" && !keepObserving()))
-    )
+    if (found && (mode === "presence" || (mode === "observe" && !keepObserving())))
       return { count: 1, listings: [] };
-    if (mode !== "presence")
-      for (const item of page.items) listings.set(item.id, item);
+    if (mode !== "presence") for (const item of page.items) listings.set(item.id, item);
     if (page.nextOffset === null) {
-      const active = [...listings.values()].filter((item) =>
-        isActive(item, now),
-      );
+      const active = [...listings.values()].filter((item) => isActive(item, now));
       if (mode !== "full") return { count: active.length, listings: active };
       // A hidden/malformed price must not turn a partial minimum into a claim
       // about the lowest price, or disable the independent auction count.
       const prices = active.map((item) => item.price);
       const lowestPrice =
         prices.length && prices.every((p) => p !== undefined)
-          ? prices.reduce((low, price) =>
-              BigInt(price!) < BigInt(low!) ? price : low,
-            )
+          ? prices.reduce((low, price) => (BigInt(price!) < BigInt(low!) ? price : low))
           : undefined;
       return {
         count: active.length,
@@ -121,9 +92,7 @@ export async function activeAuctionSummary(
       throw new Error("The market returned an unfamiliar result page.");
     offset = page.nextOffset;
   }
-  throw new Error(
-    "The market search is too broad to count all active auctions.",
-  );
+  throw new Error("The market search is too broad to count all active auctions.");
 }
 
 export async function countActiveAuctions(
@@ -142,12 +111,7 @@ export interface ObservedAuction {
   endsAt: number;
 }
 // Withdrawn listings never reached a buyer decision, so they do not count either way.
-const IGNORED_STATES = new Set([
-  "cancelled",
-  "canceled",
-  "withdrawn",
-  "removed",
-]);
+const IGNORED_STATES = new Set(["cancelled", "canceled", "withdrawn", "removed"]);
 
 function observedAuction(value: unknown): ObservedAuction | null {
   try {

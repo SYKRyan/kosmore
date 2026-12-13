@@ -1,8 +1,9 @@
+import manifest from "../public/manifest.json" with { type: "json" };
 import { build } from "vite";
 import { resolve } from "node:path";
 const watch = process.argv.includes("--watch");
 const examplePolicyMode = process.env.KOSMORE_EXAMPLE_POLICY_MODE ?? "first-use";
-if (!["always","first-use"].includes(examplePolicyMode))
+if (!["always", "first-use"].includes(examplePolicyMode))
   throw new Error("KOSMORE_EXAMPLE_POLICY_MODE must be always or first-use.");
 const common = {
   define: { __KOSMORE_EXAMPLE_POLICY_MODE__: JSON.stringify(examplePolicyMode) },
@@ -50,19 +51,27 @@ await build({
     lib: {
       entry: resolve("src/background.ts"),
       formats: ["es"],
-      fileName: () => "background.js",
+      fileName: () => manifest.background.service_worker,
     },
   },
 });
 await build({
   ...common,
-  build: { ...common.build, lib: {
-    entry: resolve("src/collection-entry.ts"), name: "KosMoreCollection",
-    formats: ["iife"], fileName: () => "collection.js",
-  } },
+  build: {
+    ...common.build,
+    lib: {
+      entry: resolve("src/collection-entry.ts"),
+      name: "KosMoreCollection",
+      formats: ["iife"],
+      fileName: () => "collection.js",
+    },
+  },
 });
 await build({
   ...common,
   publicDir: "public",
-  build: { ...common.build, rollupOptions: { input: [resolve("options.html"), resolve("tooltip.html")] } },
+  build: {
+    ...common.build,
+    rollupOptions: { input: [resolve("options.html"), resolve("tooltip.html")] },
+  },
 });

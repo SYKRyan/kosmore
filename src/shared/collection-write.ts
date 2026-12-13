@@ -22,13 +22,8 @@ export function sameView(a: unknown, b: unknown) {
 }
 // A selection in another tab can change while an editor is open. Only replace
 // fields edited here and reject concurrent edits to the same saved view.
-export function mergeViews(
-  base: ViewList,
-  edited: ViewList,
-  current: ViewList,
-): ViewList {
-  const byId = (views: CollectionView[]) =>
-    new Map(views.map((v) => [v.id, v]));
+export function mergeViews(base: ViewList, edited: ViewList, current: ViewList): ViewList {
+  const byId = (views: CollectionView[]) => new Map(views.map((v) => [v.id, v]));
   const before = byId(base.views),
     desired = byId(edited.views),
     live = byId(current.views);
@@ -51,25 +46,18 @@ export function mergeViews(
   const last = base.last === edited.last ? current.last : edited.last;
   return { views, last: views.some((v) => v.id === last) ? last : null };
 }
-export type ViewChange =
-  { pin: boolean } | { account: string; base: ViewList; edited: ViewList };
+export type ViewChange = { pin: boolean } | { account: string; base: ViewList; edited: ViewList };
 export function applyViewChange(settings: Settings, change: ViewChange) {
-  if (!settings.collectionViewsEnabled)
-    throw new Error("Collection Views is off.");
+  if (!settings.collectionViewsEnabled) throw new Error("Collection Views is off.");
   if ("pin" in change) {
-    if (typeof change.pin !== "boolean")
-      throw new Error("Invalid pin setting.");
+    if (typeof change.pin !== "boolean") throw new Error("Invalid pin setting.");
     settings.collectionViewsPinned = change.pin;
     return;
   }
   const key = change.account;
   const base = readCollections({ [key]: change.base }, true)[key];
   const edited = readCollections({ [key]: change.edited }, true)[key];
-  const list = mergeViews(
-    base,
-    edited,
-    accountViews(settings.collectionViews, key),
-  );
+  const list = mergeViews(base, edited, accountViews(settings.collectionViews, key));
   settings.collectionViews = { ...settings.collectionViews, [key]: list };
   const conflict = viewConflict(settings);
   if (conflict) throw new Error(conflict);
@@ -79,6 +67,5 @@ export async function saveViewChange(change: ViewChange) {
     op: "collectionViewChange",
     change,
   });
-  if (!response?.ok)
-    throw new Error(response?.error ?? "Could not save the Collection View.");
+  if (!response?.ok) throw new Error(response?.error ?? "Could not save the Collection View.");
 }

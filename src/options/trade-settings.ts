@@ -93,8 +93,7 @@ export class TradeSettings {
         "Always show saved notes as a read-only block above Possible Interest. You can also pin or unpin from the notes header.",
       ],
     ] as const) {
-      const nested =
-        field === "tradeRaritySymbols" || field === "tradeNotesPinned";
+      const nested = field === "tradeRaritySymbols" || field === "tradeNotesPinned";
       const input = el("input"),
         label = el("label", "label settings-toggle", title),
         row = el("div", `row${nested ? " settings-subsetting" : ""}`);
@@ -135,28 +134,21 @@ export class TradeSettings {
     }
   }
   private dependencies() {
-    this.inputs.find((i) => i.field === "tradeRaritySymbols")!.input.disabled =
-      !this.inputs.find((i) => i.field === "showTradePossibleInterest")!.input
-        .checked;
-    const notes = this.inputs.find((i) => i.field === "showTradeNotes")!.input
-      .checked;
-    this.inputs.find((i) => i.field === "tradeNotesPinned")!.input.disabled =
-      !notes;
+    this.inputs.find((i) => i.field === "tradeRaritySymbols")!.input.disabled = !this.inputs.find(
+      (i) => i.field === "showTradePossibleInterest",
+    )!.input.checked;
+    const notes = this.inputs.find((i) => i.field === "showTradeNotes")!.input.checked;
+    this.inputs.find((i) => i.field === "tradeNotesPinned")!.input.disabled = !notes;
     for (const { input } of this.numberInputs) input.disabled = !notes;
   }
   render(settings: Settings) {
     for (const { field, input } of this.inputs) input.checked = settings[field];
-    for (const { field, input } of this.numberInputs)
-      input.value = String(settings[field]);
+    for (const { field, input } of this.numberInputs) input.value = String(settings[field]);
     this.dependencies();
   }
   validate(settings: Settings) {
     for (const [field, title, , min, max] of TRADE_NOTES_NUMBERS)
-      if (
-        !Number.isInteger(settings[field]) ||
-        settings[field] < min ||
-        settings[field] > max
-      ) {
+      if (!Number.isInteger(settings[field]) || settings[field] < min || settings[field] > max) {
         this.numberInputs.find((item) => item.field === field)!.input.focus();
         return `Choose a ${title.toLowerCase()} from ${min.toLocaleString()} to ${max.toLocaleString()}.`;
       }

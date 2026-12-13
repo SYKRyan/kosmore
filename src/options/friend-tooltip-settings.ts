@@ -75,16 +75,11 @@ export class FriendTooltipSettings {
     }
   }
   render(settings: Settings) {
-    for (const { field, input } of this.inputs)
-      input.value = String(settings[field]);
+    for (const { field, input } of this.inputs) input.value = String(settings[field]);
   }
   validate(settings: Settings) {
     for (const [field, title, , min, max] of FRIEND_TOOLTIP_NUMBERS)
-      if (
-        !Number.isInteger(settings[field]) ||
-        settings[field] < min ||
-        settings[field] > max
-      ) {
+      if (!Number.isInteger(settings[field]) || settings[field] < min || settings[field] > max) {
         this.inputs.find((item) => item.field === field)!.input.focus();
         return `Choose a ${title.toLowerCase()} from ${min.toLocaleString()} to ${max.toLocaleString()}.`;
       }

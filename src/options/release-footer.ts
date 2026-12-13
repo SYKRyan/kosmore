@@ -72,9 +72,10 @@ export function settingsReleaseControls() {
     const tag = state.tag;
     status.replaceChildren();
     if (state.failed) {
-      check.title = state.retryAt && state.retryAt > Date.now()
-        ? "Try again after " + new Date(state.retryAt).toLocaleString()
-        : "Couldn’t check for updates. Try again.";
+      check.title =
+        state.retryAt && state.retryAt > Date.now()
+          ? "Try again after " + new Date(state.retryAt).toLocaleString()
+          : "Couldn’t check for updates. Try again.";
       return;
     }
     setLabel("Check for updates");
@@ -95,11 +96,7 @@ export function settingsReleaseControls() {
   const footer = el("footer", "bottom");
   footer.append(
     footerView.host,
-    el(
-      "p",
-      "",
-      "Settings stay in this browser. Card and market data come from Kosmora.",
-    ),
+    el("p", "", "Settings stay in this browser. Card and market data come from Kosmora."),
   );
   return { header: headerView.host, footer };
 }

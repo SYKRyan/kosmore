@@ -2,11 +2,7 @@ import { beforeEach, expect, it } from "vitest";
 import { profilePlayer } from "../../src/kosmora/profile";
 import { profileFixture } from "../fixtures/profile";
 import { defaults, parseSettings } from "../../src/shared/settings";
-import {
-  createBackup,
-  parseBackup,
-  serializeBackup,
-} from "../../src/shared/backup";
+import { createBackup, parseBackup, serializeBackup } from "../../src/shared/backup";
 
 beforeEach(() => {
   history.replaceState(null, "", "/u/batu");
@@ -22,12 +18,7 @@ it("binds a rendered profile to its route and account hint", () => {
   expect(profilePlayer()?.key).toBe("batu");
 });
 it("rejects missing, hidden, stale and non-profile identities", () => {
-  for (const route of [
-    "/social?f=batu",
-    "/u/OtherPlayer",
-    "/u/batu/collection",
-    "/u/bad-handle",
-  ]) {
+  for (const route of ["/social?f=batu", "/u/OtherPlayer", "/u/batu/collection", "/u/bad-handle"]) {
     history.replaceState(null, "", route);
     expect(profilePlayer()).toBeNull();
   }

@@ -31,11 +31,7 @@ export function publishCollectionSelection(account: string, id: string | null) {
 }
 function selectedView(global: Settings) {
   const active = context.kosmoreCollectionSelection;
-  if (
-    !active ||
-    !global.collectionViewsEnabled ||
-    !/^\/collection\/?$/.test(location.pathname)
-  )
+  if (!active || !global.collectionViewsEnabled || !/^\/collection\/?$/.test(location.pathname))
     return;
   const view = accountViews(global.collectionViews, active.account).views.find(
     (v) => v.enabled && v.id === active.id,
@@ -44,8 +40,7 @@ function selectedView(global: Settings) {
 }
 export function tooltipLayoutTarget(global: Settings) {
   const selected = selectedView(global);
-  if (selected?.view.tooltip?.enabled)
-    return { account: selected.account, id: selected.view.id };
+  if (selected?.view.tooltip?.enabled) return { account: selected.account, id: selected.view.id };
 }
 export function settingsWithViewOverrides(global: Settings): Settings {
   const view = selectedView(global)?.view;

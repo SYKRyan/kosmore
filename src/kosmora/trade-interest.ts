@@ -1,13 +1,6 @@
 import { count, object, subjectId, text, uuid } from "./contracts";
 
-export const RARITIES = [
-  "Common",
-  "Uncommon",
-  "Rare",
-  "Epic",
-  "Legendary",
-  "Mythic",
-] as const;
+export const RARITIES = ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"] as const;
 export type Rarity = (typeof RARITIES)[number];
 export type InterestCounts = Record<Rarity, number>;
 export interface InterestEntry {
@@ -20,15 +13,13 @@ export interface InterestEntry {
 // Its usable count excludes locked copies; available excludes copies on sale/hold.
 export function parseInterestPage(value: unknown) {
   const data = object(value);
-  if (!Array.isArray(data.items))
-    throw new Error("Your collection is unavailable.");
+  if (!Array.isArray(data.items)) throw new Error("Your collection is unavailable.");
   const items = data.items.map((value): InterestEntry => {
     const item = object(value),
       card = object(item.card),
       id = subjectId(card.subjectId);
     const rarity = text(card.rarity) as Rarity;
-    if (!RARITIES.includes(rarity))
-      throw new Error("An unfamiliar card rarity was returned.");
+    if (!RARITIES.includes(rarity)) throw new Error("An unfamiliar card rarity was returned.");
     const key =
       item.oneCopy === true
         ? `${id}.c${uuid(item.copy)}`
@@ -44,17 +35,12 @@ export function parseInterestPage(value: unknown) {
 }
 
 export function interestCounts(entries: InterestEntry[]): InterestCounts {
-  const counts = Object.fromEntries(
-    RARITIES.map((r) => [r, 0]),
-  ) as InterestCounts;
+  const counts = Object.fromEntries(RARITIES.map((r) => [r, 0])) as InterestCounts;
   const seen = new Map<string, InterestEntry>();
   for (const entry of entries) {
     const previous = seen.get(entry.key);
     if (previous) {
-      if (
-        previous.rarity !== entry.rarity ||
-        previous.quantity !== entry.quantity
-      )
+      if (previous.rarity !== entry.rarity || previous.quantity !== entry.quantity)
         throw new Error("Your collection changed while counting. Try again.");
       continue;
     }
@@ -96,8 +82,7 @@ export function interestQuery(path: string) {
     params.get("status") !== "available" ||
     params.get("sendable") !== "1" ||
     [...params.keys()].some(
-      (key) =>
-        !ownPickerFilters.includes(key) || params.getAll(key).length !== 1,
+      (key) => !ownPickerFilters.includes(key) || params.getAll(key).length !== 1,
     )
   )
     return;
@@ -112,9 +97,7 @@ export function wholeFamilyPages(scopes: InterestPages[]) {
     .filter(
       (scope) =>
         Object.hasOwn(scope.pages, "c:") &&
-        [...new URLSearchParams(scope.query).keys()].every((key) =>
-          allowed.includes(key),
-        ),
+        [...new URLSearchParams(scope.query).keys()].every((key) => allowed.includes(key)),
     )
     .sort((a, b) => b.pages["c:"].at - a.pages["c:"].at)[0];
 }
@@ -131,8 +114,7 @@ export function addInterestPage(
   const key = "c:" + cursor;
   if (pages[key] && pages[key].at > incoming.at) return previous;
   if (!cursor) {
-    for (const [k, item] of Object.entries(pages))
-      if (item.at <= incoming.at) delete pages[k];
+    for (const [k, item] of Object.entries(pages)) if (item.at <= incoming.at) delete pages[k];
   }
   pages[key] = incoming;
   return { query, pages };

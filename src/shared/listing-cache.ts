@@ -1,7 +1,4 @@
-import {
-  validRecordedListing,
-  type RecordedListing,
-} from "../kosmora/listing-capture";
+import { validRecordedListing, type RecordedListing } from "../kosmora/listing-capture";
 import {
   applyListingMetadata,
   initialListingLimits,
@@ -31,10 +28,7 @@ import {
 export const LISTING_PRICE_KEY = "kosmore.myListingPrices";
 export const LISTING_SESSION_PREFIX = "kosmore.listingHistory.";
 export type HistoryMode = "more" | "refresh";
-export type ListingReader = (
-  limits: ListingLimits,
-  signal: AbortSignal,
-) => Promise<ListingBatch>;
+export type ListingReader = (limits: ListingLimits, signal: AbortSignal) => Promise<ListingBatch>;
 interface Store {
   get(key: string | string[] | null): Promise<Record<string, unknown>>;
   set(data: Record<string, unknown>): Promise<void>;
@@ -54,22 +48,15 @@ interface Pending {
   readers: Map<ListingReader, number>;
   promise: Promise<ListingBatch>;
 }
-const fresh = (time: number) =>
-  time > 0 && Date.now() - time < LISTING_FRESH_MS;
+const fresh = (time: number) => time > 0 && Date.now() - time < LISTING_FRESH_MS;
 const covers = (batch: ListingBatch, limits: ListingLimits) =>
   LISTING_GROUPS.every(
-    (group) =>
-      batch.counts[group] >= batch.totals[group] ||
-      batch.limits[group] >= limits[group],
+    (group) => batch.counts[group] >= batch.totals[group] || batch.limits[group] >= limits[group],
   );
-const abortError = () =>
-  new DOMException("Listing lookup canceled.", "AbortError");
+const abortError = () => new DOMException("Listing lookup canceled.", "AbortError");
 
 /** The list is stored in newest-known order, with the proven latest row first. */
-function mergeServerRows(
-  previous: TrackedListing[],
-  incoming: TrackedListing[],
-) {
+function mergeServerRows(previous: TrackedListing[], incoming: TrackedListing[]) {
   const byId = new Map(incoming.map((row) => [row.id, row]));
   const saved = new Map(previous.map((row) => [row.id, row]));
   const before = new Map<string, TrackedListing[]>();
@@ -85,8 +72,7 @@ function mergeServerRows(
   for (const row of incoming) {
     for (const earlier of before.get(row.id) ?? []) merged.push(earlier);
     const known = saved.get(row.id);
-    const settled =
-      known && (known.group === "sold" || known.group === "unsold");
+    const settled = known && (known.group === "sold" || known.group === "unsold");
     merged.push({
       ...known,
       ...row,
@@ -107,9 +93,7 @@ export class ListingCacheService {
   private writes: Promise<unknown> = Promise.resolve();
   private pending = new Map<string, Pending>();
   private epochs = new Map<string, number>();
-  private legacyIndex?: Promise<
-    { entries?: Record<string, unknown> } | undefined
-  >;
+  private legacyIndex?: Promise<{ entries?: Record<string, unknown> } | undefined>;
   constructor(
     private local: Store,
     private session: Store,
@@ -125,15 +109,18 @@ export class ListingCacheService {
   updateSaleStatus(
     account: string,
     changes: SaleChange[],
-    identities: (Pick<PersonalListing, "id" | "subjectId" | "copyId"> & { finish?: PersonalListing["finish"] })[] = [],
+    identities: (Pick<PersonalListing, "id" | "subjectId" | "copyId"> & {
+      finish?: PersonalListing["finish"];
+    })[] = [],
     observed?: ListedCopies & { subjectId: string },
   ) {
     return this.write(async () => {
       const key = saleStatusKey(account);
-      const previous = (await this.local.get(key))[key] as
-        SaleStatusCache | undefined;
+      const previous = (await this.local.get(key))[key] as SaleStatusCache | undefined;
       if (!previous && !changes.length && !observed?.auctionIds.length) return;
-      const unresolved = new Set(changes.filter(row => !row.subjectId || !row.finish).map(row => row.auctionId));
+      const unresolved = new Set(
+        changes.filter((row) => !row.subjectId || !row.finish).map((row) => row.auctionId),
+      );
       const known = [...identities];
       if (unresolved.size) {
         for (const [subjectId, copies] of Object.entries(previous?.copies ?? {}))
@@ -141,15 +128,19 @@ export class ListingCacheService {
             if (unresolved.has(id)) known.push({ id, subjectId, finish: copies.finishes?.[id] });
       }
       const auctions = updateSaleChanges(previous?.changes ?? {}, changes, known);
-      const subjects = new Set(
-        Object.values(auctions).map((row) => row.subjectId),
-      );
+      const subjects = new Set(Object.values(auctions).map((row) => row.subjectId));
       const copies = { ...previous?.copies };
       for (const [id, snapshot] of Object.entries(copies))
-        if (!subjects.has(id) && (!snapshot.auctionIds.length || snapshot.at < Date.now() - 86400000)) delete copies[id];
+        if (
+          !subjects.has(id) &&
+          (!snapshot.auctionIds.length || snapshot.at < Date.now() - 86400000)
+        )
+          delete copies[id];
       if (
         observed &&
-        (subjects.has(observed.subjectId) || observed.auctionIds.length || previous?.copies[observed.subjectId]) &&
+        (subjects.has(observed.subjectId) ||
+          observed.auctionIds.length ||
+          previous?.copies[observed.subjectId]) &&
         observed.at >= (copies[observed.subjectId]?.at ?? 0)
       )
         copies[observed.subjectId] = {
@@ -158,8 +149,7 @@ export class ListingCacheService {
           finishes: observed.finishes,
         };
       const next = { changes: auctions, copies };
-      if (JSON.stringify(previous) !== JSON.stringify(next))
-        await this.local.set({ [key]: next });
+      if (JSON.stringify(previous) !== JSON.stringify(next)) await this.local.set({ [key]: next });
       return auctions;
     });
   }
@@ -188,11 +178,7 @@ export class ListingCacheService {
     ) {
       const { id, startPrice, submittedAt, copyId } = previous.latest;
       state.listings.push({ id, startPrice, submittedAt, copyId });
-      if (
-        previous.verifiedId &&
-        previous.verifiedId !== id &&
-        previous.verifiedPrice
-      )
+      if (previous.verifiedId && previous.verifiedId !== id && previous.verifiedPrice)
         state.listings.unshift({
           id: previous.verifiedId,
           startPrice: previous.verifiedPrice,
@@ -200,10 +186,7 @@ export class ListingCacheService {
       state.checkedAt = previous.reconciledAt ?? 0;
     } else {
       const entry = legacy as { listing?: unknown } | undefined;
-      if (
-        validPersonalListing(entry?.listing) &&
-        entry.listing.subjectId === subject
-      )
+      if (validPersonalListing(entry?.listing) && entry.listing.subjectId === subject)
         state.listings.push(this.serverRow(entry.listing));
     }
     return state;
@@ -215,9 +198,7 @@ export class ListingCacheService {
       ? await (this.legacyIndex ??= this.local
           .get(LISTING_PRICE_KEY)
           .then(
-            (data) =>
-              data[LISTING_PRICE_KEY] as
-                { entries?: Record<string, unknown> } | undefined,
+            (data) => data[LISTING_PRICE_KEY] as { entries?: Record<string, unknown> } | undefined,
           )
           .catch(() => {
             this.legacyIndex = undefined;
@@ -225,17 +206,10 @@ export class ListingCacheService {
           }))
       : undefined;
     return subjects.map((subject, i) =>
-      this.decode(
-        data[keys[i]],
-        legacy?.entries?.[`${account}:${subject}`],
-        subject,
-      ),
+      this.decode(data[keys[i]], legacy?.entries?.[`${account}:${subject}`], subject),
     );
   }
-  async tracked(
-    account: string,
-    subject: string,
-  ): Promise<TrackedListingHistory> {
+  async tracked(account: string, subject: string): Promise<TrackedListingHistory> {
     await this.writes;
     const [state] = await this.readTracked(account, [subject]);
     return { listings: state.listings, hasMore: state.hasMore };
@@ -306,9 +280,7 @@ export class ListingCacheService {
       for (const [i, subject] of subjects.entries()) {
         const state = states[i],
           rows = [...state.listings];
-        for (const { id, startPrice, submittedAt, copyId } of groups.get(
-          subject,
-        )!) {
+        for (const { id, startPrice, submittedAt, copyId } of groups.get(subject)!) {
           const existing = rows.findIndex((row) => row.id === id);
           if (existing >= 0) {
             rows[existing] = {
@@ -320,8 +292,7 @@ export class ListingCacheService {
           }
           const newer = submittedAt > (rows[0]?.submittedAt ?? state.checkedAt);
           const index = rows.findIndex(
-            (row) =>
-              row.submittedAt !== undefined && row.submittedAt < submittedAt,
+            (row) => row.submittedAt !== undefined && row.submittedAt < submittedAt,
           );
           rows.splice(newer ? 0 : index > 0 ? index : rows.length, 0, {
             id,
@@ -342,13 +313,7 @@ export class ListingCacheService {
       group.push(row);
       groups.set(row.subjectId, group);
     }
-    await this.importRows(
-      account,
-      groups,
-      Date.now(),
-      false,
-      new AbortController().signal,
-    );
+    await this.importRows(account, groups, Date.now(), false, new AbortController().signal);
   }
   private async importRows(
     account: string,
@@ -407,8 +372,7 @@ export class ListingCacheService {
           sold: LISTING_REFRESH_WINDOW,
           unsold: LISTING_REFRESH_WINDOW,
         }
-      : (requested ??
-        (usable ? nextListingLimits(usable) : initialListingLimits()));
+      : (requested ?? (usable ? nextListingLimits(usable) : initialListingLimits()));
     const batch = await this.ensure(
       account,
       limits,
@@ -419,22 +383,15 @@ export class ListingCacheService {
     if (
       refresh &&
       LISTING_GROUPS.some(
-        (group) =>
-          batch.counts[group] <
-          Math.min(batch.totals[group], LISTING_REFRESH_WINDOW),
+        (group) => batch.counts[group] < Math.min(batch.totals[group], LISTING_REFRESH_WINDOW),
       )
     )
-      throw new Error(
-        "Your listing history stopped before the newest auctions were returned.",
-      );
+      throw new Error("Your listing history stopped before the newest auctions were returned.");
     const groups = new Map<string, PersonalListing[]>();
     const complete =
-      listingComplete(batch) &&
-      (!refresh || batch.listings.length <= LISTING_REFRESH_WINDOW);
+      listingComplete(batch) && (!refresh || batch.listings.length <= LISTING_REFRESH_WINDOW);
     groups.set(subject, []);
-    const window = refresh
-      ? batch.listings.slice(0, LISTING_REFRESH_WINDOW)
-      : batch.listings;
+    const window = refresh ? batch.listings.slice(0, LISTING_REFRESH_WINDOW) : batch.listings;
     for (const row of window) {
       if (!refresh && row.subjectId !== subject) continue;
       const rows = groups.get(row.subjectId) ?? [];
@@ -467,9 +424,7 @@ export class ListingCacheService {
       // Normalized snapshots only. Evict old accounts before approaching session storage's quota.
       const data = await this.session.get(null);
       const key = LISTING_SESSION_PREFIX + account;
-      const keys = Object.keys(data).filter((key) =>
-        key.startsWith(LISTING_SESSION_PREFIX),
-      );
+      const keys = Object.keys(data).filter((key) => key.startsWith(LISTING_SESSION_PREFIX));
       let bytes = JSON.stringify(batch).length * 2;
       if (bytes > 6_000_000) return; // Large results remain usable by the current consumers.
       const victims = keys
@@ -479,10 +434,7 @@ export class ListingCacheService {
             Number((data[a] as ListingBatch)?.fetchedAt ?? 0) -
             Number((data[b] as ListingBatch)?.fetchedAt ?? 0),
         );
-      bytes += victims.reduce(
-        (sum, k) => sum + JSON.stringify(data[k]).length * 2,
-        0,
-      );
+      bytes += victims.reduce((sum, k) => sum + JSON.stringify(data[k]).length * 2, 0);
       const remove: string[] = [];
       while (bytes > 6_000_000 && victims.length) {
         const k = victims.shift()!;
@@ -534,13 +486,9 @@ export class ListingCacheService {
           const attempted = new Set<ListingReader>();
           let result: ListingBatch | undefined;
           for (;;) {
-            const transport = [...active.readers.keys()].find(
-              (reader) => !attempted.has(reader),
-            );
+            const transport = [...active.readers.keys()].find((reader) => !attempted.has(reader));
             if (!transport)
-              throw new Error(
-                "The game tab closed during the listing lookup. Try again.",
-              );
+              throw new Error("The game tab closed during the listing lookup. Try again.");
             attempted.add(transport);
             try {
               result = await transport(active.limits, active.controller.signal);
@@ -548,9 +496,7 @@ export class ListingCacheService {
             } catch (error) {
               if (
                 active.controller.signal.aborted ||
-                !/Receiving end|port closed|tab.*closed|No tab/i.test(
-                  String(error),
-                )
+                !/Receiving end|port closed|tab.*closed|No tab/i.test(String(error))
               )
                 throw error;
             }
@@ -569,16 +515,13 @@ export class ListingCacheService {
                 result.counts[group] <= previous.counts[group] &&
                 result.counts[group] < result.totals[group]
               )
-                throw new Error(
-                  "Your listing history stopped before all auctions were returned.",
-                );
+                throw new Error("Your listing history stopped before all auctions were returned.");
             }
           await this.saveBatch(account, result, epoch);
           return result;
         });
         const cleanup = () => {
-          if (this.pending.get(account) === active)
-            this.pending.delete(account);
+          if (this.pending.get(account) === active) this.pending.delete(account);
         };
         void active.promise.then(cleanup, cleanup);
       } else if (!job.started)
@@ -590,11 +533,7 @@ export class ListingCacheService {
       force = false;
     }
   }
-  private consume(
-    job: Pending,
-    read: ListingReader,
-    signal: AbortSignal,
-  ): Promise<ListingBatch> {
+  private consume(job: Pending, read: ListingReader, signal: AbortSignal): Promise<ListingBatch> {
     job.users++;
     job.readers.set(read, (job.readers.get(read) ?? 0) + 1);
     return new Promise((resolve, reject) => {

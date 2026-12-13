@@ -122,9 +122,7 @@ function values(): StoredValues {
         .map((entry, index) => ({ ...entry, enabled: index !== 0 })),
     },
     [MARKET_FINISHES_KEY]: ["veil"],
-    "kosmore.friend.player.absentfriend": reminder(
-      "Gift ideas: 星\nKeep punctuation, please.",
-    ),
+    "kosmore.friend.player.absentfriend": reminder("Gift ideas: 星\nKeep punctuation, please."),
     "kosmore.friend.other.batu": reminder("Other account", []),
     "kosmore.cardNotes.player.42": note("Northern lights 🌌\nSecond line"),
     "kosmore.cardNotes.other.99": note("Other account's note"),
@@ -158,15 +156,14 @@ it("round-trips every saved setting and account's notes without session state or
   expect(serializeBackup(exported)).not.toContain("kosmore.popup");
   const destination = memory();
   await applyImport(prepareImport(exported, "merge", {}), destination.storage);
-  expect(
-    createBackup(destination.data(), "0.2.2", new Date(exported.exportedAt)),
-  ).toEqual(exported);
+  expect(createBackup(destination.data(), "0.2.2", new Date(exported.exportedAt))).toEqual(
+    exported,
+  );
   expect(destination.data()["kosmore.friend.player.absentfriend"]).toEqual(
     source["kosmore.friend.player.absentfriend"],
   );
   expect(
-    (destination.data()[SETTINGS_KEY] as ReturnType<typeof defaults>)
-      .pinnedAlbums.player,
+    (destination.data()[SETTINGS_KEY] as ReturnType<typeof defaults>).pinnedAlbums.player,
   ).toEqual([ALBUM_B, ALBUM_A]);
 });
 it("exports usable defaults from a new installation and names files by local time", () => {
@@ -181,15 +178,30 @@ it("restores ordered pricing policies and rules and merges policies by ID", asyn
   const shared = { id: "shared", name: "Old", isDefault: false, rules: [] };
   const source = backup();
   source.settings.salesPricingPolicies = [
-    { ...shared, name: "Updated", description:"Use for shiny cards.", minimums: {FullArt: 250000, Rare: 12.5}, rules: [
-      { id: "second", name: "Floor", enabled: false },
-      { id: "first", name: "Median", description:"Use the median.\nStop after this rule.", enabled: true, stopProcessing:true, expression:{version:1,source:"return Card.Median;"} },
-    ] },
+    {
+      ...shared,
+      name: "Updated",
+      description: "Use for shiny cards.",
+      minimums: { FullArt: 250000, Rare: 12.5 },
+      rules: [
+        { id: "second", name: "Floor", enabled: false },
+        {
+          id: "first",
+          name: "Median",
+          description: "Use the median.\nStop after this rule.",
+          enabled: true,
+          stopProcessing: true,
+          expression: { version: 1, source: "return Card.Median;" },
+        },
+      ],
+    },
     { ...local, id: "incoming", name: "Imported" },
   ];
   const imported = parseBackup(serializeBackup(source));
   for (const mode of ["merge", "replace"] as const) {
-    const dest = memory({ [SETTINGS_KEY]: { ...defaults(), salesPricingPolicies: [local, shared] } });
+    const dest = memory({
+      [SETTINGS_KEY]: { ...defaults(), salesPricingPolicies: [local, shared] },
+    });
     const prepared = prepareImport(imported, mode, dest.data());
     expect(prepared.preview.pricingPolicies).toBe(2);
     await applyImport(prepared, dest.storage);
@@ -208,7 +220,13 @@ it("keeps local pricing when merging a pre-policy backup and honors Replace", as
   const imported = parseBackup(JSON.stringify(legacy));
   const local = [{ id: "local", name: "Local", isDefault: true, rules: [] }];
   for (const mode of ["merge", "replace"] as const) {
-    const dest = memory({ [SETTINGS_KEY]: { ...defaults(), salesCustomPricingEnabled: false, salesPricingPolicies: local } });
+    const dest = memory({
+      [SETTINGS_KEY]: {
+        ...defaults(),
+        salesCustomPricingEnabled: false,
+        salesPricingPolicies: local,
+      },
+    });
     const prepared = prepareImport(imported, mode, dest.data());
     expect(prepared.preview.pricingPolicies).toBe(0);
     await applyImport(prepared, dest.storage);
@@ -277,27 +295,36 @@ it("imports pre-tooltip-hotkey backups without changing existing shortcut groups
       hoverTooltipHotkeysEnabled: true,
     });
   }
-  expect(parseBackup(serializeBackup(source)).settings).toEqual(
-    source.settings,
-  );
+  expect(parseBackup(serializeBackup(source)).settings).toEqual(source.settings);
 });
 
-it.each(["merge", "replace"] as const)("imports legacy Pack Spree settings in %s mode and omits them from exports", async mode => {
-  const source = backup();
-  for (const enabled of [true, false]) {
-    const settings = { ...source.settings, showPackSpreeButton: enabled,
-      packOpeningHotkeys: { ...source.settings.packOpeningHotkeys,
-        openTen: { code: "KeyB", ctrl: false, alt: false, shift: false, meta: false } } };
-    const old = { ...source, extensionVersion: "2.0.66", settings };
-    const current = { ...values(), [SETTINGS_KEY]: settings };
-    const destination = memory(current);
-    const imported = parseBackup(JSON.stringify(old));
-    await applyImport(prepareImport(imported, mode, current), destination.storage);
-    expect(destination.data()[SETTINGS_KEY]).toEqual(source.settings);
-    expect(createBackup(current, "2.0.67").settings).toEqual(source.settings);
-    expect(parseBackup(serializeBackup(imported))).toEqual({ ...source, extensionVersion: old.extensionVersion });
-  }
-});
+it.each(["merge", "replace"] as const)(
+  "imports legacy Pack Spree settings in %s mode and omits them from exports",
+  async (mode) => {
+    const source = backup();
+    for (const enabled of [true, false]) {
+      const settings = {
+        ...source.settings,
+        showPackSpreeButton: enabled,
+        packOpeningHotkeys: {
+          ...source.settings.packOpeningHotkeys,
+          openTen: { code: "KeyB", ctrl: false, alt: false, shift: false, meta: false },
+        },
+      };
+      const old = { ...source, extensionVersion: "2.0.66", settings };
+      const current = { ...values(), [SETTINGS_KEY]: settings };
+      const destination = memory(current);
+      const imported = parseBackup(JSON.stringify(old));
+      await applyImport(prepareImport(imported, mode, current), destination.storage);
+      expect(destination.data()[SETTINGS_KEY]).toEqual(source.settings);
+      expect(createBackup(current, "2.0.67").settings).toEqual(source.settings);
+      expect(parseBackup(serializeBackup(imported))).toEqual({
+        ...source,
+        extensionVersion: old.extensionVersion,
+      });
+    }
+  },
+);
 
 it("imports older family settings and round-trips independent family impact choices", async () => {
   for (const mode of ["merge", "replace"] as const) {
@@ -404,9 +431,7 @@ it("merges imported preferences and whole records while retaining destination-on
       popupWidth: 700,
       pinnedAlbums: { player: [ALBUM_A], destination: [ALBUM_A] },
     },
-    "kosmore.friend.player.absentfriend": reminder("Destination notes", [
-      "Astronomy",
-    ]),
+    "kosmore.friend.player.absentfriend": reminder("Destination notes", ["Astronomy"]),
     "kosmore.friend.player.extra": reminder("Keep me"),
     "kosmore.cardNotes.player.123": note("Destination only"),
   };
@@ -419,9 +444,7 @@ it("merges imported preferences and whole records while retaining destination-on
   expect(prepared.preview.overwritten).toBeGreaterThan(0);
   await applyImport(prepared, h.storage);
   expect(h.data()["kosmore.friend.player.extra"]).toEqual(reminder("Keep me"));
-  expect(h.data()["kosmore.cardNotes.player.123"]).toEqual(
-    note("Destination only"),
-  );
+  expect(h.data()["kosmore.cardNotes.player.123"]).toEqual(note("Destination only"));
   expect(
     h.data()[
       `kosmore.friend.${imported.friendReminders[0].account}.${imported.friendReminders[0].friend}`
@@ -458,16 +481,14 @@ it("replaces only supported settings and notes, preserving unrelated and session
   expect(h.data()["kosmore.cardNotes.destination.123"]).toBeUndefined();
   expect(h.data()["unrelated.key"]).toEqual(current["unrelated.key"]);
   expect(h.data()["kosmore.popup.123"]).toEqual(current["kosmore.popup.123"]);
-  expect(
-    (h.data()[SETTINGS_KEY] as ReturnType<typeof defaults>).pinnedAlbums,
-  ).toEqual(backup().settings.pinnedAlbums);
+  expect((h.data()[SETTINGS_KEY] as ReturnType<typeof defaults>).pinnedAlbums).toEqual(
+    backup().settings.pinnedAlbums,
+  );
 });
 it("ignores arbitrary extra backup fields and preserves handles that are object property names safely", async () => {
   const imported = JSON.parse(serializeBackup(backup()));
   imported.storage = { "unrelated.key": "overwrite" };
-  imported.settings.pinnedAlbums = JSON.parse(
-    `{"__proto__":["${ALBUM_A}"],"constructor":[]}`,
-  );
+  imported.settings.pinnedAlbums = JSON.parse(`{"__proto__":["${ALBUM_A}"],"constructor":[]}`);
   imported.settings.pinnedAlbumHotkeys = JSON.parse(
     `{"__proto__":{"${ALBUM_A}":{"code":"KeyA","alt":true,"ctrl":false,"shift":false,"meta":false}}}`,
   );
@@ -479,17 +500,11 @@ it("ignores arbitrary extra backup fields and preserves handles that are object 
   const parsed = validateBackup(imported),
     h = memory({ "unrelated.key": "keep" });
   await applyImport(prepareImport(parsed, "merge", h.data()), h.storage);
-  expect(Object.getPrototypeOf(parsed.settings.pinnedAlbums)).toBe(
-    Object.prototype,
-  );
+  expect(Object.getPrototypeOf(parsed.settings.pinnedAlbums)).toBe(Object.prototype);
   expect(Object.hasOwn(parsed.settings.pinnedAlbums, "__proto__")).toBe(true);
-  expect(Object.hasOwn(parsed.settings.pinnedAlbumHotkeys, "__proto__")).toBe(
-    true,
-  );
+  expect(Object.hasOwn(parsed.settings.pinnedAlbumHotkeys, "__proto__")).toBe(true);
   expect(h.data()["unrelated.key"]).toBe("keep");
-  expect(h.data()["kosmore.friend.__proto__.constructor"]).toEqual(
-    reminder("safe"),
-  );
+  expect(h.data()["kosmore.friend.__proto__.constructor"]).toEqual(reminder("safe"));
 });
 it("accepts missing optional settings using current defaults and accepts an empty market filter", () => {
   const imported = JSON.parse(serializeBackup(backup()));
@@ -552,10 +567,7 @@ describe("invalid backups", () => {
       b.cardNotes[0].value.text = "x".repeat(10001);
     },
     (b: KosMoreBackup) => {
-      b.friendReminders[0].value.families = Array.from(
-        { length: 51 },
-        (_, i) => `Family ${i}`,
-      );
+      b.friendReminders[0].value.families = Array.from({ length: 51 }, (_, i) => `Family ${i}`);
     },
     (b: KosMoreBackup) => {
       b.cardNotes[0].value = undefined as unknown as CardNoteValue;
@@ -575,19 +587,14 @@ describe("invalid backups", () => {
     expect(() => validateBackup(imported)).toThrow();
     const h = memory();
     await expect(
-      applyImport(
-        { ...prepareImport(backup(), "merge", {}), backup: imported },
-        h.storage,
-      ),
+      applyImport({ ...prepareImport(backup(), "merge", {}), backup: imported }, h.storage),
     ).rejects.toThrow();
     expect(h.storage.set).not.toHaveBeenCalled();
     expect(h.storage.remove).not.toHaveBeenCalled();
   });
   it("rejects invalid JSON, oversized files, invalid shortcuts and conflicting keys", () => {
     expect(() => parseBackup("{bad")).toThrow("not valid JSON");
-    expect(() => parseBackup(" ".repeat(MAX_BACKUP_FILE_BYTES + 1))).toThrow(
-      "32 MiB",
-    );
+    expect(() => parseBackup(" ".repeat(MAX_BACKUP_FILE_BYTES + 1))).toThrow("32 MiB");
     const imported = backup();
     imported.settings.hotkeys.home = imported.settings.hotkeys.collection;
     expect(() => validateBackup(imported)).toThrow("both use");
@@ -609,9 +616,9 @@ type CardNoteValue = KosMoreBackup["cardNotes"][number]["value"];
 it("checks the final quota before making changes, including unrelated data and UTF-8 notes", async () => {
   const current = { "unrelated.key": "x".repeat(1000) },
     h = memory(current, 1100);
-  await expect(
-    applyImport(prepareImport(backup(), "merge", current), h.storage),
-  ).rejects.toThrow("storage limit");
+  await expect(applyImport(prepareImport(backup(), "merge", current), h.storage)).rejects.toThrow(
+    "storage limit",
+  );
   expect(h.storage.set).not.toHaveBeenCalled();
   expect(h.storage.remove).not.toHaveBeenCalled();
   expect(storageBytes({ a: "🌌" })).toBe(7);
@@ -619,23 +626,16 @@ it("checks the final quota before making changes, including unrelated data and U
 it("can replace full storage when old plus imported notes would exceed quota", async () => {
   const imported = backup(),
     current = { "kosmore.cardNotes.player.500": note("x".repeat(10000)) };
-  const h = memory(
-    current,
-    Math.max(storageBytes(current), storageBytes(values())) + 50,
-  );
+  const h = memory(current, Math.max(storageBytes(current), storageBytes(values())) + 50);
   await applyImport(prepareImport(imported, "replace", current), h.storage);
   expect(h.data()["kosmore.cardNotes.player.500"]).toBeUndefined();
-  expect(h.storage.remove).toHaveBeenCalledBefore(
-    h.storage.set as ReturnType<typeof vi.fn>,
-  );
+  expect(h.storage.remove).toHaveBeenCalledBefore(h.storage.set as ReturnType<typeof vi.fn>);
 });
 it("requires a new preview after another tab saves, while ignoring unrelated storage changes", async () => {
   const h = memory(values()),
     prepared = prepareImport(backup(), "replace", h.data());
   await h.storage.set({ "kosmore.cardNotes.player.777": note("Newer notes") });
-  await expect(applyImport(prepared, h.storage)).rejects.toThrow(
-    "changed since",
-  );
+  await expect(applyImport(prepared, h.storage)).rejects.toThrow("changed since");
   expect(h.data()["kosmore.cardNotes.player.777"]).toEqual(note("Newer notes"));
   const fresh = prepareImport(backup(), "merge", h.data());
   await h.storage.set({ arbitrary: 1 });
@@ -657,10 +657,7 @@ it("restores deleted and overwritten records after a failed write", async () => 
     })
     .mockImplementation(normal);
   await expect(
-    applyImport(
-      prepareImport(createBackup({}, "0.2.2"), "replace", current),
-      h.storage,
-    ),
+    applyImport(prepareImport(createBackup({}, "0.2.2"), "replace", current), h.storage),
   ).rejects.toThrow("previous data was restored");
   expect(h.data()).toEqual(current);
 });
@@ -685,10 +682,7 @@ it("restores the snapshot even if removing obsolete Replace records fails partwa
     })
     .mockImplementation(normal);
   await expect(
-    applyImport(
-      prepareImport(createBackup({}, "0.2.2"), "replace", current),
-      h.storage,
-    ),
+    applyImport(prepareImport(createBackup({}, "0.2.2"), "replace", current), h.storage),
   ).rejects.toThrow("previous data was restored");
   expect(h.data()).toEqual(current);
 });

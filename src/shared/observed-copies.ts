@@ -21,25 +21,20 @@ export function openingCopy(
       if (!batch?.cards.length) return;
       if (index < batch.cards.length) {
         const slot = batch.cards.filter((card) => card.slot === index);
-        if (slot.length === 1 && matches(slot[0]))
-          return { card: slot[0], at: batch.at };
+        if (slot.length === 1 && matches(slot[0])) return { card: slot[0], at: batch.at };
         break;
       }
       index -= batch.cards.length;
     }
   }
   if (batches.some((batch) => !batch?.cards.length)) return;
-  const entries = batches.flatMap((batch) =>
-    batch!.cards.map((card) => ({ card, at: batch!.at })),
-  );
+  const entries = batches.flatMap((batch) => batch!.cards.map((card) => ({ card, at: batch!.at })));
   if (target.reveal && index !== undefined) {
     const ranks = ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic"];
     const rank = (c: OpeningCard) => (c.variant.fullArt ? 2 : +c.variant.veil);
     entries.sort(
       ({ card: a }, { card: b }) =>
-        rank(a) - rank(b) ||
-        ranks.indexOf(a.rarity) - ranks.indexOf(b.rarity) ||
-        a.slot - b.slot,
+        rank(a) - rank(b) || ranks.indexOf(a.rarity) - ranks.indexOf(b.rarity) || a.slot - b.slot,
     );
     const entry = entries[index];
     if (entry && matches(entry.card)) return entry;

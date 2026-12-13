@@ -10,24 +10,42 @@ import { WINDOW_SCALE, WINDOW_SESSION, WINDOW_SIZE } from "../../src/shared/tool
 test("Picture-in-Picture follows hover, handles shortcuts and restores its size", async () => {
   const bundle = resolve(process.env.KOSMORE_TEST_BUNDLE ?? "dist");
   const context = await launchTestBrowser("", {
-    channel: "chromium", headless: false, viewport: null,
+    channel: "chromium",
+    headless: false,
+    viewport: null,
     args: [`--disable-extensions-except=${bundle}`, `--load-extension=${bundle}`],
   });
   try {
-    await context.route("https://kosmora.io/**", route => {
-      if (new URL(route.request().url()).pathname.startsWith("/api/")) return route.fulfill({ json: {} });
-      return route.fulfill({ contentType: "text/html", body:
-        `<a href="/card/42">${face()}</a><a href="/card/43">${face("43", "Voyager 1")}</a>` });
+    await context.route("https://kosmora.io/**", (route) => {
+      if (new URL(route.request().url()).pathname.startsWith("/api/"))
+        return route.fulfill({ json: {} });
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<a href="/card/42">${face()}</a><a href="/card/43">${face("43", "Voyager 1")}</a>`,
+      });
     });
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
-    await mockServiceCards(worker, ["42", "43"].map(id => ({ card: parseServicesCard(serviceDetails(id), id) })));
-    const update = (settings: object) => worker.evaluate(changes => navigator.locks.request("kosmore.settings", async () => {
-      const key = "kosmore.settings";
-      const old = (await chrome.storage.local.get(key))[key] as object;
-      await chrome.storage.local.set({ [key]: { schemaVersion: 1, ...old, ...changes } });
-    }), settings);
-    await update({ hoverDelayMs: 100, popupWidth: 300,
-      hoverTooltipHotkeys: { notesTab: { code: "KeyN", ctrl: false, alt: false, shift: false, meta: false } } });
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    await mockServiceCards(
+      worker,
+      ["42", "43"].map((id) => ({ card: parseServicesCard(serviceDetails(id), id) })),
+    );
+    const update = (settings: object) =>
+      worker.evaluate(
+        (changes) =>
+          navigator.locks.request("kosmore.settings", async () => {
+            const key = "kosmore.settings";
+            const old = (await chrome.storage.local.get(key))[key] as object;
+            await chrome.storage.local.set({ [key]: { schemaVersion: 1, ...old, ...changes } });
+          }),
+        settings,
+      );
+    await update({
+      hoverDelayMs: 100,
+      popupWidth: 300,
+      hoverTooltipHotkeys: {
+        notesTab: { code: "KeyN", ctrl: false, alt: false, shift: false, meta: false },
+      },
+    });
     const options = await context.newPage();
     await options.goto(new URL("options.html#hover-tooltip", worker.url()).href);
     const section = options.locator("#hover-tooltip");
@@ -47,7 +65,7 @@ test("Picture-in-Picture follows hover, handles shortcuts and restores its size"
     const settingsWindow = await windowOpening;
     await expect(settingsWindow.getByRole("status")).toContainText("Hover over a card");
     await launch.click();
-    expect(context.pages().filter(p => p.url().endsWith("/tooltip.html"))).toHaveLength(1);
+    expect(context.pages().filter((p) => p.url().endsWith("/tooltip.html"))).toHaveLength(1);
     // The button uses the visible mode even before Save. Opening from Settings
     // gives PiP an owner independent of the active game document.
     await mode.getByRole("radio", { name: "Picture-in-Picture" }).check();
@@ -58,15 +76,27 @@ test("Picture-in-Picture follows hover, handles shortcuts and restores its size"
     await expect(settingsView.getByRole("status")).toContainText("Hover over a card");
     await expect.poll(() => settingsWindow.isClosed()).toBe(true);
     await section.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => worker.evaluate(async () =>
-      ((await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as { popOutMode?: string }).popOutMode
-    )).toBe("pictureInPicture");
+    await expect
+      .poll(() =>
+        worker.evaluate(
+          async () =>
+            (
+              (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as {
+                popOutMode?: string;
+              }
+            ).popOutMode,
+        ),
+      )
+      .toBe("pictureInPicture");
     const game = await context.newPage();
     await game.goto("https://kosmora.io/collection");
     await game.locator("a").first().hover();
     await expect(settingsView.getByRole("heading", { name: "Northern Lights" })).toBeVisible();
     await settingsView.getByRole("button", { name: "Adjust tooltip scale", exact: true }).click();
-    const settingsScalePanel = settingsView.getByRole("dialog", { name: "Tooltip scale", exact: true });
+    const settingsScalePanel = settingsView.getByRole("dialog", {
+      name: "Tooltip scale",
+      exact: true,
+    });
     await expect(settingsScalePanel.getByRole("spinbutton")).toHaveCount(1);
     await settingsPip.evaluate(() => window.resizeTo(260, 280));
     await expect.poll(() => settingsPip.evaluate(() => innerWidth)).toBeLessThan(300);
@@ -78,7 +108,14 @@ test("Picture-in-Picture follows hover, handles shortcuts and restores its size"
     await expect(settingsView.getByRole("heading", { name: "Northern Lights" })).toBeVisible();
     await options.reload();
     await expect.poll(() => settingsPip.isClosed()).toBe(true);
-    await expect.poll(() => worker.evaluate(async key => (await chrome.storage.session.get(key))[key], WINDOW_SESSION)).toBeUndefined();
+    await expect
+      .poll(() =>
+        worker.evaluate(
+          async (key) => (await chrome.storage.session.get(key))[key],
+          WINDOW_SESSION,
+        ),
+      )
+      .toBeUndefined();
     await expect(mode.getByRole("radio", { name: "Picture-in-Picture" })).toBeChecked();
     const normal = game.locator("#kosmore-root");
     const popOut = normal.getByRole("button", { name: "Pop out card tooltip" });
@@ -158,10 +195,23 @@ test("minimal tooltip window follows game tabs and restores its own size and sca
     await worker.evaluate(() =>
       navigator.locks.request("kosmore.settings", () =>
         chrome.storage.local.set({
-          "kosmore.settings": { schemaVersion: 1, popOutMode: "window", popupHeight: 560, hoverDelayMs: 100,
-            hoverTooltipHotkeys: Object.fromEntries(Object.entries({
-              notesTab: "KeyN", marketTab: "KeyM", close: "KeyX", pin: "KeyP",
-            }).map(([action, code]) => [action, { code, ctrl: false, alt: false, shift: false, meta: false }])) },
+          "kosmore.settings": {
+            schemaVersion: 1,
+            popOutMode: "window",
+            popupHeight: 560,
+            hoverDelayMs: 100,
+            hoverTooltipHotkeys: Object.fromEntries(
+              Object.entries({
+                notesTab: "KeyN",
+                marketTab: "KeyM",
+                close: "KeyX",
+                pin: "KeyP",
+              }).map(([action, code]) => [
+                action,
+                { code, ctrl: false, alt: false, shift: false, meta: false },
+              ]),
+            ),
+          },
         }),
       ),
     );
@@ -196,13 +246,22 @@ test("minimal tooltip window follows game tabs and restores its own size and sca
     );
     await game.bringToFront();
     await game.keyboard.press("m");
-    await expect(popup.getByRole("tab", { name: "Market" })).toHaveAttribute("aria-selected", "true");
+    await expect(popup.getByRole("tab", { name: "Market" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await game.getByLabel("Search cards").press("n");
     await expect(game.getByLabel("Search cards")).toHaveValue("n");
-    await expect(popup.getByRole("tab", { name: "Market" })).toHaveAttribute("aria-selected", "true");
+    await expect(popup.getByRole("tab", { name: "Market" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await detached.bringToFront();
     await detached.keyboard.press("n");
-    await expect(popup.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
+    await expect(popup.getByRole("tab", { name: "Notes" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await popup.getByLabel("Card notes").press("x");
     await expect(popup.getByLabel("Card notes")).toHaveValue("x");
     await popup.getByLabel("Card notes").fill("Viewed in a pop-out");
@@ -307,11 +366,19 @@ test("minimal tooltip window follows game tabs and restores its own size and sca
     expect(await sizeOnly.evaluate(() => [outerWidth, outerHeight])).toEqual([240, 200]);
     // Earlier versions also stored the automatically assigned opening size.
     // Start from the active hover layout when that ambiguous record exists.
-    await sizeOnly.evaluate(async key => {
+    await sizeOnly.evaluate(async (key) => {
       await chrome.storage.local.set({ [key]: { width: 1200, height: 800 } });
-      const saved = (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as object;
-      await chrome.storage.local.set({ "kosmore.settings": { ...saved,
-        popupWidth: 260, popupHeight: 175, fullScreenCenteredOnOpen: true } });
+      const saved = (await chrome.storage.local.get("kosmore.settings"))[
+        "kosmore.settings"
+      ] as object;
+      await chrome.storage.local.set({
+        "kosmore.settings": {
+          ...saved,
+          popupWidth: 260,
+          popupHeight: 175,
+          fullScreenCenteredOnOpen: true,
+        },
+      });
     }, WINDOW_SIZE);
     await sizeOnly.close();
     await expect(normal.getByRole("button", { name: "Unpin popup" })).toBeVisible();
@@ -323,14 +390,25 @@ test("minimal tooltip window follows game tabs and restores its own size and sca
     await fromFullscreen.close();
     await expect(normal.getByRole("button", { name: "Unpin popup" })).toBeVisible();
     await game.evaluate(() => window.focus());
-    const activeWorker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const activeWorker =
+      context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
     await activeWorker.evaluate(async () => {
-      const saved = (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"] as object;
-      await chrome.storage.local.set({ "kosmore.settings": { ...saved, popupWidth: 350, popupHeight: 240 } });
+      const saved = (await chrome.storage.local.get("kosmore.settings"))[
+        "kosmore.settings"
+      ] as object;
+      await chrome.storage.local.set({
+        "kosmore.settings": { ...saved, popupWidth: 350, popupHeight: 240 },
+      });
     });
-    await expect.poll(() => normal.evaluate(node => (node as HTMLElement).style.getPropertyValue("--popup-scale"))).toBe("0.8");
+    await expect
+      .poll(() =>
+        normal.evaluate((node) => (node as HTMLElement).style.getPropertyValue("--popup-scale")),
+      )
+      .toBe("0.8");
     const resizedHover = await open();
-    await expect.poll(() => resizedHover.evaluate(() => [outerWidth, outerHeight])).toEqual(firstSize);
+    await expect
+      .poll(() => resizedHover.evaluate(() => [outerWidth, outerHeight]))
+      .toEqual(firstSize);
     await game.getByRole("button", { name: "Open card tooltip for Northern Lights" }).click();
     await resizedHover.getByRole("button", { name: "Adjust tooltip scale" }).click();
     const scalePanel = resizedHover.getByRole("dialog", { name: "Tooltip scale", exact: true });
@@ -365,7 +443,8 @@ test("minimal tooltip window follows game tabs and restores its own size and sca
     await expect.poll(() => restored.evaluate(() => outerWidth)).toBe(620);
     const grip = restored.getByTitle("Drag to resize pop-out window");
     const corner = (await grip.boundingBox())!;
-    const x = corner.x + corner.width / 2, y = corner.y + corner.height / 2;
+    const x = corner.x + corner.width / 2,
+      y = corner.y + corner.height / 2;
     await restored.mouse.move(x, y);
     await restored.mouse.down();
     await restored.mouse.move(x - 340, y - 120, { steps: 8 });
@@ -374,7 +453,9 @@ test("minimal tooltip window follows game tabs and restores its own size and sca
     await restored.close();
     await expect(normal.getByRole("button", { name: "Unpin popup" })).toBeVisible();
     const afterDrag = await open();
-    await expect.poll(() => afterDrag.evaluate(() => [outerWidth, outerHeight])).toEqual([280, 240]);
+    await expect
+      .poll(() => afterDrag.evaluate(() => [outerWidth, outerHeight]))
+      .toEqual([280, 240]);
     await afterDrag.evaluate(async () => {
       const win = await chrome.windows.getCurrent();
       await chrome.windows.update(win.id!, { state: "maximized" });
@@ -382,12 +463,16 @@ test("minimal tooltip window follows game tabs and restores its own size and sca
     await afterDrag.close();
     await expect(normal.getByRole("button", { name: "Unpin popup" })).toBeVisible();
     const maximized = await open();
-    await expect.poll(() => maximized.evaluate(async () => (await chrome.windows.getCurrent()).state)).toBe("maximized");
+    await expect
+      .poll(() => maximized.evaluate(async () => (await chrome.windows.getCurrent()).state))
+      .toBe("maximized");
     await maximized.evaluate(async () => {
       const win = await chrome.windows.getCurrent();
       await chrome.windows.update(win.id!, { state: "normal" });
     });
-    await expect.poll(() => maximized.evaluate(() => [outerWidth, outerHeight])).toEqual([280, 240]);
+    await expect
+      .poll(() => maximized.evaluate(() => [outerWidth, outerHeight]))
+      .toEqual([280, 240]);
   } finally {
     await context.close();
   }

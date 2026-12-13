@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
-import {
-  MarketOutcomes,
-  readTileOutcome,
-} from "../../src/content/market-outcomes";
+import { MarketOutcomes, readTileOutcome } from "../../src/content/market-outcomes";
 import { SaleObservationStore } from "../../src/content/sale-observation-store";
 
 const AUCTION = "beef75e0-0387-4d3c-b7f1-a2eef52a1e57";
@@ -43,9 +40,7 @@ it("reads sold and no-sale tiles with their auction, card and finish", () => {
     outcome: "unsold",
   });
   document.body.innerHTML = tile("sold", "kc-veil kc-fa");
-  expect(readTileOutcome(document.querySelector("li")!)?.finish).toBe(
-    "fullart",
-  );
+  expect(readTileOutcome(document.querySelector("li")!)?.finish).toBe("fullart");
 });
 
 it("ignores open, unfamiliar and unidentifiable tiles", () => {

@@ -1,9 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { CardOverlays } from "../../src/content/card-overlays";
-import {
-  CardSignalProvider,
-  type CardSignals,
-} from "../../src/content/card-signals";
+import { CardSignalProvider, type CardSignals } from "../../src/content/card-signals";
 import { OVERLAY_ATTR } from "../../src/kosmora/dom";
 import { defaults } from "../../src/shared/settings";
 import type { KosmoraClient } from "../../src/shared/types";
@@ -33,10 +30,7 @@ it("continues the recap queue immediately, yields to interactive reads, and give
     interestedFriends: 0,
     quest: false,
   };
-  const pending = new Map<
-    string,
-    { finish: () => void; ready: () => void; signal: AbortSignal }
-  >();
+  const pending = new Map<string, { finish: () => void; ready: () => void; signal: AbortSignal }>();
   const get = vi.spyOn(CardSignalProvider.prototype, "get").mockImplementation(
     (id, _settings, _finish, _progress, _priority, signal, ready) =>
       new Promise((resolve) => {

@@ -2,11 +2,7 @@ import { webcrypto } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { installServicesBackground } from "../../src/services-background";
 import { GameClient } from "../../src/kosmora/client";
-import {
-  parseServicesCard,
-  servicesBase,
-  servicesPermission,
-} from "../../src/shared/services";
+import { parseServicesCard, servicesBase, servicesPermission } from "../../src/shared/services";
 import { observedCardIds } from "../../src/page-relay-install";
 import { serviceRow } from "../fixtures/services";
 import { me } from "../fixtures/data";
@@ -35,19 +31,12 @@ vi.mock("../../src/services-card-store", () => ({
     async get(store: "cards" | "listings", key: string) {
       return database[store].get(key);
     }
-    async save(
-      cards: { key: string }[],
-      listings: { key: string }[],
-      signal: AbortSignal,
-    ) {
+    async save(cards: { key: string }[], listings: { key: string }[], signal: AbortSignal) {
       signal.throwIfAborted();
       for (const row of cards) database.cards.set(row.key, row);
       for (const row of listings) database.listings.set(row.key, row);
     }
-    async saveConnection(
-      value: typeof database.connection,
-      clearListings = true,
-    ) {
+    async saveConnection(value: typeof database.connection, clearListings = true) {
       database.connection = value;
       if (clearListings) database.listings.clear();
     }
@@ -64,11 +53,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("shares public batches and loads one independent listing snapshot only on private demand", async () => {
   database.cards.clear();
   database.listings.clear();
-  type Listener = (
-    message: unknown,
-    sender: unknown,
-    reply: (data: any) => void,
-  ) => boolean;
+  type Listener = (message: unknown, sender: unknown, reply: (data: any) => void) => boolean;
   let listener!: Listener;
   const calls: { ids: string[]; includeMyListings: boolean }[] = [];
   let listingCalls = 0;
@@ -150,17 +135,13 @@ it("shares public batches and loads one independent listing snapshot only on pri
       expect(accepted).toBe(true);
     });
   const ids = Array.from({ length: 205 }, (_, i) => String(i + 1));
-  const [result, other] = await Promise.all([
-    send(ids),
-    send(["42"], "someoneelse", 2),
-  ]);
+  const [result, other] = await Promise.all([send(ids), send(["42"], "someoneelse", 2)]);
   expect(calls.map((call) => call.ids.length)).toEqual([100, 100, 5]);
   expect(calls.every((call) => !call.includeMyListings)).toBe(true);
   expect(listingCalls).toBe(0);
   expect(result.data["42"].card.markets.plain.median).toBe("6500000");
   expect(
-    (await send(["42"], "fixtureplayer", 1, "servicesRead", true)).data["42"]
-      .listings[0],
+    (await send(["42"], "fixtureplayer", 1, "servicesRead", true)).data["42"].listings[0],
   ).toMatchObject({
     finish: "veil",
     startPrice: "8250000",
@@ -199,13 +180,7 @@ it("shares public batches and loads one independent listing snapshot only on pri
   outage = false;
   database.listings.clear();
   installServicesBackground();
-  const combined = await send(
-    ["7001"],
-    "fixtureplayer",
-    1,
-    "servicesRead",
-    true,
-  );
+  const combined = await send(["7001"], "fixtureplayer", 1, "servicesRead", true);
   expect(combined.data["7001"].listings).toHaveLength(1);
   expect(calls.at(-1)).toMatchObject({
     ids: ["7001"],
@@ -216,8 +191,7 @@ it("shares public batches and loads one independent listing snapshot only on pri
 
   // Another fetch fills a passively observed miss before the next dispatch.
   await send(["7002"], "fixtureplayer", 1, "servicesObserve");
-  const cardKey = (id: string) =>
-    JSON.stringify([database.connection.base, id]);
+  const cardKey = (id: string) => JSON.stringify([database.connection.base, id]);
   const cached = database.cards.get(cardKey("7001"));
   database.cards.set(cardKey("7002"), {
     ...cached,
@@ -230,20 +204,24 @@ it("shares public batches and loads one independent listing snapshot only on pri
   // An interactive miss arriving mid-haul gets a slot in the very next batch.
   const before = calls.length;
   let release!: () => void;
-  pausedBatch = new Promise(resolve => { release = resolve; });
+  pausedBatch = new Promise((resolve) => {
+    release = resolve;
+  });
   const haul = Array.from({ length: 205 }, (_, i) => String(20000 + i));
   const background = send([...haul, "7003"], "fixtureplayer", 1, "servicesPrefetch");
   try {
     await vi.waitFor(() => expect(calls.length).toBe(before + 1));
     const hovered = send(["30000", haul[160]]);
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     release();
     await Promise.all([hovered, background]);
-    const sent = calls.slice(before).map(batch => batch.ids);
-    expect(sent.map(batch => batch.length)).toEqual([100, 100, 6]);
+    const sent = calls.slice(before).map((batch) => batch.ids);
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 6]);
     expect(sent[1]).toEqual(expect.arrayContaining(["30000", haul[160]]));
     expect(new Set(sent.flat()).size).toBe(206);
-  } finally { release(); }
+  } finally {
+    release();
+  }
 
   // An obsolete direction in one tab can release its queued lookups, while
   // interaction and a second tab retain their own interest in shared IDs.
@@ -255,34 +233,50 @@ it("shares public batches and loads one independent listing snapshot only on pri
     send(["41002"], "", 1, "servicesCollectionVisible"),
     send([], "", 1, "servicesCollectionAhead"),
   ]);
-  expect(calls.slice(start).map(batch => batch.ids)).toEqual([["41002", "41003"]]);
+  expect(calls.slice(start).map((batch) => batch.ids)).toEqual([["41002", "41003"]]);
   await send(["41002", "41003"], "", 1, "servicesCollectionVisible");
   expect(calls.length).toBe(start + 1);
 
   // Use the sell page's actual client, worker and backend queue for a full haul.
   freshness = 300;
   installServicesBackground();
-  chrome.runtime.sendMessage = vi.fn(message => new Promise(resolve => {
-    listener(message, { id: "fixture", frameId: 0, url: "https://kosmora.io/market/sell/batch", tab: { id: 1 } }, resolve);
-  })) as typeof chrome.runtime.sendMessage;
+  chrome.runtime.sendMessage = vi.fn(
+    (message) =>
+      new Promise((resolve) => {
+        listener(
+          message,
+          {
+            id: "fixture",
+            frameId: 0,
+            url: "https://kosmora.io/market/sell/batch",
+            tab: { id: 1 },
+          },
+          resolve,
+        );
+      }),
+  ) as typeof chrome.runtime.sendMessage;
   const saleIds = Array.from({ length: 60 }, (_, i) => String(50000 + i));
-  const loadSale = (receive = vi.fn()) => new GameClient().readBatchSalePrices(
-    saleIds, false, new AbortController().signal, receive);
+  const loadSale = (receive = vi.fn()) =>
+    new GameClient().readBatchSalePrices(saleIds, false, new AbortController().signal, receive);
   calls.length = 0;
   await loadSale();
-  expect(calls.map(call => call.ids)).toEqual([saleIds]);
+  expect(calls.map((call) => call.ids)).toEqual([saleIds]);
   await loadSale();
   expect(calls).toHaveLength(1);
   const staleIds = saleIds.slice(0, 30);
   for (const id of staleIds) database.cards.get(cardKey(id)).freshUntil = 0;
   const received = vi.fn();
-  pausedBatch = new Promise(resolve => { release = resolve; });
+  pausedBatch = new Promise((resolve) => {
+    release = resolve;
+  });
   const mixed = loadSale(received);
   try {
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1].ids).toEqual(staleIds);
     expect(received.mock.calls.map(([id]) => id)).toEqual(saleIds.slice(30));
-  } finally { release(); }
+  } finally {
+    release();
+  }
   await mixed;
   expect(received).toHaveBeenCalledTimes(60);
 });
@@ -347,9 +341,7 @@ it("keeps a confirmed listing across reads of a cached private snapshot and reco
   listingsAsOf = now + 1;
   expect((await client.insights(id, undefined, false, true)).onSale).toBe(true);
   listingsAsOf = now + 300_001;
-  expect((await client.insights(id, undefined, false, true)).onSale).toBe(
-    false,
-  );
+  expect((await client.insights(id, undefined, false, true)).onSale).toBe(false);
   expect(client.saleStatus(id)).toBe(false);
 });
 
@@ -377,9 +369,7 @@ it("reuses a fresh card across sequential overlay reads until expiry or a newer 
     expect(client.serviceCardChanged("42", now)).toBe(false);
     await client.activeAuctions("42", "plain");
     expect(send).toHaveBeenCalledTimes(1);
-    expect((await client.insights("42", undefined, false, true)).onSale).toBe(
-      false,
-    );
+    expect((await client.insights("42", undefined, false, true)).onSale).toBe(false);
     expect((await client.insights("42")).onSale).toBeUndefined();
     expect(send).toHaveBeenCalledTimes(2);
     now += 300_001;
@@ -393,17 +383,14 @@ it("reuses a fresh card across sequential overlay reads until expiry or a newer 
   }
 });
 
-it.each(["localhost", "127.0.0.1"])(
-  "accepts local HTTP services on %s",
-  (host) => {
-    for (const port of ["", ":5214", ":65535"]) {
-      const origin = `http://${host}${port}`;
-      const base = servicesBase(origin + "/test/v1/");
-      expect(base).toBe(origin + "/test");
-      expect(servicesPermission(base)).toBe(`http://${host}/*`);
-    }
-  },
-);
+it.each(["localhost", "127.0.0.1"])("accepts local HTTP services on %s", (host) => {
+  for (const port of ["", ":5214", ":65535"]) {
+    const origin = `http://${host}${port}`;
+    const base = servicesBase(origin + "/test/v1/");
+    expect(base).toBe(origin + "/test");
+    expect(servicesPermission(base)).toBe(`http://${host}/*`);
+  }
+});
 
 it("normalizes a scoped HTTPS URL and rejects unsafe service URLs", () => {
   expect(servicesPermission("https://services.example.com:8443/test")).toBe(
@@ -416,9 +403,7 @@ it("normalizes a scoped HTTPS URL and rejects unsafe service URLs", () => {
     "https://services.example.com/test",
   );
   expect(() => servicesBase("http://services.example.com")).toThrow();
-  expect(() =>
-    servicesBase("https://user:pass@services.example.com"),
-  ).toThrow();
+  expect(() => servicesBase("https://user:pass@services.example.com")).toThrow();
   expect(() => servicesBase("https://kosmora.io")).toThrow();
 });
 
@@ -436,13 +421,18 @@ it("extracts only validated subject and card IDs from observed responses", () =>
   ).toEqual(["42", "77"]);
 });
 
-it.each(["/api/collection", "/api/fusion/cards"])("retains distinct subjects past row 500 of %s", path => {
-  const ids = Array.from({ length: 1200 }, (_, i) => String(i + 1));
-  const items = [...ids.slice(0, 500), ...ids].map(subjectId => ({
-    id: "81000", card: { subjectId }, copies: [{ id: "82000" }],
-  }));
-  expect(observedCardIds(path, { items })).toEqual(ids);
-});
+it.each(["/api/collection", "/api/fusion/cards"])(
+  "retains distinct subjects past row 500 of %s",
+  (path) => {
+    const ids = Array.from({ length: 1200 }, (_, i) => String(i + 1));
+    const items = [...ids.slice(0, 500), ...ids].map((subjectId) => ({
+      id: "81000",
+      card: { subjectId },
+      copies: [{ id: "82000" }],
+    }));
+    expect(observedCardIds(path, { items })).toEqual(ids);
+  },
+);
 
 it("checks OAuth state, binds the bearer to the base URL, and clears private data when it changes", async () => {
   type FixtureResult = {
@@ -495,9 +485,7 @@ it("checks OAuth state, binds the bearer to the base URL, and clears private dat
           expiresAtUtc: "2099-11-25T00:00:00Z",
         });
       }
-      expect(new Headers(init?.headers).get("Authorization")).toBe(
-        "Bearer new-token",
-      );
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer new-token");
       return Response.json({
         id: "000000000000000000000001",
         handle: "LinkedPlayer",

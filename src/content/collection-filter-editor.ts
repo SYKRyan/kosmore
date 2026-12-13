@@ -1,8 +1,4 @@
-import {
-  collectionChoices,
-  collectionFields,
-  rarities,
-} from "../shared/collection-views";
+import { collectionChoices, collectionFields, rarities } from "../shared/collection-views";
 import type { FamilyChoice } from "../kosmora/families";
 import { button, el } from "./ui";
 import { materialIcon } from "./material-icon";
@@ -23,10 +19,7 @@ export function collectionFilterEditor(
 ) {
   const panel = el("div", "kmv-filters");
   function choices(key: string, first: string, segmented = false) {
-    const group = el(
-      "fieldset",
-      segmented ? "kmv-segment-row" : "kmv-filter-group",
-    );
+    const group = el("fieldset", segmented ? "kmv-segment-row" : "kmv-filter-group");
     group.append(el("legend", "", collectionFields[key]));
     const buttons = el("div", segmented ? "kmv-segments" : "kmv-pills");
     const multi = key === "rarity";
@@ -36,10 +29,7 @@ export function collectionFilterEditor(
     const refresh = () => {
       for (const b of buttons.querySelectorAll("button")) {
         const values = filters[key] ? filters[key].split(",") : [];
-        b.setAttribute(
-          "aria-pressed",
-          String(b.value ? values.includes(b.value) : !values.length),
-        );
+        b.setAttribute("aria-pressed", String(b.value ? values.includes(b.value) : !values.length));
       }
     };
     for (const [id, label] of [["", first], ...Object.entries(options)]) {
@@ -50,9 +40,7 @@ export function collectionFilterEditor(
           if (next.has(id)) next.delete(id);
           else next.add(id);
           filters[key] =
-            next.size === rarities.length
-              ? ""
-              : rarities.filter((r) => next.has(r)).join(",");
+            next.size === rarities.length ? "" : rarities.filter((r) => next.has(r)).join(",");
         } else filters[key] = id;
         refresh();
       });
@@ -94,8 +82,7 @@ export function collectionFilterEditor(
   function refreshCatalog() {
     const domains = new Map<string, string>();
     for (const row of rows)
-      if (row.domainId && row.domainName)
-        domains.set(row.domainId, row.domainName);
+      if (row.domainId && row.domainName) domains.set(row.domainId, row.domainName);
     fill(domain, domains, "domain", "All domains");
     fill(
       family,
@@ -136,8 +123,7 @@ export function collectionFilterEditor(
       refreshCatalog();
     })
     .catch(() => {
-      catalogStatus.textContent =
-        "Open Kosmora to load domain and family choices.";
+      catalogStatus.textContent = "Open Kosmora to load domain and family choices.";
     });
   const show = el("section", "kmv-show");
   show.append(el("h3", "", "Show"));
@@ -147,10 +133,7 @@ export function collectionFilterEditor(
     veil: ["flare", "Shiny copies."],
     fullArt: ["crop_original", "Full art copies."],
     modified: ["brush", "Copies with a permanent effect or appearance change."],
-    numberOne: [
-      "emoji_events",
-      "The first copy of a card or its full art variant.",
-    ],
+    numberOne: ["emoji_events", "The first copy of a card or its full art variant."],
   };
   for (const [key, [icon, description]] of Object.entries(showFilters)) {
     const row = choices(key, "All", true);

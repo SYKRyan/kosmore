@@ -45,10 +45,7 @@ export function nextReleaseCheck(state: ReleaseState) {
 // Subscribe before reading so a delayed initial read cannot replace a newer result.
 export function watchRelease(render: (state: ReleaseState) => void) {
   let changed = false;
-  function listener(
-    changes: Record<string, chrome.storage.StorageChange>,
-    area: string,
-  ) {
+  function listener(changes: Record<string, chrome.storage.StorageChange>, area: string) {
     if (area !== "local" || !(RELEASE_KEY in changes)) return;
     changed = true;
     render(changes[RELEASE_KEY].newValue ?? {});

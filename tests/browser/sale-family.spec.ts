@@ -1,10 +1,5 @@
-import {
-  test,
-  expect,
-  type BrowserContext,
-  type Page,
-  type Worker,
-} from "@playwright/test";
+import { FAMILY_IMPACT_AVAILABLE } from "../../src/shared/feature-availability";
+import { test, expect, type BrowserContext, type Page, type Worker } from "@playwright/test";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
 import { resolve, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
@@ -13,17 +8,9 @@ import { saleFamilyFixture, saleFamilyKeys } from "../fixtures/sale-family";
 import { singleSellFixture } from "../fixtures/sell-many";
 import { card, me, COPY_B, prices } from "../fixtures/data";
 import { familyCatalog } from "../fixtures/families";
-import {
-  familyMilestones,
-  myFamilies,
-  fusionMembership,
-} from "../fixtures/fusion";
+import { familyMilestones, myFamilies, fusionMembership } from "../fixtures/fusion";
 
-let context: BrowserContext,
-  page: Page,
-  worker: Worker,
-  profile: string,
-  extensionId: string;
+let context: BrowserContext, page: Page, worker: Worker, profile: string, extensionId: string;
 let reads = 0,
   writes = 0;
 let catalogReads = 0,
@@ -34,14 +21,9 @@ test.beforeAll(async () => {
     channel: "chromium",
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    args: [
-      `--disable-extensions-except=${resolve("dist")}`,
-      `--load-extension=${resolve("dist")}`,
-    ],
+    args: [`--disable-extensions-except=${resolve("dist")}`, `--load-extension=${resolve("dist")}`],
   });
-  worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
+  worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   extensionId = new URL(worker.url()).host;
   await context.route("https://kosmora.io/**", async (route) => {
     const req = route.request(),
@@ -65,17 +47,12 @@ test.beforeAll(async () => {
         ];
         return route.fulfill({
           json: {
-            domains: [
-              ...familyCatalog.domains,
-              { name: "Impact checks", families },
-            ],
+            domains: [...familyCatalog.domains, { name: "Impact checks", families }],
           },
         });
       }
-      if (path === "/api/families")
-        return route.fulfill({ json: familyMilestones });
-      if (path === "/api/me/families")
-        return route.fulfill({ json: myFamilies });
+      if (path === "/api/families") return route.fulfill({ json: familyMilestones });
+      if (path === "/api/me/families") return route.fulfill({ json: myFamilies });
       if (path === "/api/market/listings/batch")
         return route.fulfill({
           json: {
@@ -159,6 +136,7 @@ const pick = (key: string) => page.locator(`.mk-sell-grid [data-key="${key}"]`);
 const row = (key: string) => page.locator(`.bsell-row[data-key="${key}"]`);
 
 test("sale family impact updates before Continue, survives filters, and recalculates on draft removal", async () => {
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
   await page.goto("https://kosmora.io/market");
   await expect(pick("303").locator(".verdict")).toHaveText("✓ Safe");
   await pick("301").locator(".pick-hit").click();
@@ -175,9 +153,7 @@ test("sale family impact updates before Continue, survives filters, and recalcul
   expect(reads).toBe(before);
   await page.getByTestId("sell-many-go").click();
   await expect(row("301").locator(".verdict")).toHaveText("⚠ LosesAsteroidsI");
-  await expect(
-    page.locator(".kc-article [data-kosmore-fusion-family]"),
-  ).toHaveCount(0);
+  await expect(page.locator(".kc-article [data-kosmore-fusion-family]")).toHaveCount(0);
   await page.getByTestId("filter").click();
   await expect(row("301").locator(".verdict")).toHaveText("⚠ LosesAsteroidsI");
   await page.getByTestId("show-all").click();
@@ -195,6 +171,7 @@ test("sale family impact updates before Continue, survives filters, and recalcul
 });
 
 test("sale family impact combines finishes and fits sale rows with price overlays on desktop and mobile", async () => {
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
   await worker.evaluate(async () => {
     const saved = (await chrome.storage.local.get("kosmore.settings"))[
       "kosmore.settings"
@@ -209,17 +186,11 @@ test("sale family impact combines finishes and fits sale rows with price overlay
   });
   await page.goto("https://kosmora.io/market/sell/batch?s=304,304.v,307");
   await expect(row("304").locator(".verdict")).toHaveText("⚠ LosesParrotsI");
-  await expect(row("307").locator(".verdict")).toHaveText(
-    "⚠ LosesMAMA AwardsI",
-  );
-  await expect(
-    row("304").locator("[data-kosmore-sales-overlay]"),
-  ).toBeVisible();
+  await expect(row("307").locator(".verdict")).toHaveText("⚠ LosesMAMA AwardsI");
+  await expect(row("304").locator("[data-kosmore-sales-overlay]")).toBeVisible();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
-    const priceBox = (await row("304")
-      .locator("[data-kosmore-sales-overlay]")
-      .boundingBox())!;
+    const priceBox = (await row("304").locator("[data-kosmore-sales-overlay]").boundingBox())!;
     const impactBox = (await row("304").locator(".verdict").boundingBox())!;
     const spacing = await row("304")
       .locator("[data-kosmore-sales-overlay]")
@@ -230,12 +201,8 @@ test("sale family impact combines finishes and fits sale rows with price overlay
     expect(spacing).toEqual({ priceMargin: "2px", familyMargin: "2px" });
     expect(impactBox.y).toBeGreaterThanOrEqual(priceBox.y + priceBox.height);
     expect(impactBox.x + impactBox.width).toBeLessThanOrEqual(width);
-    const hostBox = (await row("304")
-      .locator("[data-kosmore-fusion-family]")
-      .boundingBox())!;
-    expect(
-      Math.abs(impactBox.x + impactBox.width - hostBox.x - hostBox.width),
-    ).toBeLessThan(1);
+    const hostBox = (await row("304").locator("[data-kosmore-fusion-family]").boundingBox())!;
+    expect(Math.abs(impactBox.x + impactBox.width - hostBox.x - hostBox.width)).toBeLessThan(1);
     await mkdir("test-results/screenshots", { recursive: true });
     await page.screenshot({
       path: `test-results/screenshots/sale-family-${width}.png`,
@@ -245,9 +212,7 @@ test("sale family impact combines finishes and fits sale rows with price overlay
   await row("304.v").locator(".bsell-x").click();
   await expect(row("304").locator(".verdict")).toHaveText("✓ Safe");
   await page.goto("https://kosmora.io/market/sell?subject=307");
-  await expect(page.locator(".sell-form .verdict")).toHaveText(
-    "⚠ LosesMAMA AwardsI",
-  );
+  await expect(page.locator(".sell-form .verdict")).toHaveText("⚠ LosesMAMA AwardsI");
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     const impact = page.locator(".sell-form .verdict");
@@ -256,9 +221,7 @@ test("sale family impact combines finishes and fits sale rows with price overlay
       buttonBox = (await button.boundingBox())!;
     expect(impactBox.y + impactBox.height).toBeLessThanOrEqual(buttonBox.y);
     expect(
-      Math.abs(
-        impactBox.x + impactBox.width / 2 - buttonBox.x - buttonBox.width / 2,
-      ),
+      Math.abs(impactBox.x + impactBox.width / 2 - buttonBox.x - buttonBox.width / 2),
     ).toBeLessThan(1);
     expect(
       await button.evaluate((el) =>
@@ -266,15 +229,14 @@ test("sale family impact combines finishes and fits sale rows with price overlay
       ),
     ).toBe(true);
   }
-  await expect(
-    page.locator(".kc-article [data-kosmore-fusion-family]"),
-  ).toHaveCount(0);
+  await expect(page.locator(".kc-article [data-kosmore-fusion-family]")).toHaveCount(0);
   await page.getByTestId("sell-start").fill("55");
   await expect(page.getByTestId("sell-start")).toHaveValue("55");
   await page.setViewportSize({ width: 1440, height: 1000 });
 });
 
 test("single-sale minimum warning stays centered between Family Impact and submit", async () => {
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
   await worker.evaluate(async () => {
     await chrome.storage.local.set({
       "kosmore.settings": {
@@ -299,9 +261,7 @@ test("single-sale minimum warning stays centered between Family Impact and submi
     "color",
     "rgb(255, 130, 139)",
   );
-  await expect(warning).toHaveText(
-    "This card is below its configured minimum",
-  );
+  await expect(warning).toHaveText("This card is below its configured minimum");
   await expect(warning).toHaveCSS("text-align", "center");
   await expect(impact).toHaveCSS("margin-bottom", "2px");
   await price.fill("20");
@@ -313,6 +273,7 @@ test("single-sale minimum warning stays centered between Family Impact and submi
 
 for (const width of [1440, 390])
   test(`sale family calculating badge stays gray and holds layout before Safe at ${width}px`, async () => {
+    test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
     let release!: () => void;
     const waiting = new Promise<void>((resolve) => {
       release = resolve;
@@ -328,9 +289,9 @@ for (const width of [1440, 390])
       const host = row("301").locator("[data-kosmore-fusion-family]");
       await expect(badge).toHaveText("Calculating…");
       await expect(badge).toHaveClass("verdict pending");
-      expect(
-        await badge.evaluate((el) => getComputedStyle(el).borderColor),
-      ).toBe("rgb(133, 137, 148)");
+      expect(await badge.evaluate((el) => getComputedStyle(el).borderColor)).toBe(
+        "rgb(133, 137, 148)",
+      );
       const before = {
         row: await row("301").boundingBox(),
         host: await host.boundingBox(),
@@ -341,16 +302,12 @@ for (const width of [1440, 390])
       await expect(badge).toHaveText("✓ Safe");
       expect(await row("301").boundingBox()).toEqual(before.row);
       expect(await host.boundingBox()).toEqual(before.host);
-      expect(await row("301").locator("input").boundingBox()).toEqual(
-        before.input,
-      );
-      expect(await page.getByTestId("submit-sales").boundingBox()).toEqual(
-        before.submit,
-      );
+      expect(await row("301").locator("input").boundingBox()).toEqual(before.input);
+      expect(await page.getByTestId("submit-sales").boundingBox()).toEqual(before.submit);
       const bounds = (await badge.boundingBox())!;
-      expect(
-        Math.abs(bounds.x + bounds.width - before.host!.x - before.host!.width),
-      ).toBeLessThan(1);
+      expect(Math.abs(bounds.x + bounds.width - before.host!.x - before.host!.width)).toBeLessThan(
+        1,
+      );
       await mkdir("test-results/screenshots", { recursive: true });
       await page.screenshot({
         path: `test-results/screenshots/sale-family-stable-${width}.png`,
@@ -383,18 +340,15 @@ test("both sell screens verify an unknown account without requesting auction his
     });
   });
   try {
-    for (const path of [
-      "/market/sell/batch?s=301",
-      "/market/sell?subject=301",
-    ]) {
+    for (const path of ["/market/sell/batch?s=301", "/market/sell?subject=301"]) {
       await page.goto("https://kosmora.io" + path);
       const overlay = page.locator("[data-kosmore-sales-overlay]");
-      await expect(overlay.locator(".price-badge.history")).toContainText(
-        "—",
-      );
+      await expect(overlay.locator(".price-badge.history")).toContainText("—");
       await overlay.getByRole("button", { name: "Verify account" }).click();
       await expect(overlay.locator(".price-badge.history")).toContainText("No recorded listing");
-      await expect(overlay.getByRole("button", { name: "Refresh my listing history" })).toHaveCount(0);
+      await expect(overlay.getByRole("button", { name: "Refresh my listing history" })).toHaveCount(
+        0,
+      );
       expect(lookedUp).toBe(0);
       await expect(page.locator("input").first()).toHaveValue("12.00");
     }
@@ -404,9 +358,8 @@ test("both sell screens verify an unknown account without requesting auction his
 });
 
 test("sale family impact includes a restored batch that is filtered before content scripts load", async () => {
-  await page.goto(
-    "https://kosmora.io/market/sell/batch?s=301,302,303&filter=1",
-  );
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
+  await page.goto("https://kosmora.io/market/sell/batch?s=301,302,303&filter=1");
   await expect(page.locator(".bsell-row")).toHaveCount(1);
   await expect(row("301").locator(".verdict")).toHaveText("⚠ LosesAsteroidsI");
   await page.getByTestId("show-all").click();
@@ -415,17 +368,14 @@ test("sale family impact includes a restored batch that is filtered before conte
 });
 
 test("family blacklist uses friend-style tokens, defaults off, saves and cancels, and updates Safe badges live", async () => {
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
   await page.goto("https://kosmora.io/market/sell/batch?s=301,307");
   await expect(row("301").locator(".verdict")).toHaveText("✓ Safe");
-  await expect(row("307").locator(".verdict")).toHaveText(
-    "⚠ LosesMAMA AwardsI",
-  );
+  await expect(row("307").locator(".verdict")).toHaveText("⚠ LosesMAMA AwardsI");
   const before = reads;
   const options = await context.newPage();
   try {
-    await options.goto(
-      `chrome-extension://${extensionId}/options.html#family-impact-overlay`,
-    );
+    await options.goto(`chrome-extension://${extensionId}/options.html#family-impact-overlay`);
     const group = options.locator("#family-impact-overlay");
     const enabled = group.getByLabel("Use Family Blacklist", { exact: true });
     const input = group.getByRole("combobox", {
@@ -460,9 +410,7 @@ test("family blacklist uses friend-style tokens, defaults off, saves and cancels
     await expect(tokens.locator("li")).toHaveCount(1);
     await input.fill("Invented family");
     await save.click();
-    await expect(group.getByRole("alert")).toContainText(
-      "Choose a valid family",
-    );
+    await expect(group.getByRole("alert")).toContainText("Choose a valid family");
     await expect(row("301").locator(".verdict")).toHaveText("✓ Safe");
     await cancel.click();
     await expect(enabled).not.toBeChecked();
@@ -475,12 +423,8 @@ test("family blacklist uses friend-style tokens, defaults off, saves and cancels
     await expect(tokens.locator("li")).toHaveCount(2);
     await save.click();
     await expect(row("301").locator(".verdict")).toHaveText("Blacklist");
-    await expect(row("301").locator(".verdict")).toHaveClass(
-      "verdict drop blacklist",
-    );
-    await expect(row("307").locator(".verdict")).toHaveText(
-      "⚠ LosesMAMA AwardsI",
-    );
+    await expect(row("301").locator(".verdict")).toHaveClass("verdict drop blacklist");
+    await expect(row("307").locator(".verdict")).toHaveText("⚠ LosesMAMA AwardsI");
     expect(reads).toBe(before);
     await enabled.uncheck();
     await save.click();
@@ -493,26 +437,20 @@ test("family blacklist uses friend-style tokens, defaults off, saves and cancels
     await expect(row("301").locator(".verdict")).toHaveText("Blacklist");
     await options.setViewportSize({ width: 390, height: 1000 });
     await input.fill("Fish");
-    const add = (await group
-      .getByRole("button", { name: "Add", exact: true })
-      .boundingBox())!;
+    const add = (await group.getByRole("button", { name: "Add", exact: true }).boundingBox())!;
     const suggestions = (await group.getByRole("listbox").boundingBox())!;
     expect(add.x).toBeGreaterThanOrEqual(suggestions.x + suggestions.width);
     await group.getByRole("button", { name: "Add", exact: true }).click();
     await expect(tokens.locator("li")).toHaveCount(3);
-    await group
-      .getByRole("button", { name: "Remove family Fish", exact: true })
-      .click();
+    await group.getByRole("button", { name: "Remove family Fish", exact: true }).click();
     await expect(tokens.locator("li")).toHaveCount(2);
     await mkdir("test-results/screenshots", { recursive: true });
     await group.screenshot({
       path: "test-results/screenshots/family-blacklist-390.png",
     });
-    expect(
-      await options.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
+    expect(await options.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
     await group
       .getByRole("switch", {
         name: "Enable family impact overlays",
@@ -527,6 +465,7 @@ test("family blacklist uses friend-style tokens, defaults off, saves and cancels
 });
 
 test("blacklist catalog failures preserve saved tokens and can be retried without extra impact reads", async () => {
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
   await worker.evaluate(async () => {
     const saved = (await chrome.storage.local.get("kosmore.settings"))[
       "kosmore.settings"
@@ -541,35 +480,25 @@ test("blacklist catalog failures preserve saved tokens and can be retried withou
   catalogFailure = true;
   const options = await context.newPage();
   try {
-    await options.goto(
-      `chrome-extension://${extensionId}/options.html#family-impact-overlay`,
-    );
+    await options.goto(`chrome-extension://${extensionId}/options.html#family-impact-overlay`);
     const group = options.locator("#family-impact-overlay");
     await group.getByLabel("Use Family Blacklist", { exact: true }).check();
     await expect(group.getByText(/Family list unavailable:/)).toBeVisible();
     await expect(
-      group
-        .getByRole("list", { name: "Blacklisted families", exact: true })
-        .locator("li"),
+      group.getByRole("list", { name: "Blacklisted families", exact: true }).locator("li"),
     ).toHaveCount(1);
     await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(row("301").locator(".verdict")).toHaveText("Blacklist");
     catalogFailure = false;
-    await group
-      .getByRole("button", { name: "Retry families", exact: true })
-      .click();
+    await group.getByRole("button", { name: "Retry families", exact: true }).click();
     const input = group.getByRole("combobox", {
       name: "Blacklisted Families",
       exact: true,
     });
     await input.fill("Parrots");
-    await group
-      .getByRole("option", { name: "Parrots · Impact checks", exact: true })
-      .click();
+    await group.getByRole("option", { name: "Parrots · Impact checks", exact: true }).click();
     await expect(
-      group
-        .getByRole("list", { name: "Blacklisted families", exact: true })
-        .locator("li"),
+      group.getByRole("list", { name: "Blacklisted families", exact: true }).locator("li"),
     ).toHaveCount(2);
     expect(reads).toBe(before);
   } finally {
@@ -578,11 +507,10 @@ test("blacklist catalog failures preserve saved tokens and can be retried withou
 });
 
 test("family impact settings follow section order, preserve preferences and save only their group", async () => {
+  test.skip(!FAMILY_IMPACT_AVAILABLE, "Family Impact is unavailable in this build.");
   const options = await context.newPage();
   try {
-    await options.goto(
-      `chrome-extension://${extensionId}/options.html#family-impact-overlay`,
-    );
+    await options.goto(`chrome-extension://${extensionId}/options.html#family-impact-overlay`);
     const family = options.locator("#family-impact-overlay"),
       cards = options.locator("#card-overlays");
     expect(
@@ -592,9 +520,7 @@ test("family impact settings follow section order, preserve preferences and save
       ]),
     ).toEqual(["fusion", "social"]);
     const links = await options.locator("nav a").allTextContents();
-    expect(links.indexOf("Family Impact Overlay")).toBe(
-      links.indexOf("Fusion") + 1,
-    );
+    expect(links.indexOf("Family Impact Overlay")).toBe(links.indexOf("Fusion") + 1);
     const sale = family.getByLabel("Show on Sell pages", { exact: true });
     await expect(sale).toBeChecked();
     await sale.uncheck();
@@ -605,21 +531,14 @@ test("family impact settings follow section order, preserve preferences and save
       })
       .click();
     await expect(sale).toBeChecked();
-    await cards
-      .getByRole("switch", { name: "Enable card overlays", exact: true })
-      .check();
-    await cards
-      .getByLabel("Show quest icon on cards", { exact: true })
-      .uncheck();
+    await cards.getByRole("switch", { name: "Enable card overlays", exact: true }).check();
+    await cards.getByLabel("Show quest icon on cards", { exact: true }).uncheck();
     await family.getByLabel("Show on Fusion page", { exact: true }).uncheck();
     await family.getByRole("button", { name: "Save", exact: true }).click();
     await expect(family.getByRole("status")).toContainText("Saved.");
     expect(
       await worker.evaluate(
-        async () =>
-          (await chrome.storage.local.get("kosmore.settings"))[
-            "kosmore.settings"
-          ],
+        async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
       ),
     ).toMatchObject({
       showFusionFamilyOverlay: false,
@@ -651,11 +570,9 @@ test("family impact settings follow section order, preserve preferences and save
     await family.screenshot({
       path: "test-results/screenshots/family-impact-settings-390.png",
     });
-    expect(
-      await options.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
+    expect(await options.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
   } finally {
     await options.close();
   }
@@ -698,9 +615,7 @@ test("Sell Many holds the saved-price row layout through a native repaint", asyn
           '[data-testid="submit-sales"]',
         ];
         return selectors.map((selector) => {
-          const rect = document
-            .querySelector(selector)
-            ?.getBoundingClientRect();
+          const rect = document.querySelector(selector)?.getBoundingClientRect();
           return rect && [rect.top + scrollY, rect.height];
         });
       });

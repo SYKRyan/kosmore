@@ -1,0 +1,231 @@
+# KosMore behavior inventory
+
+This inventory describes 2.5.1. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
+
+## Features and account boundaries
+
+| Surface | User behavior and scope | Browser coverage |
+| --- | --- | --- |
+| Card tooltip | Hover, focus, button, delay, close, pin, move, resize, zoom, pop out, filter, charts, links and tabs. The window mirrors its source tab. | tooltip-layout, tooltip-markets, tooltip-interaction, tooltip-window |
+| Owned copies | Select the viewed or newest available copy. Keep a manual choice. Sell, Gift and Trade open the game workflow after revalidation. | tooltip-markets, tooltip-shortcuts, album-requests |
+| Pinned albums | Choose and order per account. Add, remove or cancel, then reconcile observed changes across tabs. | album-requests, extension, tooltip-shortcuts |
+| Card overlays | Finish-specific sales, current listings, bids, player sale status, quests, friends, price warnings and custom highlights. Exclusions include profiles, Full Art, Tomes, Pulsar and Vortex. | card-indicators, for-sale, extension, policy-cache |
+| Collection and albums | Save, edit, reorder, pin and switch player views with optional tooltip, overlay and highlight overrides. Median sorting requires Expert Eye. | collection-views, collection-loading |
+| Packs | Reveal, recap, navigation, account inventory, remaining counts, opening shortcuts, found-pack dialogs, summary progress and cooldown. | pack-navigation, pack-status, pack-latency, recap-latency |
+| Market and sales | Auction and activity links, local outcomes, one or multiple sale rows, discounts, minimums, Quick Prices, Every Card, rules and tester. Confirmed personal listing history is account-specific. | sales-pricing, batch-pricing, listing-capture, listing-history, tooltip-history, discounts, market-badges |
+| Social and Trades | Current friends, reminders, saved families, notes, possible interest from complete picker pages, trade steps and action links. Private records use a verified game identity. | social-reminders, friend-tooltip, trade-interest |
+| Fusion | Preview, review, results, copy observations and highlights. Family Impact is unavailable across all surfaces. Its saved preferences remain intact. | fusion-prepaint, fusion-impact, policy-cache |
+| Settings | Independent save and cancel groups, navigation and shortcuts, linked Services permissions, disconnect, retry, history erasure, backup and restore, release checking. | settings-panels, services-cache, copy-link, backup |
+
+## Shortcut actions and navigation
+
+Every action is configurable. Escape also closes a tooltip. Dynamic shortcuts for saved views and pinned albums depend on account configuration.
+
+| Group | Action | Label | Route |
+| --- | --- | --- | --- |
+| Navigation | home | Home | /home |
+| Navigation | collection | Collection | /collection |
+| Navigation | albums | Albums | /albums |
+| Navigation | tomes | Tomes | /tomes |
+| Navigation | families | Families | /families |
+| Navigation | fusion | Fusion | /fusion |
+| Navigation | gallery | Gallery | /gallery |
+| Navigation | quests | Quests | /quests |
+| Navigation | atlas | Atlas | /atlas |
+| Navigation | social | Social | /social |
+| Navigation | marketBuy | Market | /market |
+| Navigation | marketAuctions | My Auctions | /market?tab=overview&view=auctions |
+| Navigation | marketActivity | My Activity | /market?tab=overview&view=mine |
+| Navigation | marketAlerts | Alerts | /market#kosmore-alerts |
+| Navigation | talents | Talents | /talents |
+| Navigation | packs | Packs | /packs |
+| Navigation | history | History | /history |
+| Navigation | pulsar | Pulsar | /games |
+| Navigation | odyssey | Odyssey | /odyssey |
+| Navigation | profile | My Profile | /u/{verified handle} |
+| Packs | focusFirstCard | Focus First Card | Current surface |
+| Packs | focusLastCard | Focus Last Card | Current surface |
+| Packs | nextCard | Next Card | Current surface |
+| Packs | previousCard | Previous Card | Current surface |
+| Packs | skipOpening | Skip Opening | Current surface |
+| Packs | later | Later | Current surface |
+| Packs | nextPack | Next Pack/Back to Packs | Current surface |
+| Packs | dismissFoundPack | Dismiss Found Pack | Current surface |
+| Packs | seeCard | See Card | Current surface |
+| Packs | share | Share | Current surface |
+| Packs | home | Home | Current surface |
+| Tooltip | close | Close Tooltip | Current surface |
+| Tooltip | pin | Pin/Unpin | Current surface |
+| Tooltip | refresh | Refresh | Current surface |
+| Tooltip | sell | Sell | Current surface |
+| Tooltip | gift | Gift | Current surface |
+| Tooltip | trade | Trade | Current surface |
+| Tooltip | settings | Settings | Current surface |
+| Tooltip | listedFor | Listed For | Current surface |
+| Tooltip | marketTab | Market Tab | Current surface |
+| Tooltip | historyTab | My Listing History Tab | Current surface |
+| Tooltip | tradeTab | Trade Tab | Current surface |
+| Tooltip | notesTab | Notes Tab | Current surface |
+| Tooltip | cycleTabs | Cycle Tabs | Current surface |
+| Tooltip | previousTab | Previous Tab | Current surface |
+| Tooltip | nextTab | Next Tab | Current surface |
+
+## Stat boxes
+
+The current catalog contains minPrice, medianPrice, maxPrice, salesCount, activeAuctions, saleRate. Multiple aggregate medians cannot be combined into one exact median.
+
+## Stored settings
+
+| Key | Base value |
+| --- | --- |
+| schemaVersion | 1 |
+| enabled | true |
+| disableHoverTooltipInPulsar | false |
+| disableHoverTooltipInVortex | false |
+| disableHoverTooltipOnFullArts | false |
+| disableHoverTooltipOnUserProfiles | false |
+| disableHoverTooltipInTomes | false |
+| useOverlayButtonInsteadOfHover | false |
+| tooltipTakesFocus | false |
+| outsideClickClosesTooltipOnly | false |
+| fullScreenCenteredOnOpen | false |
+| tooltipUiScale | 100 |
+| lockTooltipToBrowserZoom | false |
+| enablePopOuts | true |
+| popOutMode | "window" |
+| socialEnabled | true |
+| socialRemindersMasterEnabled | true |
+| profileRemindersEnabled | true |
+| profileRemindersPinned | false |
+| socialRemindersEnabled | true |
+| socialRemindersPinned | false |
+| tradeRemindersEnabled | true |
+| showTradeFamilyBadges | true |
+| showTradePossibleInterest | true |
+| tradeRaritySymbols | true |
+| showTradeNotes | true |
+| tradeNotesPinned | false |
+| tradeNotesHoverDelayMs | 300 |
+| tradeNotesDismissDelayMs | 200 |
+| tradeNotesWidth | 320 |
+| tradeNotesHeight | 240 |
+| friendTooltipEnabled | true |
+| friendHoverDelayMs | 300 |
+| friendDismissDelayMs | 200 |
+| friendTooltipWidth | 320 |
+| lockFriendTooltipToBrowserZoom | false |
+| friendTooltipHeight | 560 |
+| friendTooltipPosition | null |
+| hotkeysEnabled | true |
+| navigationHotkeysEnabled | true |
+| hoverTooltipHotkeysEnabled | true |
+| packOpeningsEnabled | true |
+| packOpeningHotkeysEnabled | false |
+| anyKeyDismissesFoundPack | true |
+| autoSkipOpening | false |
+| autoDismissFoundPack | false |
+| showRemainingPackCount | true |
+| showCustomHighlights | false |
+| packShowHighlights | false |
+| collectionShowHighlights | false |
+| albumsShowHighlights | false |
+| fusionPreviewShowHighlights | false |
+| fusionResultsShowHighlights | false |
+| packHighlightPolicy | "" |
+| collectionHighlightPolicy | "" |
+| albumsHighlightPolicy | "" |
+| fusionPreviewHighlightPolicy | "" |
+| fusionResultsHighlightPolicy | "" |
+| highlightPolicies | [] |
+| hasHadHighlightPolicy | false |
+| packShowPriceWarning | false |
+| showPriceWarning | true |
+| collectionShowPriceWarning | false |
+| collectionWarningThreshold | 200 |
+| collectionWarningOmitMythic | false |
+| albumsShowPriceWarning | false |
+| albumsWarningThreshold | 200 |
+| albumsWarningOmitMythic | false |
+| packWarningThreshold | 200 |
+| packWarningOmitMythic | false |
+| cardOverlaysEnabled | true |
+| disableCardOverlaysInPulsar | false |
+| disableCardOverlaysInVortex | false |
+| disableCardOverlaysOnFullArts | false |
+| disableCardOverlaysOnUserProfiles | false |
+| disableCardOverlaysInTomes | false |
+| salesOverlaysEnabled | true |
+| showSalesLastSale | true |
+| salesLastSaleSetsPrice | true |
+| salesLastSaleAdjustment | 0 |
+| showSalesMedian | false |
+| salesMedianSetsPrice | true |
+| salesMedianAdjustment | 0 |
+| showSalesLowestListing | true |
+| salesLowestListingSetsPrice | true |
+| salesLowestListingAdjustment | 0 |
+| showSalesMyLastListing | true |
+| salesMyLastListingSetsPrice | true |
+| salesMyLastListingAdjustment | 0 |
+| salesDiscountEnabled | false |
+| salesDiscountAmount | 25 |
+| salesDiscountMode | "flat" |
+| salesDiscountThreshold | 5 |
+| salesCustomPricingEnabled | true |
+| salesPricingPolicies | [] |
+| salesPricingFunctions | [] |
+| hasHadPricingPolicy | false |
+| salesCustomMinimumsEnabled | false |
+| salesCustomMinimums | { ...SALE_MINIMUMS } |
+| salesQuickPricesEnabled | false |
+| salesQuickPrices | [] |
+| statBoxesEnabled | true |
+| pinnedAlbumsEnabled | true |
+| closeTooltipWhenAddedToAlbum | false |
+| applyCloseBehaviorToPinnedTooltips | false |
+| hoverDelayMs | 300 |
+| dismissDelayMs | 200 |
+| popupWidth | 440 |
+| popupHeight | 900 |
+| popupPosition | null |
+| showSaleHistoryOverlay | true |
+| showLastSalePriceOverlay | true |
+| useMedianOverlayPrice | false |
+| showActiveAuctionsOverlay | true |
+| showLowestListingPriceOverlay | true |
+| showAuctionBidCounts | true |
+| showOnSaleOverlay | true |
+| highlightLowestListings | false |
+| warnUndercutListings | false |
+| showFriendInterestOverlay | true |
+| showQuestOverlay | true |
+| collectionViewsEnabled | true |
+| collectionViewsRestore | false |
+| collectionViewsControls | true |
+| collectionViewsCreate | true |
+| collectionViewsUpdate | true |
+| collectionViewsEdit | true |
+| collectionViewsHotkeys | true |
+| collectionViewsAnywhere | true |
+| collectionViewsPinned | true |
+| collectionViews | {} |
+| fusionSettingsEnabled | true |
+| fusionShowPriceWarning | true |
+| fusionWarningThreshold | 200 |
+| fusionReviewOverlayButton | true |
+| fusionReviewOverlayButtonDisableWhenPoppedOut | true |
+| fusionReviewOutsideClickOnly | true |
+| fusionReviewOutsideClickOnlyDisableWhenPoppedOut | true |
+| familyImpactOverlaysEnabled | true |
+| useFamilyBlacklist | false |
+| familyBlacklist | [] |
+| showSalesFamilyOverlay | true |
+| showFusionFamilyOverlay | true |
+| showTradeFamilyOverlay | true |
+| showVortexFamilyOverlay | true |
+| stats | defaultStats() |
+| hotkeys | {} |
+| packOpeningHotkeys | {} |
+| hoverTooltipHotkeys | {} |
+| pinnedAlbums | {} |
+| pinnedAlbumHotkeys | {} |

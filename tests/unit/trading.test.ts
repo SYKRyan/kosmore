@@ -21,8 +21,7 @@ it("uses the friend route parameter when it is available", () => {
   });
 });
 it("follows in-place player changes when the route still names the previous player", () => {
-  document.querySelector(".sx-flow-with")!.innerHTML =
-    '<span aria-hidden="true">OT</span>Other';
+  document.querySelector(".sx-flow-with")!.innerHTML = '<span aria-hidden="true">OT</span>Other';
   expect(tradeSurface()).toMatchObject({ handle: "Other", key: "other" });
 });
 it("does not show a stale route's reminders on the friend-selection step", () => {
@@ -30,8 +29,7 @@ it("does not show a stale route's reminders on the friend-selection step", () =>
   expect(tradeSurface()).toBeNull();
 });
 it("supports an avatar image and either card-selection step without changing the saved reminder key", () => {
-  document.querySelector(".avatar")!.innerHTML =
-    '<img alt="Pnltssjake" src="/avatar.webp">';
+  document.querySelector(".avatar")!.innerHTML = '<img alt="Pnltssjake" src="/avatar.webp">';
   document
     .querySelector('[data-testid="trade-theirs-filters"]')!
     .setAttribute("data-testid", "trade-mine-filters");

@@ -1,10 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { GameClient } from "../../src/kosmora/client";
-import {
-  NativeReadCache,
-  FAMILIES_TTL,
-  FRIENDS_TTL,
-} from "../../src/shared/native-read-cache";
+import { NativeReadCache, FAMILIES_TTL, FRIENDS_TTL } from "../../src/shared/native-read-cache";
 import { SERVICES_STATE_KEY } from "../../src/shared/services";
 import { familyCatalog } from "../fixtures/families";
 import { card, COPY_A, friends, me } from "../fixtures/data";
@@ -14,8 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 it("verifies fresh game identity while sharing cached friends and families across tabs", async () => {
   const state: Record<string, unknown> = {};
   const storage = {
-    get: async (keys: string[]) =>
-      Object.fromEntries(keys.map((key) => [key, state[key]])),
+    get: async (keys: string[]) => Object.fromEntries(keys.map((key) => [key, state[key]])),
     set: async (changes: Record<string, unknown>) => {
       Object.assign(state, changes);
     },
@@ -34,8 +29,7 @@ it("verifies fresh game identity while sharing cached friends and families acros
         throw new Error("Unexpected native request " + input);
     }
   });
-  const hits = (url: string) =>
-    native.mock.calls.filter(([path]) => path === url).length;
+  const hits = (url: string) => native.mock.calls.filter(([path]) => path === url).length;
   const first = new GameClient(native, new NativeReadCache(storage));
   const second = new GameClient(native, new NativeReadCache(storage));
   await first.account();
@@ -75,13 +69,11 @@ it("checks current identity and ownership again before a copy action", async () 
   const client = new GameClient(fetcher);
   await client.account();
   await client.observeCardDetails(card());
-  await expect(
-    client.verifiedCopy("42", COPY_A, "fixtureplayer"),
-  ).rejects.toThrow("no longer own");
+  await expect(client.verifiedCopy("42", COPY_A, "fixtureplayer")).rejects.toThrow("no longer own");
   handle = "OtherPlayer";
-  await expect(
-    client.verifiedCopy("42", COPY_A, "fixtureplayer"),
-  ).rejects.toThrow("account changed");
+  await expect(client.verifiedCopy("42", COPY_A, "fixtureplayer")).rejects.toThrow(
+    "account changed",
+  );
   expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
     "/api/me",
     "/api/me",

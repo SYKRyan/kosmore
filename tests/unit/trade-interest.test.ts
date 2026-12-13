@@ -17,20 +17,14 @@ const row = (id: string, rarity = "Common", quantity = 1, rest = {}) => ({
   ...rest,
 });
 it("requires a contiguous cursor chain from the same query and ignores old generations", () => {
-  const path =
-    "/api/collection?family=films&status=available&sendable=1&split=1";
+  const path = "/api/collection?family=films&status=available&sendable=1&split=1";
   const filtered = interestQuery(path + "&rarity=Mythic")!;
   const query = interestQuery(path)!.query;
   const page = (at: number, id: string, nextCursor: string | null) => ({
     at,
     page: parseInterestPage({ items: [row(id)], nextCursor }),
   });
-  const subset = addInterestPage(
-    undefined,
-    filtered.query,
-    "",
-    page(9, "1", null),
-  )!;
+  const subset = addInterestPage(undefined, filtered.query, "", page(9, "1", null))!;
   expect(subset.pages["c:"].page.items).toHaveLength(1);
   expect(wholeFamilyPages([subset])).toBeUndefined();
   let seen = addInterestPage(undefined, query, "next", page(12, "2", null));
@@ -41,12 +35,7 @@ it("requires a contiguous cursor chain from the same query and ignores old gener
   });
   seen = addInterestPage(seen, query, "", page(20, "1", "next"));
   seen = addInterestPage(seen, query, "next", page(12, "2", null));
-  seen = addInterestPage(
-    seen,
-    query + "&sort=other",
-    "next",
-    page(22, "2", null),
-  );
+  seen = addInterestPage(seen, query + "&sort=other", "next", page(22, "2", null));
   expect(completeInterestPages(seen)).toBeUndefined();
   seen = addInterestPage(seen, query, "next", page(24, "2", "next"));
   expect(completeInterestPages(seen)).toBeUndefined();
@@ -69,9 +58,9 @@ it("counts available copies once across overlapping families and pages, while re
     Legendary: 0,
     Mythic: 0,
   });
-  expect(() =>
-    interestCounts([...page.items, { ...page.items[0], quantity: 60 }]),
-  ).toThrow("changed");
+  expect(() => interestCounts([...page.items, { ...page.items[0], quantity: 60 }])).toThrow(
+    "changed",
+  );
 });
 it("excludes unavailable and locked copies instead of using the total quantity", () => {
   const page = parseInterestPage({
@@ -122,9 +111,7 @@ it("uses only complete observed sendable collection data for the verified accoun
   await client.account();
   const path = "/api/collection?family=films&status=available&sendable=1";
   client.observeCollection(path, { items: [row("1")], nextCursor: "next" });
-  await expect(client.possibleInterest(["films"])).rejects.toThrow(
-    "unavailable",
-  );
+  await expect(client.possibleInterest(["films"])).rejects.toThrow("unavailable");
   client.observeCollection(path, {
     items: [row("1", "Epic", 3)],
     nextCursor: null,
@@ -133,14 +120,13 @@ it("uses only complete observed sendable collection data for the verified accoun
     items: [row("2", "Mythic", 2)],
     nextCursor: null,
   });
-  expect(
-    await client.possibleInterest(["films", "games", "films"]),
-  ).toMatchObject({ Epic: 3, Mythic: 2 });
+  expect(await client.possibleInterest(["films", "games", "films"])).toMatchObject({
+    Epic: 3,
+    Mythic: 2,
+  });
   expect(fetcher).toHaveBeenCalledTimes(1);
   handle = "Other";
   await client.account();
-  await expect(client.possibleInterest(["films"])).rejects.toThrow(
-    "unavailable",
-  );
+  await expect(client.possibleInterest(["films"])).rejects.toThrow("unavailable");
   expect(fetcher).toHaveBeenCalledTimes(2);
 });

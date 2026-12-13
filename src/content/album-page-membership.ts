@@ -35,20 +35,31 @@ export class AlbumPageMembership {
     // The owner's binder has management controls. The public album, preview fan
     // and Add Cards dialog use different surfaces.
     const grid = document.querySelector("ul.binder-grid.col-grid-select");
-    if (!grid || grid.closest("dialog,[role=dialog]") ||
-        !document.querySelector('.alb-hero [data-testid="album-profile"]')) return;
+    if (
+      !grid ||
+      grid.closest("dialog,[role=dialog]") ||
+      !document.querySelector('.alb-hero [data-testid="album-profile"]')
+    )
+      return;
     const snapshot = this.snapshots.get(grid);
-    if (snapshot && (snapshot.album !== album || snapshot.accountVersion !== this.accountVersion)) return;
+    if (snapshot && (snapshot.album !== album || snapshot.accountVersion !== this.accountVersion))
+      return;
     const sameGrid = this.grid === grid && this.view === snapshot;
     this.grid = grid;
-    const view = this.view = snapshot ?? this.view ?? {
-      album, observedAt: Date.now(), seen: new Set(), accountVersion: this.accountVersion,
-    };
+    const view = (this.view = snapshot ??
+      this.view ?? {
+        album,
+        observedAt: Date.now(),
+        seen: new Set(),
+        accountVersion: this.accountVersion,
+      });
     this.snapshots.set(grid, view);
     if (sameGrid && changes && !affected(grid, changes)) return;
     const ids: string[] = [];
-    const roots = sameGrid && changes && !changes.full && !changes.roots.some(root => root.contains(grid))
-      ? changes.roots.filter(root => grid.contains(root)) : [grid];
+    const roots =
+      sameGrid && changes && !changes.full && !changes.roots.some((root) => root.contains(grid))
+        ? changes.roots.filter((root) => grid.contains(root))
+        : [grid];
     const faces = new Set<Element>();
     for (const root of roots) {
       const face = root.closest(".kc-article");
@@ -66,7 +77,10 @@ export class AlbumPageMembership {
     if (!ids.length) return;
     // A filtered or paged binder is still the same snapshot. Repainting old
     // rows must never supersede a subsequent removal in this or another tab.
-    void this.client.observeAlbumPage(album, ids, view.observedAt, () => this.view === view)
-      .catch(() => { for (const id of ids) view.seen.delete(id); });
+    void this.client
+      .observeAlbumPage(album, ids, view.observedAt, () => this.view === view)
+      .catch(() => {
+        for (const id of ids) view.seen.delete(id);
+      });
   }
 }

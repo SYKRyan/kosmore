@@ -15,8 +15,7 @@ const KOSMO = 1_000_000n;
 function decimalMicros(value: string): bigint | undefined {
   const match = value.match(/^(-?)(\d*)(?:\.(\d{0,6}))?$/);
   if (!match || !(match[2] || match[3])) return;
-  const amount =
-    BigInt(match[2]) * KOSMO + BigInt((match[3] ?? "").padEnd(6, "0"));
+  const amount = BigInt(match[2]) * KOSMO + BigInt((match[3] ?? "").padEnd(6, "0"));
   return match[1] ? -amount : amount;
 }
 
@@ -69,15 +68,9 @@ function adjustmentMicros(value: unknown): bigint | undefined {
 export function validSaleAdjustment(value: unknown): value is number {
   return adjustmentMicros(value) !== undefined;
 }
-export function adjustedSalePrice(
-  price: string,
-  adjustment: number,
-  minimum = 1,
-): string {
+export function adjustedSalePrice(price: string, adjustment: number, minimum = 1): string {
   if (!/^\d+$/.test(price) || !validSaleAdjustment(adjustment))
-    throw new Error(
-      "Choose a valid price adjustment with up to six decimal places.",
-    );
+    throw new Error("Choose a valid price adjustment with up to six decimal places.");
   return saleInputValue(BigInt(price) + adjustmentMicros(adjustment)!, minimum);
 }
 
@@ -96,8 +89,6 @@ export function discountedSalePrice(
   // Round the percentage reduction to a whole Kosmo before subtracting it.
   const divisor = 100n * KOSMO * KOSMO;
   const reduction =
-    mode === "flat"
-      ? configured
-      : ((previous * configured + divisor / 2n) / divisor) * KOSMO;
+    mode === "flat" ? configured : ((previous * configured + divisor / 2n) / divisor) * KOSMO;
   return saleInputValue(previous - reduction, minimum);
 }

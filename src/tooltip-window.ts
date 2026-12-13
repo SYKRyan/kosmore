@@ -31,18 +31,20 @@ const status = document.querySelector<HTMLElement>("#status")!;
 const embedded = window.parent !== window;
 const windowId = embedded ? undefined : (await chrome.windows.getCurrent()).id;
 // A PiP can be hosted by the game or by the extension's Settings tab.
-const hostOrigin = location.ancestorOrigins[0] === location.origin ? location.origin : "https://kosmora.io";
-const instance = embedded ? await new Promise<string>(resolve => {
-  const receive = (event: MessageEvent) => {
-    // The PiP owner's content script sends from the opening game tab.
-    if (event.origin !== hostOrigin ||
-        typeof event.data?.tooltipInstance !== "string") return;
-    window.removeEventListener("message", receive);
-    resolve(event.data.tooltipInstance);
-  };
-  window.addEventListener("message", receive);
-  parent.postMessage("kosmore.tooltip.ready", hostOrigin);
-}) : undefined;
+const hostOrigin =
+  location.ancestorOrigins[0] === location.origin ? location.origin : "https://kosmora.io";
+const instance = embedded
+  ? await new Promise<string>((resolve) => {
+      const receive = (event: MessageEvent) => {
+        // The PiP owner's content script sends from the opening game tab.
+        if (event.origin !== hostOrigin || typeof event.data?.tooltipInstance !== "string") return;
+        window.removeEventListener("message", receive);
+        resolve(event.data.tooltipInstance);
+      };
+      window.addEventListener("message", receive);
+      parent.postMessage("kosmore.tooltip.ready", hostOrigin);
+    })
+  : undefined;
 let token: string | undefined, dispose: (() => void) | undefined;
 let selectedTab: PopupTab | undefined;
 let scale: number | undefined;
@@ -88,7 +90,7 @@ const friendTooltip = new FriendTooltip(
   () => {},
 );
 void friendTooltip.restore();
-document.addEventListener("keydown", event => {
+document.addEventListener("keydown", (event) => {
   // Controls inside the tooltip handle Escape themselves, including any open picker.
   if (event.key === "Escape" && !event.defaultPrevented) {
     event.preventDefault();
@@ -97,9 +99,13 @@ document.addEventListener("keydown", event => {
 });
 
 function follow(state?: TooltipWindowSession) {
-  if (!state || (state.mode === "pictureInPicture"
+  if (
+    !state ||
+    (state.mode === "pictureInPicture"
       ? !embedded || state.owner.instance !== instance
-      : embedded || state.windowId !== windowId)) return;
+      : embedded || state.windowId !== windowId)
+  )
+    return;
   if (state.mode !== "pictureInPicture" && state.firstContentSize && !frameRequested) {
     frameRequested = true;
     requestAnimationFrame(() => void chrome.runtime.sendMessage({ op: "tooltipWindowFrame" }));
@@ -173,7 +179,8 @@ function follow(state?: TooltipWindowSession) {
     tooltipCopies: (_, account, forAction, signal) =>
       request({ op: "tooltipCopies", account, forAction }, signal),
     verifiedCopy: (_, id, account, signal) => request({ op: "verifiedCopy", id, account }, signal),
-    add: (album, _, account, manualCopyId, signal) => request({ op: "add", album, account, manualCopyId }, signal),
+    add: (album, _, account, manualCopyId, signal) =>
+      request({ op: "add", album, account, manualCopyId }, signal),
     remove: (album, _, account) => request({ op: "remove", album, account }),
   };
   function loadHistory(values: Finish[]) {
@@ -281,8 +288,12 @@ function follow(state?: TooltipWindowSession) {
       },
     );
     selectedTab = view.tab;
-    shortcutObserver.observe(view.shadow, { subtree: true, childList: true, attributes: true,
-      attributeFilter: ["disabled", "aria-disabled", "hidden", "href"] });
+    shortcutObserver.observe(view.shadow, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["disabled", "aria-disabled", "hidden", "href"],
+    });
     publishShortcutKeys();
     view.manualCopy = value.manualCopy;
     const openLink = (event: MouseEvent) => {
@@ -331,6 +342,12 @@ function follow(state?: TooltipWindowSession) {
       view?.setSignals(msg.value);
       return;
     }
+    if (msg.event === "validation" && selection) {
+      Object.assign(selection, msg.value);
+      for (const finish of FINISHES) historyStale.set(finish, !!selection.histories[finish]?.stale);
+      view?.validation();
+      return;
+    }
     if (msg.event === "refreshCard") {
       loadInsights();
       return;
@@ -359,24 +376,22 @@ function follow(state?: TooltipWindowSession) {
     else {
       if (selection && job.finish) {
         if (typeof msg.stale === "boolean") historyStale.set(job.finish, msg.stale);
+        if (msg.history) selection.histories[job.finish] = msg.history;
         if (msg.auction) selection.auctions[job.finish] = msg.auction;
       }
       job.resolve(msg.value);
     }
   });
   const heldKeys = new Set<string>();
-  window.addEventListener("keyup", event => heldKeys.delete(event.code), { capture: true, signal: lifetime.signal });
+  window.addEventListener("keyup", (event) => heldKeys.delete(event.code), {
+    capture: true,
+    signal: lifetime.signal,
+  });
   window.addEventListener("blur", () => heldKeys.clear(), { signal: lifetime.signal });
   window.addEventListener(
     "keydown",
     (event) => {
-      if (
-        !view ||
-        event.defaultPrevented ||
-        !settings.hotkeysEnabled ||
-        isTyping(event)
-      )
-        return;
+      if (!view || event.defaultPrevented || !settings.hotkeysEnabled || isTyping(event)) return;
       if (event.repeat) {
         if (heldKeys.has(event.code)) {
           event.preventDefault();

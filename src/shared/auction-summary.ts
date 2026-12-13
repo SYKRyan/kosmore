@@ -14,7 +14,7 @@ function lowestOtherListing(rows: ServicesCard["auctions"], mine: ServicesListin
     groups.set(id, group);
   }
   // Match equal bid counts first. The public bid count can lag the private one.
-  const unmatched = rows.filter(row => {
+  const unmatched = rows.filter((row) => {
     const group = groups.get(key(row));
     const exact = group?.byBids.get(row.bids);
     if (!group || !exact) return true;

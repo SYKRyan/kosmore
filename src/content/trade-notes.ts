@@ -30,10 +30,7 @@ export class TradeNotes {
       this.cancelClose();
       clearTimeout(this.openTimer);
       if (!this.suppressFocus)
-        this.openTimer = setTimeout(
-          () => this.open(),
-          settings.tradeNotesHoverDelayMs,
-        );
+        this.openTimer = setTimeout(() => this.open(), settings.tradeNotesHoverDelayMs);
     };
     this.badge.addEventListener("pointerenter", schedule);
     this.badge.addEventListener("focus", schedule);
@@ -41,8 +38,7 @@ export class TradeNotes {
     this.badge.addEventListener("blur", () => this.laterHide());
     this.badge.addEventListener("click", () => {
       clearTimeout(this.openTimer);
-      if (settings.tradeNotesPinned)
-        this.inline.scrollIntoView({ block: "nearest" });
+      if (settings.tradeNotesPinned) this.inline.scrollIntoView({ block: "nearest" });
       else this.open();
     });
     const options = { signal: this.events.signal };
@@ -51,9 +47,7 @@ export class TradeNotes {
       (event) => {
         if (
           !this.popup ||
-          event
-            .composedPath()
-            .some((node) => node === this.popup || node === this.badge)
+          event.composedPath().some((node) => node === this.popup || node === this.badge)
         )
           return;
         this.hide();
@@ -81,13 +75,8 @@ export class TradeNotes {
     const header = el("header", "notes-header"),
       pin = button("", () => void this.setPinned(!pinned), "notes-pin");
     pin.append(pinIcon());
-    pin.title = pinned
-      ? "Unpin trade notes"
-      : "Pin trade notes below family badges";
-    pin.setAttribute(
-      "aria-label",
-      pinned ? "Unpin trade notes" : "Pin trade notes",
-    );
+    pin.title = pinned ? "Unpin trade notes" : "Pin trade notes below family badges";
+    pin.setAttribute("aria-label", pinned ? "Unpin trade notes" : "Pin trade notes");
     pin.setAttribute("aria-pressed", String(pinned));
     header.append(el("strong", "", "Notes"), pin);
     if (!pinned) {
@@ -101,12 +90,7 @@ export class TradeNotes {
   private open() {
     clearTimeout(this.openTimer);
     this.openTimer = undefined;
-    if (
-      this.disposed ||
-      this.settings.tradeNotesPinned ||
-      !this.badge.isConnected
-    )
-      return;
+    if (this.disposed || this.settings.tradeNotesPinned || !this.badge.isConnected) return;
     this.cancelClose();
     if (!this.popup) {
       const popup = el("div");
@@ -185,11 +169,7 @@ export class TradeNotes {
     } catch {
       const root = this.popup?.shadowRoot ?? this.inline;
       root.querySelector(".notes-error")?.remove();
-      const error = el(
-        "p",
-        "notes-error",
-        "Could not save the pin setting. Try again.",
-      );
+      const error = el("p", "notes-error", "Could not save the pin setting. Try again.");
       error.setAttribute("role", "alert");
       root.append(error);
     } finally {
