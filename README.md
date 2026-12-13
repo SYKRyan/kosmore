@@ -121,6 +121,10 @@ A view remembers filters and sort order on **My cards → Collection**. For exam
 
 Use **Settings → Card Overlays** to choose the badges that appear directly on cards.
 
+**Duplicate rules.** Custom Highlights and Custom Pricing count standard, shiny and full art copies separately. If you own one standard and one shiny copy, neither matches a rule that looks for more than one copy. Revisit your Collection to refresh the counts. [How policy values work](docs/CUSTOM-PRICING.md#where-policy-values-come-from)
+
+**Checking prices.** A price stays visible while KosMore checks it. A small clock marks a last-known price when a check fails or has to wait. Hover over the badge for its status and last check time, when available. Some price buttons on sell screens stay disabled until the check succeeds, even if the amount you see hasn’t changed.
+
 | Badge | What it tells you |
 | --- | --- |
 | **Red sale tag** | Active auctions for this finish. Show the lowest listed price and optional bid count. When you hold the lowest price, KosMore shows the lowest competing listing if one exists. If yours is the only auction, the price badge turns green. Select the badge to search the Market. |
@@ -203,6 +207,10 @@ Choose **Settings → Hotkeys**, select **Navigation**, **Pack Opening**, or **H
 Use letters, numbers, or F1–F12, optionally with Ctrl, Alt, Shift, or Meta. Pack and tooltip bindings also accept arrows, Home, and End. **Escape** cancels recording. **Clear** removes a binding. KosMore checks for conflicts and pauses shortcuts while you type. Some key combinations are reserved by the browser.
 
 ### Connected Account
+
+KosMore shares matching lookups across tabs and gives priority to the cards you’re inspecting. Nearby cards can use spare space in a request that’s already going out. When Kosmora limits requests, optional details may take longer to appear.
+
+Open **Settings → Connected Account → Performance diagnostics** to check loading times, request counts and visible price badges across tabs. Refresh the counters for a new reading. The measurements stay local and start over when the extension worker restarts. Resetting them keeps your settings and cached cards.
 
 **Connect Account → Connect** links your player to KosMore Services for card details, market history, public auction snapshots, and your open single-card listings. Public auction prices have a five-minute provider delay. Private listings require the player in the game tab to match the linked account. Confirmed starting prices sync across browsers linked to that player, including at startup and about every five minutes while a game tab is open.
 

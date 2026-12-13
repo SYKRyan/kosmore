@@ -695,16 +695,22 @@ test("pending removal disables album actions, failure stays visible, and keyboar
     await expect(status).toBeHidden();
     const reserved = await statusLayout();
     expect(reserved.height).toBeGreaterThan(0);
+    const expectReservedLayout = async () => {
+      const layout = await statusLayout();
+      // Chromium can round transformed bounds differently as the popup moves.
+      expect(layout.height).toBeCloseTo(reserved.height, 3);
+      expect(layout.sectionHeight).toBeCloseTo(reserved.sectionHeight, 3);
+    };
     await remove.click();
     await ready;
     await expect(remove).toBeDisabled();
     await expect(popup.getByRole("button", { name: "Favourites", exact: true })).toBeDisabled();
     await expect(popup.locator(".album-status")).toHaveText("Removing from album…");
     await expect(status).toHaveCSS("text-align", "center");
-    expect(await statusLayout()).toEqual(reserved);
+    await expectReservedLayout();
     release();
     await expect(popup.locator(".album-status.error")).toContainText("503");
-    expect(await statusLayout()).toEqual(reserved);
+    await expectReservedLayout();
     await expect(remove).toBeEnabled();
     expect(fx.writeRequests).toBe(1);
     failed = false;

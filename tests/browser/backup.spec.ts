@@ -425,7 +425,7 @@ test("upgrades an existing profile in place, preserves private data and indexes 
   const before = await launch(undefined, bundle);
   let browser = before.browser;
   if (process.env.KOSMORE_UPGRADE_FROM)
-    expect(["2.5.0", "2.5.1", "2.5.2", "2.5.3", "2.5.4", "2.5.5"]).toContain(
+    expect(["2.5.0", "2.5.1", "2.5.2", "2.5.3", "2.5.4", "2.5.5", "2.5.6", "2.5.7"]).toContain(
       await before.background.evaluate(() => chrome.runtime.getManifest().version),
     );
   const saved = {
@@ -481,7 +481,7 @@ test("upgrades an existing profile in place, preserves private data and indexes 
     browser = after.browser;
     expect(after.id).toBe(before.id);
     expect(await after.background.evaluate(() => chrome.runtime.getManifest().version)).toBe(
-      "2.5.6",
+      JSON.parse(await readFile("package.json", "utf8")).version,
     );
     const game = await browser.newPage();
     const calls: string[] = [];

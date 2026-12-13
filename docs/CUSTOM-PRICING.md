@@ -12,6 +12,8 @@ For a duplicate Mythic highlight, use `return Card.IsMythic && Card.OwnedCopyCou
 
 A grouped Collection row supplies its own quantity immediately, even when other finishes are filtered out or on another page. A missing duplicate badge on a native Collection tile means one. When only a minimum is available, for example in an album picker, a ×2 badge proves `> 1` while equality and arithmetic remain unavailable. KosMore never fetches another page or opens Owned Copies to run a policy.
 
+When KosMore can identify the affected copies, confirmed pack openings, completed sales, gifts and trades can update ownership. Listing a card or offering a trade does not remove it from your count. If a result lacks enough detail, revisit your Collection to refresh the stack.
+
 An album placement identifies the selected copy. A confirmed Fusion can update known copy IDs or leave only a minimum when the response omits IDs. Sendable trade quantities describe copies eligible to send and are cached separately from ownership.
 
 ## Start with a policy

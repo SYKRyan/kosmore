@@ -1,4 +1,4 @@
-# Market price validation in 2.5.6
+# Market price validation
 
 KosMore keeps price text opaque while a cached value is checked. A small clock means the last check failed or Services has deferred the refresh. The price description includes the last successful snapshot time when available. This time describes the data source, so it can differ from the time a tab received the result.
 

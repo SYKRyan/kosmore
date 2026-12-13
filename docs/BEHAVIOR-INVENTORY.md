@@ -1,11 +1,14 @@
 # KosMore behavior inventory
 
-This inventory describes 2.5.1. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
+This inventory describes 2.5.8. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
 
 ## Features and account boundaries
 
 | Surface | User behavior and scope | Browser coverage |
 | --- | --- | --- |
+| Market price checks | Cached amounts stay visible during checks. Failed or deferred checks show a clock. Successful checks restore eligible actions even when prices are unchanged. | price-validation |
+| Ownership | Collection stacks track each finish independently. Confirmed opening, sale and transfer results apply once per identified event for the verified player. | collection-ownership, reliability |
+| Shared requests | Matching display reads can share results across tabs. Optional lookups pause on rate limits. Connected Account shows local performance counters. | reliability, collection-loading, price-validation |
 | Card tooltip | Hover, focus, button, delay, close, pin, move, resize, zoom, pop out, filter, charts, links and tabs. The window mirrors its source tab. | tooltip-layout, tooltip-markets, tooltip-interaction, tooltip-window |
 | Owned copies | Select the viewed or newest available copy. Keep a manual choice. Sell, Gift and Trade open the game workflow after revalidation. | tooltip-markets, tooltip-shortcuts, album-requests |
 | Pinned albums | Choose and order per account. Add, remove or cancel, then reconcile observed changes across tabs. | album-requests, extension, tooltip-shortcuts |

@@ -4916,4 +4916,4 @@ chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tra
 	})), !0) : !1;
 });
 
-//# sourceMappingURL=background-2.5.6.js.map
+//# sourceMappingURL=background-2.5.8.js.map

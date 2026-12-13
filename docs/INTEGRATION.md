@@ -24,6 +24,8 @@ When invite enforcement is enabled, approved players can reconnect without anoth
 
 ## Card details and open listings
 
+Public requests prioritize the card being inspected, then visible cards. Nearby cards can fill unused slots in an existing batch. Private listing demand stays separate. A successful refresh can restore price actions even when no values changed. See [price validation](PRICE-VALIDATION.md) for the status messages and [architecture](ARCHITECTURE.md) for batching and cache lifetimes.
+
 | Request | Data used by the extension |
 | --- | --- |
 | `POST /v1/cards/details` | Send up to 100 distinct positive decimal string card IDs in `ids`. Public reads set `includeMyListings` to false. A batch that also needs private listings can set both `includeMyListings` and `preferScopedBatch` to true. |
@@ -54,6 +56,8 @@ Starting prices use micro-Kosmo strings. Submission times and erasure cutoffs us
 The service worker reads the latest published GitHub release for `SYKRyan/kosmore` without credentials. It accepts a numeric release tag, compares it with the installed manifest version, and caches the result in `chrome.storage.local` under `kosmore.githubRelease`. Visible Kosmora navigation can trigger an automatic check every 30 minutes. Concurrent checks share one request. A manual **Check for updates** in Settings bypasses the interval and honors GitHub’s rate-limit retry time. The navigation download icon and the Settings **New version available** link open the release page. The user installs the unpacked update. [Release checker](../src/release-check.ts) · [Navigation controls](../src/content/release-navigation.ts) · [Settings controls](../src/options/release-footer.ts)
 
 ## Native Kosmora requests
+
+The worker schedules up to three simultaneous native reads across tabs. Matching verified display requests can share results. Checks before player actions run independently. A game rate limit pauses optional reads separately from Services. See the [request inventory](../native-requests-todo.md) and [reliability measurements](RELIABILITY-2.5.5.md).
 
 The following routes belong to Kosmora's game client. In particular, the price-history row describes a response the extension can observe while the game loads it. Shared market reads use the Services batch above. The native DOM and transport observations below were originally recorded in November 2026.
 
