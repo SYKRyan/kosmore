@@ -85,7 +85,7 @@ test("Fusion settings replace Family Impact and support save, cancel and the mas
     await expect(exceptions.first()).toBeChecked();
     await exceptions.last().uncheck();
     await group.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(group.getByRole("status")).toContainText("Saved.");
+    await expect(group.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await options.reload();
     await expect(exceptions.first()).toBeChecked();
     await expect(exceptions.last()).not.toBeChecked();

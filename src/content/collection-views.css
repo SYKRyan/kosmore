@@ -454,6 +454,9 @@
 .kmv-dialog [role="tabpanel"] {
   padding: 8px 14px 14px;
 }
+.kmv-dialog .kmv-overlay-controls label[hidden] {
+  display: none;
+}
 .kmv-dialog .kmv-overlay-panel > label:first-child {
   margin-top: 0;
 }

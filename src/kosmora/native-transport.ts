@@ -191,7 +191,7 @@ export class NativeTransport {
   }
   async send(
     path: string,
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "DELETE" | "PUT",
     body?: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {

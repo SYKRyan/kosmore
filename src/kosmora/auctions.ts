@@ -25,6 +25,10 @@ export function parseAuctionPage(value: unknown, includePrices = true) {
           veil: item.veil,
           fullArt: item.fullArt ?? card.fullArt,
         }),
+        ...(item.yours === false &&
+          typeof item.seller === "string" &&
+          /^[a-z0-9_]{1,24}$/i.test(item.seller) &&
+          !item.sealed && { otherSeller: item.seller.toLowerCase() }),
         state: text(item.state),
         endsAt: date(item.endsAt),
         price: includePrices ? listingPrice(item.bestBid ?? item.startPrice) : undefined,

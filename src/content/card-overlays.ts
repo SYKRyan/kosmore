@@ -1,3 +1,5 @@
+import { CardActions } from "./card-actions";
+import { effectiveLayout, layoutReads, positions, type Badge } from "../shared/card-layout";
 import { markPrice, measureRecovery, nextPriceCheck, PriceDeadline } from "./price-status";
 import { measure } from "../shared/diagnostics";
 import {
@@ -95,7 +97,6 @@ interface Entry {
   signals?: CardSignals;
   host?: HTMLElement;
   positioned?: OverlayPosition;
-  albumSale?: { host: HTMLElement; positioned?: OverlayPosition };
   saleLabel?: HTMLElement;
 }
 const FUSION_WARNING = "data-kosmore-fusion-price-warning";
@@ -144,6 +145,11 @@ const STYLE = `
 ${HOST_STYLE}
 ${SALE_STYLE}
 ${SALE_STATUS_STYLE}
+.corner{display:flex;flex-wrap:wrap;gap:3px;align-items:center;min-width:0;max-width:100%}
+.corner:not(.right){margin-right:auto}.corner.right{margin-left:auto;justify-content:flex-end}
+.corner .on-sale{margin:0}
+.corner .signal-badge.bid-count{width:auto;border-radius:6px;padding:0 4px;gap:3px}
+[data-badge]:focus-visible{outline:2px solid #f4d68c}
 .top-row,.bottom-row{position:absolute;left:0;right:0;display:flex;align-items:center;gap:4px;min-width:0}
 .top-row{top:0;justify-content:flex-end;align-items:flex-start}.bottom-row{bottom:0;justify-content:flex-end}
 .icons{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%;margin-left:auto}
@@ -155,27 +161,6 @@ ${SIGNAL_BADGE_CSS}
 svg{display:block;flex-shrink:0}
 @container (max-width:150px){.on-sale{font-size:9px;padding:0 4px}.bottom-row{gap:3px}.signal-badge.with-price{padding:0 4px;gap:1.5px;font-size:9px}}
 `;
-const ALBUM_SALE_STYLE = `
-${HOST_STYLE}
-${SALE_STYLE}
-${SALE_STATUS_STYLE}
-:host { inset: 0; }
-.on-sale, .on-sale[data-state] {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  height: auto;
-  margin: 0;
-  padding: .35em .65em;
-  border-radius: 7px;
-  background: rgb(0 0 0 / .62);
-  font-size: clamp(11px, 12cqi, 24px);
-  font-weight: 700;
-}
-.on-sale > svg { width: 24px; height: 24px; flex-shrink: 0; }
-`;
-
 function positionOverlay(element: HTMLElement): OverlayPosition | undefined {
   if (getComputedStyle(element).position !== "static") return;
   const { style } = element;
@@ -416,6 +401,7 @@ export class CardOverlays {
     observer.observe(entry.root);
   }
   constructor(private client: KosmoraClient) {
+    this.actions = new CardActions(client);
     this.provider = new CardSignalProvider(client, () => {
       if (this.friendCardsNeeded) return;
       const alreadyBatching = this.collectionNeedsDetails();
@@ -779,8 +765,14 @@ export class CardOverlays {
     }
     return true;
   }
+  private actions: CardActions;
   setSettings(settings: Settings) {
+    settings = layoutReads(settings);
     const changed =
+      this.settings?.overlayClickMode !== settings.overlayClickMode ||
+      this.settings?.allowOverlayCancel !== settings.allowOverlayCancel ||
+      this.settings?.allowOverlayCancelAndRelist !== settings.allowOverlayCancelAndRelist ||
+      JSON.stringify(this.settings?.overlayLayout) !== JSON.stringify(settings.overlayLayout) ||
       this.settings?.cardOverlaysEnabled !== settings.cardOverlaysEnabled ||
       this.settings?.disableCardOverlaysInPulsar !== settings.disableCardOverlaysInPulsar ||
       this.settings?.disableCardOverlaysInVortex !== settings.disableCardOverlaysInVortex ||
@@ -841,6 +833,7 @@ export class CardOverlays {
       }
   }
   invalidate(clear = true) {
+    this.actions.close();
     this.updateHighlight(this.settings);
     if (clear) this.resetReview();
     else this.reviewRouteChanged();
@@ -1076,11 +1069,6 @@ export class CardOverlays {
       if (entry.host && !entry.host.isConnected) {
         entry.root.append(entry.host);
         if (entry.signals) this.render(entry, entry.signals);
-      } else if (
-        entry.signals?.onSale &&
-        this.albumArtwork(entry) !== (entry.albumSale?.host.parentElement ?? undefined)
-      ) {
-        this.render(entry, entry.signals);
       }
     }
     for (const [root, context] of targets) {
@@ -1200,21 +1188,6 @@ export class CardOverlays {
     this.queue.delete(entry);
     entry.host?.remove();
     restorePosition(entry.positioned);
-    this.removeAlbumSale(entry);
-  }
-  private removeAlbumSale(entry: Entry) {
-    entry.albumSale?.host.remove();
-    restorePosition(entry.albumSale?.positioned);
-    entry.albumSale = undefined;
-  }
-  private albumArtwork(entry: Entry) {
-    if (
-      !entry.signals?.onSale ||
-      !this.settings?.showOnSaleOverlay ||
-      !/^\/albums\/[^/]+\/?$/.test(location.pathname)
-    )
-      return;
-    return entry.root.querySelector<HTMLElement>(".kc-window, .kc-fa-art") ?? undefined;
   }
   private current(entry: Entry, generation: number) {
     const context = resolveCard(entry.root, document, entry.previewOnly);
@@ -1480,10 +1453,7 @@ export class CardOverlays {
     }
     const sameSignals = entry.signals && sameOverlaySignals(entry.signals, signals);
     entry.signals = signals;
-    const artwork = this.albumArtwork(entry);
-    const artworkChanged = artwork !== (entry.albumSale?.host.parentElement ?? undefined);
-    if (!force && sameSignals && entry.host?.isConnected && !artworkChanged) return;
-    if (artworkChanged) this.removeAlbumSale(entry);
+    if (!force && sameSignals && entry.host?.isConnected) return;
     entry.saleLabel = undefined;
     if (
       !this.settings!.cardOverlaysEnabled ||
@@ -1539,7 +1509,15 @@ export class CardOverlays {
       }
       const bids = signals.ownListing?.bids;
       if (bids) {
-        if (this.settings!.showAuctionBidCounts) label.prepend(auctionIcon(bids));
+        if (this.settings!.showAuctionBidCounts) {
+          const icon = auctionIcon(bids);
+          if (/^\/albums(?:\/|$)/.test(location.pathname)) {
+            icon.setAttribute("width", "24");
+            icon.setAttribute("height", "24");
+            label.style.height = "28px";
+          }
+          label.prepend(icon);
+        }
         description += `. Your listing has ${bids.toLocaleString()} ${bids === 1 ? "bid" : "bids"}.`;
       }
       description += (description.endsWith(".") ? " " : ". ") + "Open your auction listing.";
@@ -1547,33 +1525,72 @@ export class CardOverlays {
       label.setAttribute("aria-label", description);
       entry.saleLabel = label;
       this.updatePulse(entry);
-      if (artwork) {
-        const sale = entry.albumSale ?? {
-          host: el("span"),
-          positioned: positionOverlay(artwork),
-        };
-        sale.host.setAttribute(OVERLAY_ATTR, "");
-        const saleShadow = sale.host.shadowRoot ?? sale.host.attachShadow({ mode: "open" });
-        saleShadow.replaceChildren(el("style", "", ALBUM_SALE_STYLE), label);
-        entry.albumSale = sale;
-        if (!sale.host.isConnected) artwork.append(sale.host);
-      } else {
-        top.append(label);
-      }
     }
-    const badges = signalBadges(
-      signals,
-      this.settings!,
-      true,
-      signals.marketName ?? entry.context.name,
-    );
-    if (badges.length) {
-      const icons = el("div", "icons");
-      for (const kind of ["sale", "auction"])
-        icons.append(...badges.filter((badge) => badge.classList.contains(kind)));
-      if (icons.children.length) top.append(icons);
-      for (const kind of ["quest", "friend"])
-        bottom.append(...badges.filter((badge) => badge.classList.contains(kind)));
+    const settings = this.settings!,
+      l = effectiveLayout(settings),
+      name = signals.marketName ?? entry.context.name;
+    const detached = Object.values(l.corners).some((items) => items.includes("bidCount"));
+    function make(b: Badge) {
+      if (b === "forSale") return entry.saleLabel;
+      if (b === "bidCount") {
+        const bids = signals.lowestListing?.bids;
+        if (!signals.activeAuctions || bids === undefined) return;
+        const badge = el(
+          "span",
+          "signal-badge auction bid-count",
+          bids + (bids === 1 ? " bid" : " bids"),
+        );
+        badge.title =
+          "Lowest Listed · " +
+          badge.textContent +
+          (signals.auctionFetchedAt ? ". Provider prices are delayed five minutes." : "");
+        badge.setAttribute("aria-label", badge.title);
+        badge.toggleAttribute("data-stale-price", !!signals.staleListingPrice);
+        return badge;
+      }
+      if (
+        settings.overlayLayout &&
+        ((b === "lastSale" && !signals.lastSale) ||
+          (b === "median" && !signals.medianPrice) ||
+          (b === "lowestListed" && !signals.lowestListing))
+      )
+        return;
+      return signalBadges(
+        signals,
+        {
+          ...settings,
+          showAuctionBidCounts: !detached && settings.showAuctionBidCounts,
+          showActiveAuctionsOverlay: b === "lowestListed" || b === "auctionIcon",
+          showLowestListingPriceOverlay: b === "lowestListed",
+          showSaleHistoryOverlay: b === "lastSale" || b === "median" || b === "historyIcon",
+          showLastSalePriceOverlay: b !== "historyIcon",
+          useMedianOverlayPrice: b === "median",
+          showQuestOverlay: b === "quest",
+          showFriendInterestOverlay: b === "friends",
+        },
+        true,
+        name,
+      )[0];
+    }
+    for (const c of positions) {
+      const row = c.startsWith("top") ? top : bottom;
+      const container =
+        c === "topRight"
+          ? el("div", "icons corner right")
+          : (c === "topLeft" && !settings.overlayLayout) ||
+              (c === "bottomRight" && !settings.overlayLayout)
+            ? row
+            : el("div", "corner" + (c.endsWith("Right") ? " right" : ""));
+      for (const kind of l.corners[c]) {
+        const badge = make(kind);
+        if (!badge) continue;
+        if (settings.overlayLayout && kind === "median") badge.prepend(el("span", "", "Med "));
+        this.actions.bind(badge, kind, entry.root, entry.context, signals, settings, () =>
+          this.current(entry, this.generation),
+        );
+        container.append(badge);
+      }
+      if (container !== row && container.children.length) row.append(container);
     }
     if (top.children.length) shadow.append(top);
     if (bottom.children.length) shadow.append(bottom);

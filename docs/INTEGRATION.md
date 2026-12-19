@@ -273,3 +273,43 @@ The profile adapter verifies the `/u/<handle>` route against the rendered `.pf-b
 Pinning moves the same editor (and its draft) into a full-width widget below the header and above Albums. The standalone control is hidden while pinned, and the KosMore label appears at the top left of the widget, with the unpin button at the top right. It uses native-style purple panels, gold branding without a subheading, and a responsive two-column layout with families left and notes right. A ResizeObserver synchronizes the notes textarea to the token box height in the wide pinned layout, including shrinkage after token removal. Shared Social/profile editors put Add below the token box on the right; the footer groups Cancel and Save on the right and keeps status on the left. Unpin returns to the popup. Escape and outside clicks dismiss the popup; Escape first dismisses the family picker when it is active. Disabling Profile reminders removes both trigger and editor, while retaining saved data. The independent `profileRemindersEnabled` (default true) and `profileRemindersPinned` (default false) preferences are backed up through format version 1; older backups use defaults.
 
 Browser coverage includes placement, editing and Social synchronization, pinning and draft preservation, persistence across reloads and profiles, keyboard dismissal, 390px layout, independent settings, family-load failure/retry, account changes, and stale profile headers.
+
+## Fusion focus data and recovery
+
+Family Recommendations is per player and off by default. It adds a Focus button beside the native Fusion and Mass Fusion controls. The output rarity comes from the selected recipe. Previewing a goal never submits a fusion or changes the player's focuses. Chase tools, Full Art requests, acquisition prompts, automatic restoration, and pack warnings each require opt-in.
+
+The extension reads the player's current focus IDs from `GET /api/preferences` and replaces the set using `PUT /api/preferences/focus` with a `focusFamilies` array. It verifies the resulting set with a new read. The game tab performs these operations with the current game session. A temporary edit saves an account-specific recovery record before submission. Its return target is the saved pack set if nonempty, otherwise the pre-edit set, which can be empty. Subsequent changes preserve the target. A failed or ambiguous write leaves recovery available in Fusion Settings. Keep current clears recovery without submitting a change. No import, reload, or startup can replay a write.
+
+A complete native Fusion response and a new result panel must correspond to the temporary session before automatic restoration can run. Acquisitions use native copy IDs and check serial and finish on the same copy. Viewing a collection or a price update never counts as a new acquisition. Game-only data includes followed quest progress, requested Full Art cards and chase priority. Backup exports include preferences, defaults and chases. They exclude recovery state, observed copy IDs and cached snapshots.
+
+### KosMoreServices snapshots
+
+Both routes require the existing player authorization. Each supports conditional GET with ETags. A missing catalog or unpublished report yields HTTP 503 and a retry interval. Fetching a snapshot does not trigger an upstream refresh. No database migration is required.
+
+- `GET /v1/fusion/family-catalog` reads a verified JSON export at the server configuration path `Fusion:CatalogPath` (environment variable `Fusion__CatalogPath`). Set the path to a file readable by the API process. Publish by atomically replacing the file with a new revision and timestamp after validating counts, eligibility and memberships against the complete game pools. Keep the prior export available for rollback.
+- `GET /v1/fusion/quest-prices/yesterday` projects the existing plain-sale report from the previous UTC calendar day. Repeated quest memberships share one subject price. The client uses volume divided by sales and labels estimates. A missing price or zero sales leaves that subject unpriced and blocks bulk Apply for the profit goal.
+
+The following miniature example illustrates the catalog schema. A production export must include every eligible subject, including non-quest cards. Coverage counts distinct subject IDs per rarity. Family IDs must match the native focus identifiers. Quests contain quest IDs and image is an optional standard-art URL.
+
+```json
+{
+  "schemaVersion": 1,
+  "revision": "example-1",
+  "generatedAt": "2026-12-19T00:00:00Z",
+  "complete": true,
+  "coverage": { "Rare": 2 },
+  "families": [{ "id": "animals.fish", "name": "Fish", "focusable": true }],
+  "subjects": [
+    { "id": "41", "name": "A", "rarity": "Rare", "families": ["animals.fish"], "quests": [] },
+    { "id": "42", "name": "B", "rarity": "Rare", "families": ["animals.fish"], "quests": ["river"] }
+  ]
+}
+```
+
+The API checks for duplicate IDs, dangling memberships and coverage discrepancies. Internal consistency alone cannot establish that an export covers the game. A partial card cache, an owned collection or a market report cannot supply the denominator. Leave the path unset until a verified export is available. Manual family selection, native Atlas lookup for drawn cards, ID entry, requested Full Art and recovery remain usable without rankings.
+
+## Card actions and relisting
+
+Global layouts cover Albums and the default Collection. An enabled Collection override owns its own layout, click mode and seller permissions. The four corners contain ordered badge IDs. Original settings continue to supply the layout until an editor draft is saved. Menu + card back, Cancel auction and Cancel & relist are separate choices.
+
+Cancellation requires the current player's exact open auction, identified owned copy, zero bids and a cheaper active competitor for the same finish. KosMore refreshes the listings, copy and auction detail after confirmation. It submits one native `DELETE /api/auctions/{auctionId}` and checks the native state on an ambiguous response. Relisting verifies that the canceled copy is available again before opening Sell Single. A one-time handoff is scoped to the tab, player and exact subject and instance URL. The relist page enables the available pricing buttons and configured Quick Prices while preserving saved adjustments and minimums. The player chooses the price and submits the listing.

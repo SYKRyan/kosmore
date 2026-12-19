@@ -100,7 +100,7 @@ test("card market indicators remain independent while tooltip headers use price 
     await fx.page.unroute("**/api/cards/*/prices?**");
   }
 });
-test("For Sale marks only your listings, centers in albums and honors overlay settings", async () => {
+test("For Sale marks only your listings, uses the top left in albums and honors overlay settings", async () => {
   await fx.worker.evaluate(async () => {
     const saved = (await chrome.storage.local.get("kosmore.settings"))[
       "kosmore.settings"
@@ -248,22 +248,18 @@ test("For Sale marks only your listings, centers in albums and honors overlay se
     await fx.page.goto(albumUrl);
     await showCards();
     await expect(label).toBeVisible();
-    await expect(label).toHaveCSS("background-color", "rgba(0, 0, 0, 0.62)");
+    await expect(label).toHaveCSS("background-color", "rgb(0, 0, 0)");
     await expect(fx.page.locator("#card-43 .on-sale")).toHaveCount(0);
     await own.locator("footer").evaluate((footer) => {
       footer.style.minHeight = "55px";
     });
     for (const width of [200, 144]) {
       await own.evaluate((el, width) => (el.style.width = `${width}px`), width);
-      const bounds = (await own.locator(".kc-img").boundingBox())!;
+      const bounds = (await own.boundingBox())!;
       const sale = (await label.boundingBox())!;
-      expect(Math.abs(sale.x + sale.width / 2 - bounds.x - bounds.width / 2)).toBeLessThanOrEqual(
-        1,
-      );
-      expect(Math.abs(sale.y + sale.height / 2 - bounds.y - bounds.height / 2)).toBeLessThanOrEqual(
-        1,
-      );
-      expect(sale.width).toBeGreaterThan(45);
+      expect(sale.x - bounds.x).toBeCloseTo(6, -1);
+      expect(sale.y - bounds.y).toBeCloseTo(6, -1);
+      await expect(label).toHaveCount(1);
       await expect(label).toHaveText(/For Sale/i);
       expect(sale.width).toBeLessThan(bounds.width);
     }

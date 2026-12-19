@@ -1,0 +1,360 @@
+import {
+  badges,
+  corners,
+  positions,
+  values,
+  effectiveLayout,
+  layout,
+  placement,
+  placementKeys,
+  type Badge,
+  type Corner,
+  type Placement,
+} from "../shared/card-layout";
+import type { ViewOverlaySettings } from "../shared/collection-overlay-settings";
+import { button, el } from "./ui";
+import { auctionIcon, cardIcon } from "./icons";
+
+import style from "./layout-editor.css?inline";
+import illustration from "./northern-lights.svg?inline";
+
+const presets = {
+  Classic: layout(["forSale"], ["lastSale", "lowestListed"], [], ["quest", "friends"]),
+  Seller: layout(["forSale"], ["lowestListed", "bidCount"], ["lastSale"], ["median"]),
+  Collector: layout(["quest"], ["friends"], ["forSale"], ["lastSale"]),
+  Minimal: layout([], ["auctionIcon"], [], ["historyIcon"]),
+};
+
+function badgeIcon(kind: Badge) {
+  if (kind === "lowestListed" || kind === "auctionIcon") return auctionIcon();
+  if (kind === "bidCount") return auctionIcon(2);
+  return cardIcon(
+    (
+      {
+        forSale: "card",
+        lastSale: "sale",
+        median: "history",
+        historyIcon: "sale",
+        quest: "quest",
+        friends: "friend",
+      } as const
+    )[kind],
+  );
+}
+function sampleBadge(kind: Badge, attachedBids: boolean) {
+  const example: Record<Badge, string> = {
+    forSale: "For Sale",
+    lowestListed: "$14",
+    lastSale: "$18",
+    median: "Med $16",
+    bidCount: "2 bids",
+    quest: "Quest",
+    friends: "",
+    historyIcon: "",
+    auctionIcon: "",
+  };
+  const chip = el("span", "km-chip", example[kind]);
+  chip.dataset.kind = kind;
+  chip.title = values[kind];
+  if (kind === "lowestListed" || kind === "auctionIcon")
+    chip.prepend(auctionIcon(attachedBids ? 2 : undefined));
+  else if (kind !== "forSale" && kind !== "bidCount")
+    chip.prepend(kind === "median" ? cardIcon("sale") : badgeIcon(kind));
+  return chip;
+}
+
+function iconButton(label: string, icon: "up" | "down" | "remove", act: () => void) {
+  const control = button("", act);
+  control.title = label;
+  control.setAttribute("aria-label", label);
+  const svg = cardIcon("check", 16);
+  svg
+    .querySelector("path")!
+    .setAttribute(
+      "d",
+      { up: "M5 15l7-7 7 7", down: "M5 9l7 7 7-7", remove: "M6 6l12 12M6 18 18 6" }[icon],
+    );
+  control.append(svg);
+  return control;
+}
+
+export function layoutEditor(
+  get: () => ViewOverlaySettings,
+  saved: () => ViewOverlaySettings,
+  notify: () => void,
+) {
+  const host = el("div", "km-layout");
+  host.setAttribute("aria-label", "Card layout overlays corners presets");
+  let selected: Corner = "topLeft",
+    compare = false;
+  const history: Placement[] = [];
+  const restore = (p: Placement) => {
+    const s = get();
+    for (const k of placementKeys) delete s[k];
+    Object.assign(s, placement(p));
+  };
+  function change(action: (s: ViewOverlaySettings) => void) {
+    history.push(placement(get()));
+    action(get());
+    compare = false;
+    render();
+    notify();
+  }
+  function move(b: Badge, c?: Corner) {
+    change((s) => {
+      const l = structuredClone(effectiveLayout(s));
+      for (const k of positions) l.corners[k] = l.corners[k].filter((v) => v !== b);
+      if (c) {
+        selected = c;
+        l.corners[c].push(b);
+      }
+      s.overlayLayout = l;
+    });
+  }
+  function drag(node: HTMLElement, b: Badge) {
+    node.draggable = true;
+    node.ondragstart = (e) => e.dataTransfer?.setData("application/x-kosmore-badge", b);
+  }
+  function render(reset = false) {
+    if (reset) {
+      history.length = 0;
+      compare = false;
+    }
+    const active = (host.getRootNode() as Document | ShadowRoot).activeElement;
+    const focused = host.contains(active)
+      ? (active?.getAttribute("aria-label") ?? active?.textContent)
+      : null;
+    const focusedToggle =
+      active instanceof HTMLInputElement && host.contains(active)
+        ? active.closest("label")?.textContent
+        : null;
+    const s = get(),
+      view = compare ? saved() : s,
+      l = effectiveLayout(view);
+    const tools = el("div", "km-tools"),
+      paper = el("div", "km-paper"),
+      choices = el("div"),
+      cols = el("div", "km-columns");
+    tools.append(
+      el("strong", "", "Card layout"),
+      button(compare ? "Show draft" : "Compare saved", () => {
+        compare = !compare;
+        render();
+      }),
+    );
+    const undo = button("Undo", () => {
+      restore(history.pop()!);
+      render();
+      notify();
+    });
+    undo.disabled = !history.length || compare;
+    tools.append(
+      undo,
+      button("Discard draft", () => {
+        restore(saved());
+        render(true);
+        notify();
+      }),
+    );
+    const stage = el("div", "km-stage");
+    const art = el("div", "km-art");
+    art.style.backgroundImage = "url(" + JSON.stringify(illustration) + ")";
+    const face = el("div", "km-face");
+    face.append(el("strong", "", "Shux"), el("small", "", "Rare  ·  No. 00042"));
+    if (Math.max(l.corners.bottomLeft.length, l.corners.bottomRight.length) > 2)
+      face.classList.add("km-raised");
+    art.append(face);
+    art.setAttribute("aria-hidden", "true");
+    paper.append(art);
+    paper.setAttribute("role", "group");
+    paper.setAttribute("aria-label", "Sample card. Select a corner");
+    stage.append(
+      paper,
+      el("span", "km-hint", "Select a corner, then choose a badge or drag one onto the card."),
+    );
+    const palette = el("div", "km-palette");
+    const attachedBids =
+      view.showAuctionBidCounts && !Object.values(l.corners).flat().includes("bidCount");
+    for (const c of positions) {
+      const cell = button("", () => {
+        selected = c;
+        render();
+      });
+      cell.className = "km-corner";
+      cell.dataset.corner = c;
+      cell.title = corners[c];
+      cell.setAttribute("aria-pressed", String(c === selected));
+      cell.setAttribute(
+        "aria-label",
+        corners[c] + ": " + (l.corners[c].map((b) => values[b]).join(", ") || "Empty"),
+      );
+      cell.ondragover = (e) => {
+        if (!compare && !cell.matches(":disabled")) {
+          e.preventDefault();
+          cell.dataset.over = "";
+        }
+      };
+      cell.ondragleave = (e) => {
+        if (!(e.relatedTarget instanceof Node && cell.contains(e.relatedTarget)))
+          delete cell.dataset.over;
+      };
+      cell.ondrop = (e) => {
+        e.preventDefault();
+        delete cell.dataset.over;
+        const b = e.dataTransfer?.getData("application/x-kosmore-badge") as Badge;
+        if (!compare && badges.includes(b) && !cell.matches(":disabled")) move(b, c);
+      };
+      for (const b of l.corners[c]) {
+        const chip = sampleBadge(b, attachedBids);
+        if (!compare) drag(chip, b);
+        cell.append(chip);
+      }
+      paper.append(cell);
+    }
+    for (const b of badges) {
+      const add = button(values[b], () => move(b, selected));
+      const here = l.corners[selected].includes(b);
+      add.setAttribute("aria-pressed", String(here));
+      add.disabled = compare || here;
+      add.prepend(badgeIcon(b));
+      if (!compare) drag(add, b);
+      palette.append(add);
+    }
+    const actions = el("div", "km-presets");
+    const original = button("Original", () =>
+      change((s) => {
+        delete s.overlayLayout;
+      }),
+    );
+    original.title = "Restore original layout";
+    original.setAttribute("aria-pressed", String(!s.overlayLayout));
+    actions.append(original);
+    for (const [name, preset] of Object.entries(presets)) {
+      const pick = button(name, () =>
+        change((s) => {
+          s.overlayLayout = structuredClone(preset);
+        }),
+      );
+      pick.setAttribute(
+        "aria-pressed",
+        String(JSON.stringify(s.overlayLayout) === JSON.stringify(preset)),
+      );
+      actions.append(pick);
+    }
+    if (!compare) choices.append(el("strong", "", "Preset"), actions);
+    const heading = el("div", "km-heading");
+    heading.append(
+      el("strong", "", compare ? "Saved layout" : "Place in " + corners[selected].toLowerCase()),
+    );
+    choices.append(heading, palette);
+    const ordered = l.corners[selected];
+    const order = el("div", "km-heading");
+    order.append(
+      el(
+        "strong",
+        "",
+        corners[selected] + " · " + ordered.length + (ordered.length === 1 ? " badge" : " badges"),
+      ),
+    );
+    choices.append(order);
+    if (!ordered.length) choices.append(el("span", "km-hint", "This corner is empty."));
+    if (!compare && ordered.length)
+      order.append(
+        button("Clear corner", () =>
+          change((s) => {
+            s.overlayLayout = structuredClone(l);
+            s.overlayLayout.corners[selected] = [];
+          }),
+        ),
+      );
+    ordered.forEach((b, i) => {
+      const row = el("div", "km-item");
+      row.append(el("span", "", values[b]));
+      if (!compare) {
+        const shift = (step: number) =>
+          change((s) => {
+            s.overlayLayout = structuredClone(l);
+            const items = s.overlayLayout.corners[selected];
+            items.splice(i, 1);
+            items.splice(i + step, 0, b);
+          });
+        const up = iconButton("Move " + values[b] + " earlier", "up", () => shift(-1));
+        const down = iconButton("Move " + values[b] + " later", "down", () => shift(1));
+        up.disabled = i === 0;
+        down.disabled = i === ordered.length - 1;
+        if (ordered.length > 1) row.append(up, down);
+        row.append(iconButton("Remove " + values[b], "remove", () => move(b)));
+      }
+      choices.append(row);
+    });
+    cols.append(stage, choices);
+    const options = el("div", "km-options"),
+      seller = el("div", "km-seller");
+    const toggle = (
+      parent: HTMLElement,
+      name: string,
+      checked: boolean,
+      update: (s: ViewOverlaySettings, on: boolean) => void,
+      disabled = false,
+    ) => {
+      const row = el("label"),
+        input = el("input");
+      input.type = "checkbox";
+      input.checked = checked;
+      input.disabled = disabled || compare;
+      input.onchange = () => change((s) => update(s, input.checked));
+      row.append(input, el("span", "", name));
+      if (parent === seller) {
+        input.className = "section-switch";
+        input.setAttribute("role", "switch");
+      }
+      parent.append(row);
+    };
+    const menu = view.overlayClickMode === "contextual",
+      canSell = menu && Object.values(l.corners).flat().includes("forSale");
+    toggle(options, "Menu + card back", menu, (s, on) => {
+      s.overlayClickMode = on ? "contextual" : "direct";
+      if (!on) {
+        s.allowOverlayCancel = false;
+        s.allowOverlayCancelAndRelist = false;
+      }
+    });
+    toggle(
+      seller,
+      "Cancel auction",
+      !!view.allowOverlayCancel,
+      (s, on) => (s.allowOverlayCancel = on),
+      !canSell,
+    );
+    toggle(
+      seller,
+      "Cancel & relist",
+      !!view.allowOverlayCancelAndRelist,
+      (s, on) => (s.allowOverlayCancelAndRelist = on),
+      !canSell,
+    );
+    options.append(
+      el(
+        "small",
+        "km-hint",
+        canSell
+          ? "Confirm each cancellation. Relisting opens Sell Single with your Sales Overlay tools."
+          : menu
+            ? "Place For Sale on the card to enable seller actions."
+            : "Open a menu when you select a badge. View details on the back of the card.",
+      ),
+    );
+    options.append(seller);
+    host.replaceChildren(el("style", "", style), tools, cols, options);
+    if (focusedToggle)
+      [...options.querySelectorAll("label")]
+        .find((n) => n.textContent === focusedToggle)
+        ?.querySelector("input")
+        ?.focus({ preventScroll: true });
+    if (focused)
+      [...host.querySelectorAll("button")]
+        .find((n) => (n.getAttribute("aria-label") ?? n.textContent) === focused)
+        ?.focus({ preventScroll: true });
+  }
+  return { host, render, reset: () => render(true) };
+}

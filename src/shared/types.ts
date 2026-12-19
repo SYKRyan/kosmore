@@ -134,7 +134,9 @@ export interface OpeningCard {
   rarity: string;
   variant: Variant;
 }
-export interface Settings extends ViewSwitches {
+import type { Placement } from "./card-layout";
+export interface Settings extends ViewSwitches, Placement {
+  focusAccounts?: import("./focus").FocusAccounts;
   collectionViewsEnabled: boolean;
   collectionViews: CollectionAccounts;
   schemaVersion: 1;
@@ -287,6 +289,21 @@ export interface KosmoraClient {
     signal: AbortSignal,
     onExpiry?: (at: number) => void,
   ): Promise<import("./expression-values").Values>;
+  listingChoices?(
+    id: string,
+    name: string,
+    finish: Finish,
+    account: string,
+    signal: AbortSignal,
+    verify: boolean,
+  ): Promise<import("../kosmora/overlay-listings").Candidate[]>;
+  endListing?(
+    row: import("../kosmora/overlay-listings").Candidate,
+    name: string,
+    account: string,
+    signal: AbortSignal,
+    permitted: () => boolean,
+  ): Promise<void>;
   ownAuctionFor?(
     id: string,
     finish: Finish,

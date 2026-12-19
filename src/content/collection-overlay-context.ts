@@ -47,7 +47,13 @@ export function settingsWithViewOverrides(global: Settings): Settings {
   if (!view?.overlays?.enabled && !view?.tooltip?.enabled) return global;
   return {
     ...global,
-    ...(view.overlays?.enabled && view.overlays.settings),
+    ...(view.overlays?.enabled && {
+      overlayLayout: undefined,
+      overlayClickMode: undefined,
+      allowOverlayCancel: undefined,
+      allowOverlayCancelAndRelist: undefined,
+      ...view.overlays.settings,
+    }),
     ...(view.tooltip?.enabled && view.tooltip.settings),
   };
 }

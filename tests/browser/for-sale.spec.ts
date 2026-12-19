@@ -200,7 +200,7 @@ test("confirmed changes update album and collection labels across tabs", async (
     await collection.evaluate(() => fetch("/api/collection/42").then((r) => r.json()));
     await listed(COPY_A);
     const collectionLabel = collection.locator("main .on-sale"),
-      albumLabel = album.locator(".kc-window .on-sale");
+      albumLabel = album.locator("main [data-kosmore-card-overlays] .on-sale");
     for (const page of [collection, album]) {
       await expect(page.locator('[data-finish="kc-veil"] .on-sale')).toBeVisible();
       await expect(

@@ -1,3 +1,6 @@
+import { placement, placementKeys } from "./card-layout";
+import { readFocus } from "./focus";
+import { resolveFeatures } from "./feature-import";
 import { readCollections } from "./collection-views";
 import { readPricingPolicies, selectDefault } from "./pricing-policies";
 import { compile } from "./expressions";
@@ -79,6 +82,8 @@ export interface BackupStorage {
   QUOTA_BYTES: number;
 }
 export interface ImportPreview {
+  changes: string[];
+  repairs: { id: string; label: string }[];
   accounts: string[];
   friends: number;
   cardNotes: number;
@@ -96,6 +101,8 @@ export interface PreparedImport {
   backup: KosMoreBackup;
   mode: ImportMode;
   revision: string;
+  approved: string[];
+  sourceRevision: string;
   preview: ImportPreview;
 }
 
@@ -123,6 +130,8 @@ function backupSettings(value: unknown): Settings {
   const raw = record(value, "Settings");
   if (raw.schemaVersion !== 1)
     throw new Error("Unsupported settings version. Update KosMore before importing this backup.");
+  placement(raw, true);
+  readFocus(raw.focusAccounts, true);
   const standard = defaults();
   if (
     Object.hasOwn(raw, "popOutMode") &&
@@ -197,6 +206,7 @@ function backupSettings(value: unknown): Settings {
       )
     )
       continue;
+    if (key === "focusAccounts" || placementKeys.some((k) => k === key)) continue;
     if (!Object.hasOwn(standard, key))
       throw new Error(`Unsupported setting: ${key}. Update KosMore before importing.`);
     if (typeof standard[key as keyof Settings] === "boolean" && typeof field !== "boolean")
@@ -515,7 +525,12 @@ function backupValues(backup: KosMoreBackup): StoredValues {
     ]),
   ]);
 }
-function importValues(backup: KosMoreBackup, mode: ImportMode, current: StoredValues) {
+function importValues(
+  backup: KosMoreBackup,
+  mode: ImportMode,
+  current: StoredValues,
+  approved: string[],
+) {
   const writes = backupValues(backup);
   const existing = parseSavedSettings(current[SETTINGS_KEY]);
   if (mode === "merge") {
@@ -568,7 +583,13 @@ function importValues(backup: KosMoreBackup, mode: ImportMode, current: StoredVa
     if (conflict) throw new Error(conflict);
     writes[SETTINGS_KEY] = settings;
   }
-  const restored = writes[SETTINGS_KEY] as Settings;
+  const restored = structuredClone(writes[SETTINGS_KEY] as Settings);
+  const { changes, repairs } = resolveFeatures(
+    restored,
+    backup.settings,
+    mode === "merge" ? existing : undefined,
+    approved,
+  );
   writes[SETTINGS_KEY] = parseSettings({
     ...restored,
     hasHadHighlightPolicy: existing.hasHadHighlightPolicy || restored.hasHadHighlightPolicy,
@@ -578,7 +599,7 @@ function importValues(backup: KosMoreBackup, mode: ImportMode, current: StoredVa
     mode === "replace"
       ? Object.keys(supported(current)).filter((key) => !Object.hasOwn(writes, key))
       : [];
-  return { writes, remove };
+  return { writes, remove, changes, repairs };
 }
 /** Count account pin lists separately so preview includes accounts removed from settings. */
 function entries(values: StoredValues): StoredValues {
@@ -614,17 +635,21 @@ export function prepareImport(
   value: KosMoreBackup,
   mode: ImportMode,
   current: StoredValues,
+  approved: string[] = [],
 ): PreparedImport {
   if (mode !== "merge" && mode !== "replace") throw new Error("Choose Merge or Replace.");
   const backup = validateBackup(value),
-    { writes, remove } = importValues(backup, mode, current);
+    { writes, remove, changes, repairs } = importValues(backup, mode, current, approved);
   const before = entries(current),
     after = entries({ ...current, ...writes });
   for (const key of remove) delete after[key];
   const preview: ImportPreview = {
+    changes,
+    repairs,
     accounts: [
       ...new Set([
         ...Object.keys(backup.settings.pinnedAlbums),
+        ...Object.keys(backup.settings.focusAccounts ?? {}),
         ...Object.keys(backup.settings.collectionViews ?? {}),
         ...backup.friendReminders.map((row) => row.account),
         ...backup.cardNotes.map((row) => row.account),
@@ -654,7 +679,14 @@ export function prepareImport(
     else preview.unchanged++;
   }
   for (const key of Object.keys(before)) if (!Object.hasOwn(after, key)) preview.removed++;
-  return { backup, mode, revision: revision(current), preview };
+  return {
+    backup,
+    mode,
+    sourceRevision: stable(backup),
+    approved: [...approved],
+    revision: revision(current),
+    preview,
+  };
 }
 export function storageBytes(values: StoredValues) {
   const encoder = new TextEncoder();
@@ -676,7 +708,13 @@ export async function applyImport(
   const backup = validateBackup(prepared.backup);
   if (prepared.mode !== "merge" && prepared.mode !== "replace")
     throw new Error("Choose Merge or Replace.");
-  const { writes, remove } = importValues(backup, prepared.mode, current);
+  const refreshed = prepareImport(backup, prepared.mode, current, prepared.approved);
+  if (
+    refreshed.sourceRevision !== prepared.sourceRevision ||
+    stable(refreshed.preview) !== stable(prepared.preview)
+  )
+    throw Error("Backup preview changed. Review the updated options.");
+  const { writes, remove } = importValues(backup, prepared.mode, current, prepared.approved);
   const after = { ...current, ...writes };
   for (const key of remove) delete after[key];
   if (storageBytes(after) > storage.QUOTA_BYTES)

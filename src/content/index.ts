@@ -1,3 +1,4 @@
+import { FocusPlanner } from "./focus-planner";
 import { visiblePrices } from "./price-status";
 import { measure } from "../shared/diagnostics";
 import { tooltipSignals } from "./tooltip-signals";
@@ -79,6 +80,7 @@ const client = new GameClient(
   new NativeReadCache(chrome.storage.local),
   new AlbumCache(chrome.storage.local),
 );
+const focusPlanner = new FocusPlanner(client);
 client.stageNearby = nearbyCards();
 const counts = collectionCounts(client, (ids) => overlays.refreshHighlights(ids, "native"));
 startGiftHandoff(client);
@@ -98,6 +100,31 @@ tradeInterest.start();
 const overlays = new CardOverlays(client);
 overlays.start();
 const salesOverlays = new SalesOverlays(client);
+// Consume a one-use, exact-tab handoff. Never persist relist defaults into normal sell settings.
+let relisting: { url: string; account: string } | undefined;
+function sellSettings(s: Settings): Settings {
+  if (
+    !relisting ||
+    location.href !== relisting.url ||
+    client.displayAccount?.key !== relisting.account
+  )
+    return s;
+  return {
+    ...s,
+    salesOverlaysEnabled: true,
+    showSalesLastSale: true,
+    showSalesMedian: true,
+    showSalesLowestListing: true,
+    showSalesMyLastListing: true,
+    salesLastSaleSetsPrice: true,
+    salesMedianSetsPrice: true,
+    salesLowestListingSetsPrice: true,
+    salesMyLastListingSetsPrice: true,
+    salesDiscountEnabled: true,
+    salesCustomPricingEnabled: true,
+    salesQuickPricesEnabled: true,
+  };
+}
 salesOverlays.start();
 const fusionFamily = FAMILY_IMPACT_AVAILABLE ? new FusionFamilyImpact(client) : undefined;
 fusionFamily?.start();
@@ -184,6 +211,7 @@ function refreshServiceControls(ids?: string[], firstFetchedAt?: Record<string, 
   }, 80);
 }
 function syncRelayPreferences() {
+  focusPlanner.sync(settings, observedHandle);
   const family = FAMILY_IMPACT_AVAILABLE && settings.familyImpactOverlaysEnabled;
   const saleFamily = family && settings.showSalesFamilyOverlay;
 
@@ -191,6 +219,7 @@ function syncRelayPreferences() {
     {
       type: RELAY_READY,
       preferences: {
+        ...focusPlanner.gates,
         diagnostics: true,
         servicesCards: needsServicesCards(),
         pricingCollection: true,
@@ -277,6 +306,25 @@ const preferencesReady = Promise.all([
   settings = settingsWithViewOverrides(globalSettings);
   pinnedState = state;
   preferencesLoaded = true;
+  if (
+    location.pathname === "/market/sell" &&
+    new URLSearchParams(location.search).has("instance")
+  ) {
+    const url = location.href;
+    void request<string | undefined>({ op: "relistTools" })
+      .then(async (account) => {
+        if (
+          !account ||
+          url !== location.href ||
+          (await client.account(undefined, true)).key !== account ||
+          url !== location.href
+        )
+          return;
+        relisting = { url, account };
+        salesOverlays.setSettings(sellSettings(settings));
+      })
+      .catch(() => {});
+  }
   albumPage.scan(settings.pinnedAlbumsEnabled);
   syncFusionReview();
   marketOutcomes.start();
@@ -289,7 +337,7 @@ const preferencesReady = Promise.all([
   friendTooltip.setSettings(pageSettings());
   void friendTooltip.restore();
   navigationHotkeys.start();
-  salesOverlays.setSettings(settings);
+  salesOverlays.setSettings(sellSettings(settings));
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();
@@ -310,6 +358,7 @@ listenForGameObservations({
     if (!observed || (observedHandle !== undefined && observedHandle !== observed))
       counts.reset(true);
     observedHandle = observed;
+    if (settings.focusAccounts) syncRelayPreferences();
     const revision = ++identityRevision;
     void chrome.storage.local.get("kosmore.pricingAccount").then((saved) => {
       if (revision !== identityRevision) return;
@@ -461,6 +510,10 @@ function checkUrl() {
   const previousUrl = new URL(lastUrl);
   const previous = settingsForPage(settings, previousUrl.pathname);
   lastUrl = location.href;
+  if (relisting) {
+    relisting = undefined;
+    salesOverlays.setSettings(settings);
+  }
   counts.reset();
   tooltipWindow.invalidate();
   albumPage.scan(settings.pinnedAlbumsEnabled);
@@ -1082,6 +1135,21 @@ document.addEventListener(
     if (
       event
         .composedPath()
+        .some(
+          (el) =>
+            el instanceof Element &&
+            el.matches(
+              '[data-kosmore-card-actions],[data-kosmore-focus="pop"],[data-badge][aria-haspopup=dialog]',
+            ),
+        )
+    ) {
+      clearTimeout(openTimer);
+      if (!popup?.isPinned) hide();
+      return;
+    }
+    if (
+      event
+        .composedPath()
         .some((node) => node instanceof Element && node.matches(".friend-trigger"))
     ) {
       clearTimeout(openTimer);
@@ -1103,11 +1171,27 @@ document.addEventListener(
   true,
 );
 const heldTooltipKeys = new Set<string>();
+function ownsKeyboard(event: KeyboardEvent) {
+  return (
+    event
+      .composedPath()
+      .some(
+        (el) =>
+          el instanceof Element &&
+          el.matches(
+            "[data-kosmore-card-actions],[data-kosmore-focus],[data-badge][aria-haspopup=dialog]",
+          ),
+      ) ||
+    (event.key === "Escape" &&
+      !!document.querySelector('[data-kosmore-card-actions],[data-kosmore-focus="pop"]'))
+  );
+}
 window.addEventListener("keyup", (event) => heldTooltipKeys.delete(event.code), true);
 window.addEventListener("blur", () => heldTooltipKeys.clear());
 window.addEventListener(
   "keydown",
   (event) => {
+    if (ownsKeyboard(event)) return;
     const view = popup;
     const open = view?.host.matches(":popover-open");
     const remote = tooltipWindow.connected;
@@ -1150,7 +1234,7 @@ document.addEventListener(
         .some((node) => node instanceof Element && node.hasAttribute("data-kosmore-profile"))
     )
       return;
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || ownsKeyboard(event)) return;
     if (popup) {
       event.stopImmediatePropagation();
       event.preventDefault();
@@ -1276,6 +1360,8 @@ function applySaleChanges(next?: SaleStatusCache, before?: SaleStatusCache) {
   if (current && ids.has(current.subjectId)) popup?.showCachedAuction();
 }
 client.onUnauthenticated = () => {
+  observedHandle = "";
+  if (settings.focusAccounts) syncRelayPreferences();
   identityRevision++;
   void chrome.storage.local.set({ "kosmore.pricingAccount": "", "kosmore.gameAccountHint": "" });
 };
@@ -1314,6 +1400,10 @@ client.onVerifiedAccount = (account) => {
     }).catch(() => {});
 };
 client.onAccountChange(() => {
+  if (relisting) {
+    relisting = undefined;
+    salesOverlays.setSettings(settings);
+  }
   counts.reset(true);
   syncRelayPreferences();
   tooltipWindow.invalidate();
@@ -1400,7 +1490,7 @@ function applySettings(next: Settings) {
     packOpeningHotkeys.reset();
   else if (!settings.hotkeysEnabled) packOpeningHotkeys.cancelHotkeyActions();
   if (!settings.hotkeysEnabled || !settings.hoverTooltipHotkeysEnabled) heldTooltipKeys.clear();
-  salesOverlays.setSettings(settings);
+  salesOverlays.setSettings(sellSettings(settings));
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();

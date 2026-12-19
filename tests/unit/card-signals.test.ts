@@ -262,6 +262,7 @@ it("deduplicates concurrent checks for the same card and finish", async () => {
       activeAuctions: false,
       saleHistory: true,
       interestedFriends: 1,
+      friendMatches: ["batu · Astronomy"],
       quest: true,
     },
     {
@@ -269,6 +270,7 @@ it("deduplicates concurrent checks for the same card and finish", async () => {
       activeAuctions: false,
       saleHistory: true,
       interestedFriends: 1,
+      friendMatches: ["batu · Astronomy"],
       quest: true,
     },
   ]);
@@ -379,6 +381,7 @@ it("does not invent sale signals on failures, and keeps a failed friend lookup s
     activeAuctions: false,
     saleHistory: false,
     interestedFriends: 1,
+    friendMatches: ["batu · Astronomy"],
     quest: true,
   });
   h.provider.reset();
@@ -448,6 +451,7 @@ it("uses per-card quest membership, honors its toggle and keeps failures separat
     activeAuctions: false,
     saleHistory: true,
     interestedFriends: 1,
+    friendMatches: ["batu · Astronomy"],
     quest: false,
   });
 });

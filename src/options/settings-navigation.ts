@@ -36,16 +36,134 @@ export function settingsNavigation(
     nav.append(link);
     return link;
   });
+  const search = el("input", "settings-search");
+  search.type = "search";
+  search.placeholder = "Search settings";
+  search.setAttribute("aria-label", search.placeholder);
+  search.autocomplete = "off";
+  const app = document.getElementById("app")!;
+  const empty = el("p", "panel settings-empty", "No matching settings. Try another search.");
+  empty.setAttribute("role", "status");
+  empty.hidden = true;
+  groups[0].host.before(empty);
+  const compact = matchMedia("(max-width: 1000px)");
+  const position = () => {
+    if (compact.matches) app.prepend(search);
+    else nav.prepend(search);
+  };
+  compact.addEventListener("change", position);
+  position();
+  requestAnimationFrame(() => search.focus({ preventScroll: true }));
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}#]+/gu, " ")
+      .trim();
+  function filter() {
+    const words = normalize(search.value).split(/ +/).filter(Boolean);
+    const active = !!words.length;
+    app.classList.toggle("searching", active);
+    function visit(node: HTMLElement, context: string): boolean {
+      const heading = node.querySelector(
+        ":scope > .settings-group-heading, :scope > h3, :scope > legend",
+      );
+      const parent = node.querySelector<HTMLElement>(":scope > [data-search-parent]");
+      const title = normalize(
+        context +
+          " " +
+          (parent?.querySelector("label")?.textContent ?? "") +
+          " " +
+          (heading?.textContent ?? "") +
+          " " +
+          [...(heading?.querySelectorAll("[aria-label]") ?? [])]
+            .map((x) => x.getAttribute("aria-label"))
+            .join(" "),
+      );
+      const matches = (s: string) => words.every((word) => s.includes(word));
+      const children = [...node.children].filter(
+        (child): child is HTMLElement =>
+          child instanceof HTMLElement &&
+          !child.matches(
+            "h2,h3,legend,.settings-group-heading,.savebar,.settings-tabs,.rule,style",
+          ),
+      );
+      const nested =
+        node.matches(".panel,.settings-group-content,.tab-panels > *,[data-search-group]") ||
+        children.some((child) => child.matches(".row,.settings-group-content,[data-search-group]"));
+      let visible = matches(title);
+      if (active && node.hidden && !node.matches(".tab-panels > *")) {
+        node.toggleAttribute("data-filtered", true);
+        return false;
+      }
+      if (nested && children.length) {
+        for (const child of children) if (visit(child, title)) visible = true;
+      } else {
+        const visibleText = node.querySelector("style,script")
+          ? [...node.querySelectorAll("label,button,p,h4,legend,strong,summary")]
+              .map((x) => x.textContent)
+              .join(" ")
+          : node.textContent;
+        const labels = [...node.querySelectorAll("[aria-label]")]
+          .map((el) => el.getAttribute("aria-label"))
+          .join(" ");
+        visible ||= matches(
+          normalize(
+            title +
+              " " +
+              (visibleText ?? "") +
+              " " +
+              labels +
+              " " +
+              (node.getAttribute("aria-label") ?? ""),
+          ),
+        );
+      }
+      if (visible && parent) parent.removeAttribute("data-filtered");
+      node.toggleAttribute("data-filtered", active && !visible);
+      return visible;
+    }
+    let count = 0;
+    groups.forEach(({ host, label }, i) => {
+      const found = visit(host, label);
+      links[i].toggleAttribute("data-filtered", !found);
+      if (found) count++;
+    });
+    empty.hidden = count !== 0;
+    schedule();
+  }
+  search.addEventListener("input", () => {
+    filter();
+    window.scrollTo(0, 0);
+  });
+  const clear = () => {
+    search.value = "";
+    filter();
+  };
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      clear();
+    }
+  });
+  app.addEventListener("invalid", clear, true);
+  app.querySelector(".account-badge")?.addEventListener("click", clear);
+  new MutationObserver(() => {
+    if (search.value) filter();
+  }).observe(app, { childList: true, subtree: true });
   let scheduled = false;
   let previousNavWidth = 0;
   const update = () => {
     scheduled = false;
     const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
-    let current = 0;
+    let current = groups.findIndex((g) => !g.host.hasAttribute("data-filtered"));
     groups.forEach((group, index) => {
-      if (group.host.getBoundingClientRect().top <= 48) current = index;
+      if (
+        !group.host.hasAttribute("data-filtered") &&
+        (bottom || group.host.getBoundingClientRect().top <= 48)
+      )
+        current = index;
     });
-    if (bottom) current = groups.length - 1;
+
     const editingGroup = document.getElementById("app")?.dataset.editingGroup;
     if (editingGroup) current = groups.findIndex((group) => group.id === editingGroup);
     const activeLink = links[current];

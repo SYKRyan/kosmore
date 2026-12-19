@@ -1,3 +1,4 @@
+import { listingChoices, eligibleListing, type Candidate } from "./overlay-listings";
 import { transferReceipt } from "../shared/transfer-receipt";
 import { resolveMarket, mergeSample, type Sample } from "../shared/market-resolver";
 import { measure, type NativeFeature } from "../shared/diagnostics";
@@ -81,6 +82,7 @@ import {
   parseReadyPackIds,
   subjectId,
   uuid,
+  text,
 } from "./contracts";
 export { ApiError } from "./native-transport";
 import { ApiError, NativeTransport, documentTransport } from "./native-transport";
@@ -289,6 +291,35 @@ export class GameClient implements KosmoraClient {
     return this.inventory.ids;
   }
 
+  async searchAtlas(query: string, signal: AbortSignal) {
+    const q = query.trim();
+    if (q.length < 2 || q.length > 100) throw Error("Enter 2–100 characters.");
+    const result = object(
+      await this.read(
+        "/atlas?" + new URLSearchParams({ show: "drawn", q, limit: "36" }),
+        signal,
+        true,
+      ),
+    );
+    if (!Array.isArray(result.items)) throw Error("Atlas search unavailable.");
+    return result.items.slice(0, 36).map((item) => {
+      const face = object(item);
+      return {
+        id: subjectId(face.subjectId),
+        name: text(face.name),
+        image: typeof face.picture === "string" ? face.picture : undefined,
+      };
+    });
+  }
+  async focusData(
+    path: "/preferences" | "/quests" | "/full-art-requests" | "/fusion",
+    signal?: AbortSignal,
+  ) {
+    return this.read(path, signal, true);
+  }
+  async replaceFocuses(ids: string[], signal: AbortSignal) {
+    return this.send("/preferences/focus", "PUT", { focusFamilies: ids }, signal, true);
+  }
   async verifiedCopy(
     subject: string,
     copyId: string,
@@ -319,6 +350,90 @@ export class GameClient implements KosmoraClient {
     return card.copies;
   }
 
+  async listingChoices(
+    id: string,
+    name: string,
+    finish: Finish,
+    account: string,
+    signal: AbortSignal,
+    verify: boolean,
+  ) {
+    const copies = await this.verifiedCopies(id, account, signal);
+    const version = this.accountVersion;
+    const rows = await listingChoices(
+      id,
+      name,
+      finish,
+      account,
+      copies,
+      (p) => this.read(p, signal, true),
+      verify,
+    );
+    if (this.accountVersion !== version) throw Error("Account changed.");
+    return rows;
+  }
+  async endListing(
+    row: Candidate,
+    name: string,
+    account: string,
+    signal: AbortSignal,
+    permitted: () => boolean,
+  ) {
+    return navigator.locks.request(
+      "kosmore.cancel." + account + "." + row.id,
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock || !permitted()) throw Error("This auction is busy or no longer selected.");
+        const fresh = (
+          await this.listingChoices(row.subjectId, name, row.finish, account, signal, true)
+        ).find((v) => v.id === row.id);
+        if (!fresh || !eligibleListing(fresh) || JSON.stringify(fresh) !== JSON.stringify(row))
+          throw Error("The auction changed. Review the current bids and price.");
+        const path = "/auctions/" + uuid(row.id);
+        const detail = object(await this.read(path, signal, true));
+        const live = object(detail.auction ?? detail);
+        if (
+          live.id !== row.id ||
+          (live.instanceId != null && listingCopyId(live.instanceId) !== row.copyId) ||
+          (live.copyId != null && listingCopyId(live.copyId) !== row.copyId) ||
+          finishOf({ veil: live.veil, fullArt: live.fullArt ?? object(live.card).fullArt }) !==
+            row.finish ||
+          live.yours !== true ||
+          live.state !== "open" ||
+          live.bids !== 0 ||
+          live.bestBid != null ||
+          live.startPrice !== row.startPrice ||
+          live.sealed ||
+          Date.parse(String(live.endsAt)) !== Date.parse(row.endsAt) ||
+          String(object(live.card).subjectId) !== row.subjectId
+        )
+          throw Error("Could not verify this open auction with zero bids.");
+        if (
+          (await this.account(signal, true)).key !== account ||
+          !permitted() ||
+          !eligibleListing(fresh)
+        )
+          throw Error("Reopen the listing to verify the current account.");
+        signal.throwIfAborted();
+        const submittedAt = Date.now();
+        try {
+          await this.send(path, "DELETE", undefined, undefined, true);
+        } catch {
+          const response = object(await this.read(path, undefined, true));
+          const actual = object(response.auction ?? response);
+          if (actual.id !== row.id || actual.state !== "cancelled" || actual.yours !== true)
+            throw Error("Cancellation unconfirmed. Check the native auction before trying again.");
+        }
+        if (this.displayAccount?.key === account) {
+          await this.captureListings([{ ...row, auctionId: row.id, submittedAt }], {
+            canceled: true,
+            confirmedAt: Date.now(),
+          }).catch(() => {});
+          this.listingsChanged(account, new Set([row.subjectId]));
+        }
+      },
+    );
+  }
   async ownAuctionFor(
     id: string,
     finish: Finish,
@@ -452,7 +567,7 @@ export class GameClient implements KosmoraClient {
   }
   private async send(
     path: string,
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "DELETE" | "PUT",
     body?: unknown,
     signal?: AbortSignal,
     independent = false,

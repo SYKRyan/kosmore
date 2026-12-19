@@ -1,3 +1,4 @@
+import { allowed, chaseKey } from "./shared/focus";
 import { installNativeBudget } from "./native-budget";
 import { installDiagnostics } from "./diagnostics";
 import { applyViewChange } from "./shared/collection-write";
@@ -104,6 +105,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   layoutWrites = layoutWrites
     .then(() =>
       chrome.storage.session.remove([
+        "kosmore.relist." + tabId,
         `${POPUP_SESSION_PREFIX}${tabId}`,
         `${FRIEND_POPUP_SESSION_PREFIX}${tabId}`,
       ]),
@@ -117,6 +119,58 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || !isRequest(message)) return false;
   const isOptions = sender.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("options.html");
   const isGame = !!sender.tab && sender.url?.startsWith("https://kosmora.io/");
+  if (
+    message.op === "relistTools" &&
+    isGame &&
+    sender.frameId === 0 &&
+    sender.tab?.id !== undefined
+  ) {
+    const key = "kosmore.relist." + sender.tab.id;
+    const handle = async () => {
+      if (message.path) {
+        await chrome.storage.session.set({
+          [key]: {
+            url: "https://kosmora.io" + message.path,
+            account: message.accountKey,
+            until: Date.now() + 60000,
+          },
+        });
+        return;
+      }
+      const saved = (await chrome.storage.session.get(key))[key] as
+        { url: string; until: number; account: string } | undefined;
+      if (!saved) return;
+      await chrome.storage.session.remove(key);
+      if (saved.url === sender.url && saved.until > Date.now()) return saved.account;
+    };
+    void handle().then(
+      (data) => respond({ requestId: message.requestId, ok: true, data }),
+      (e) => respond({ requestId: message.requestId, ok: false, error: messageOf(e) }),
+    );
+    return true;
+  }
+  if (message.op === "focusChoice" && isGame && sender.frameId === 0) {
+    void withSettingsLock(async () => {
+      const settings = await readSettings(),
+        f = settings.focusAccounts?.[message.accountKey];
+      if (
+        !settings.fusionSettingsEnabled ||
+        !f ||
+        !allowed(f, message.collected ? "alerts" : "enabled")
+      )
+        throw Error("Focus preference disabled.");
+      if (message.collected) {
+        const entry = f.chases?.find((c) => chaseKey(c) === message.collected);
+        if (!entry) throw Error("Chase no longer exists.");
+        entry.collected = true;
+      } else if (message.goal) f.goal = message.goal;
+      await saveSettings(settings);
+    }).then(
+      () => respond({ requestId: message.requestId, ok: true }),
+      (err) => respond({ requestId: message.requestId, ok: false, error: messageOf(err) }),
+    );
+    return true;
+  }
   if (message.op === "setTooltipScale" && isGame && sender.frameId === 0) {
     const write = withSettingsLock(async () => {
       const settings = await readSettings();

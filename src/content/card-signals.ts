@@ -23,6 +23,7 @@ export interface CardSignals {
   activeAuctions: boolean;
   saleHistory: boolean;
   interestedFriends: number;
+  friendMatches?: string[];
   quest: boolean;
   lastSale?: MarketSale;
   medianPrice?: string;
@@ -72,6 +73,7 @@ export function sameOverlaySignals(a: CardSignals, b: CardSignals) {
       a.saleHistory === b.saleHistory &&
       a.quest === b.quest &&
       a.interestedFriends === b.interestedFriends &&
+      a.friendMatches?.join("\n") === b.friendMatches?.join("\n") &&
       a.lastSale?.price === b.lastSale?.price &&
       a.medianPrice === b.medianPrice &&
       !!a.lastSale?.numberOne === !!b.lastSale?.numberOne &&
@@ -405,11 +407,15 @@ export class CardSignalProvider {
                 signal.throwIfAborted();
                 this.onFriendCardsNeeded?.();
                 const card = await insights();
-                if (card.families)
+                if (card.families) {
+                  const matches = matchFriends(card.families, saved.friends, saved.reminders);
                   publish({
-                    interestedFriends: matchFriends(card.families, saved.friends, saved.reminders)
-                      .length,
+                    interestedFriends: matches.length,
+                    friendMatches: matches.map(
+                      (m) => m.friend.handle + " · " + m.families.map((f) => f.name).join(", "),
+                    ),
                   });
+                }
               }
             });
           try {

@@ -19,6 +19,15 @@ import {
 import { isPopupLayoutChange, type PopupLayoutChange } from "./popup-layout";
 import { validSaleChange, validFinish, type ListedCopies, type SaleChange } from "./sale-status";
 export type Request =
+  | { requestId: string; op: "relistTools"; path?: string; accountKey?: string }
+  | {
+      requestId: string;
+      op: "focusChoice";
+      accountKey: string;
+      collected?: string;
+      goal?: import("./focus").Goal;
+    }
+  | { requestId: string; op: "fusionCatalog" | "fusionPrices"; account: string }
   | {
       requestId: string;
       op: "listingCopiesObserved";
@@ -142,21 +151,30 @@ export function isRequest(x: unknown): x is Request {
   const r = x as Request;
   return (
     validId(r.requestId) &&
-    ((r.op === "listingCopiesObserved" &&
-      /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
-      /^[1-9]\d{0,17}$/.test(r.subjectId) &&
-      r.copies &&
-      Number.isSafeInteger(r.copies.at) &&
-      r.copies.at > 0 &&
-      r.copies.at <= Date.now() &&
-      (r.copies.finishes === undefined ||
-        (r.copies.finishes !== null &&
-          typeof r.copies.finishes === "object" &&
-          Object.entries(r.copies.finishes).every(
-            ([id, f]) => listingCopyId(id) === id && validFinish(f),
-          ))) &&
-      Array.isArray(r.copies.auctionIds) &&
-      r.copies.auctionIds.every((id) => typeof id === "string" && listingCopyId(id) === id)) ||
+    ((r.op === "relistTools" &&
+      (r.path === undefined
+        ? r.accountKey === undefined
+        : /^\/market\/sell\?subject=[1-9]\d{0,17}&instance=[0-9a-f-]{36}$/i.test(r.path) &&
+          /^[a-z0-9_]{1,24}$/.test(r.accountKey ?? ""))) ||
+      (r.op === "focusChoice" &&
+        /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
+        ((typeof r.collected === "string" && r.collected.length <= 64) ||
+          ["mine", "volume", "profit"].includes(r.goal ?? ""))) ||
+      (r.op === "listingCopiesObserved" &&
+        /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
+        /^[1-9]\d{0,17}$/.test(r.subjectId) &&
+        r.copies &&
+        Number.isSafeInteger(r.copies.at) &&
+        r.copies.at > 0 &&
+        r.copies.at <= Date.now() &&
+        (r.copies.finishes === undefined ||
+          (r.copies.finishes !== null &&
+            typeof r.copies.finishes === "object" &&
+            Object.entries(r.copies.finishes).every(
+              ([id, f]) => listingCopyId(id) === id && validFinish(f),
+            ))) &&
+        Array.isArray(r.copies.auctionIds) &&
+        r.copies.auctionIds.every((id) => typeof id === "string" && listingCopyId(id) === id)) ||
       (r.op === "listingObserved" &&
         /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
         r.subjectId === "0" &&

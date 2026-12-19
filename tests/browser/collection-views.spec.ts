@@ -697,7 +697,10 @@ test("editor uses named cached domains and families, native filter choices and o
   await checkEditorSpacing(page);
   await expect(enable).not.toBeChecked();
   await expect(quest).toBeDisabled();
+  const sampleCard = dialog.getByRole("group", { name: "Sample card. Select a corner" });
+  await expect(sampleCard.getByRole("button", { name: /^Top left/ })).toBeDisabled();
   await enable.check();
+  await expect(sampleCard.getByRole("button", { name: /^Top left/ })).toBeEnabled();
   const warning = dialog.getByRole("checkbox", { name: "Show price warning", exact: true });
   const threshold = dialog.getByRole("spinbutton", {
     name: "Collection price warning threshold (Kosmo)",

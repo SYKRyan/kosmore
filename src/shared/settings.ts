@@ -1,3 +1,5 @@
+import { placement } from "./card-layout";
+import { readFocus } from "./focus";
 import { readCollections } from "./collection-views";
 import { readPortableFunctions, rewritePolicy } from "./pricing-functions";
 import {
@@ -183,6 +185,8 @@ export function parseSavedSettings(value: unknown): Settings {
   const v = value as Partial<Settings>;
   if (v.schemaVersion !== 1) return d;
   if (v.popOutMode === "pictureInPicture") d.popOutMode = v.popOutMode;
+  Object.assign(d, placement(v));
+  if (v.focusAccounts !== undefined) d.focusAccounts = readFocus(v.focusAccounts);
   d.collectionViews = readCollections(v.collectionViews);
   d.salesPricingPolicies = readPricingPolicies(v.salesPricingPolicies);
   d.highlightPolicies = readPricingPolicies(v.highlightPolicies, true);

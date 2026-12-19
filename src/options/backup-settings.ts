@@ -190,7 +190,7 @@ export class BackupSettings {
       this.refreshControls();
     }
   }
-  private async refreshPreview() {
+  private async refreshPreview(approved: string[] = []) {
     const backup = this.backup,
       version = ++this.previewVersion,
       previous = this.prepared;
@@ -201,6 +201,7 @@ export class BackupSettings {
       backup,
       this.mode.value as ImportMode,
       await chrome.storage.local.get(null),
+      approved,
     );
     if (version !== this.previewVersion || this.backup !== backup) return;
     if (previous && previous.revision !== prepared.revision) this.confirmation.checked = false;
@@ -220,6 +221,24 @@ export class BackupSettings {
       ["Card notes", String(p.cardNotes)],
     ])
       this.summary.append(el("dt", "", label), el("dd", "", value));
+    for (const change of p.changes)
+      this.summary.append(el("dt", "", "Feature settings"), el("dd", "", change));
+    for (const { id, label } of p.repairs) {
+      const choice = el("input"),
+        row = el("label", "", label);
+      choice.type = "checkbox";
+      choice.checked = approved.includes(id);
+      choice.onchange = () => {
+        this.confirmation.checked = false;
+        void this.refreshPreview(
+          choice.checked ? [...approved, id] : approved.filter((x) => x !== id),
+        ).catch((e) => this.setStatus(messageOf(e), true));
+      };
+      row.prepend(choice);
+      const cell = el("dd");
+      cell.append(row);
+      this.summary.append(el("dt", "", "Optional repair"), cell);
+    }
     this.impact.textContent = `${p.added} entries added · ${p.overwritten} overwritten · ${p.removed} removed · ${p.unchanged} unchanged. Entries include preferences, market filters, account pin lists, Collection Views, pricing and highlight policies, friend reminders, and card notes.`;
     const replace = prepared.mode === "replace";
     this.description.textContent = replace

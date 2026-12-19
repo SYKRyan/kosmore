@@ -1,3 +1,4 @@
+import { placement, type Placement } from "./card-layout";
 import type { Settings } from "./types";
 import { validWarningThreshold } from "./sales-prices";
 
@@ -23,22 +24,21 @@ export const overlaySwitches = {
 };
 export type OverlaySwitch = keyof typeof overlaySwitches;
 export const overlayKeys = Object.keys(overlaySwitches) as OverlaySwitch[];
-export type ViewOverlaySettings = Pick<
-  Settings,
-  OverlaySwitch | "collectionWarningThreshold" | "collectionHighlightPolicy"
->;
+export type ViewOverlaySettings = Placement &
+  Pick<Settings, OverlaySwitch | "collectionWarningThreshold" | "collectionHighlightPolicy">;
 export interface ViewOverlayOverride {
   enabled: boolean;
   settings: ViewOverlaySettings;
 }
 export function snapshotOverlays(s: ViewOverlaySettings): ViewOverlaySettings {
   return {
+    ...placement(s),
     ...Object.fromEntries(overlayKeys.map((k) => [k, s[k]])),
     collectionHighlightPolicy: s.collectionHighlightPolicy,
     collectionWarningThreshold: s.collectionWarningThreshold,
   } as ViewOverlaySettings;
 }
-export function readOverlayOverride(raw: unknown): ViewOverlayOverride | undefined {
+export function readOverlayOverride(raw: unknown, strict = false): ViewOverlayOverride | undefined {
   if (
     !raw ||
     typeof raw !== "object" ||
@@ -60,5 +60,6 @@ export function readOverlayOverride(raw: unknown): ViewOverlayOverride | undefin
     !validWarningThreshold(s.collectionWarningThreshold)
   )
     return;
+  if (strict) placement(s, true);
   return { enabled: raw.enabled, settings: snapshotOverlays(s) };
 }

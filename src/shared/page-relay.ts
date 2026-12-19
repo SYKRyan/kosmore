@@ -6,6 +6,8 @@
 export const RELAY_DATA = "kosmore.pageData";
 export const RELAY_READY = "kosmore.relayReady";
 export interface RelayPreferences {
+  focusOperations?: boolean;
+  chaseGains?: boolean;
   diagnostics?: boolean;
   servicesCards?: boolean;
   pricingCollection?: boolean;

@@ -565,3 +565,101 @@ it("checks OAuth state, binds the bearer to the base URL, and clears private dat
     database.connection = previous;
   }
 });
+
+it("scopes Fusion snapshots to opted-in players, shares reads and revalidates the correct UTC day", async () => {
+  let receive!: (
+    m: unknown,
+    sender: unknown,
+    reply: (v: { ok: boolean; data?: unknown }) => void,
+  ) => boolean;
+  const storage: Record<string, unknown> = {};
+  const requests: string[] = [];
+  const today = new Date().toISOString();
+  const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const catalog = {
+    schemaVersion: 1,
+    complete: true,
+    revision: "c1",
+    generatedAt: today,
+    coverage: { Rare: 1 },
+    families: [{ id: "animals.fish", name: "Fish", focusable: true }],
+    subjects: [
+      { id: "42", name: "Light", rarity: "Rare", families: ["animals.fish"], quests: ["sky"] },
+    ],
+  };
+  const prices = {
+    schemaVersion: 1,
+    revision: "p1",
+    reportDate: day,
+    plainSalesOnly: true,
+    prices: { "42": { sales: 3, volume: 60, estimated: true, sourceDate: day } },
+  };
+  const bucket = {
+    get: async (key: string) => ({ [key]: structuredClone(storage[key]) }),
+    set: async (patch: Record<string, unknown>) => {
+      Object.assign(storage, patch);
+    },
+    remove: async (key: string) => {
+      delete storage[key];
+    },
+  };
+  vi.stubGlobal("chrome", {
+    storage: { session: bucket, local: bucket },
+    runtime: {
+      id: "fixture",
+      getURL: (path: string) => "chrome-extension://fixture/" + path,
+      onMessage: {
+        addListener: (fn: typeof receive) => {
+          receive = fn;
+        },
+      },
+    },
+    tabs: { query: async () => [] },
+  });
+  let offline = false;
+  vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
+    if (url.endsWith("services-config.json"))
+      return Response.json({ defaultBaseUrl: "https://default.example.com" });
+    if (url.endsWith("card-cache-config.json"))
+      return Response.json({ retentionDays: 30, freshnessSeconds: 300 });
+    const headers = new Headers(options?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer fixture");
+    requests.push(url);
+    if (offline) return new Response(null, { status: 503 });
+    if (headers.get("If-None-Match") === '"c1"') return new Response(null, { status: 304 });
+    if (url.endsWith("/family-catalog"))
+      return Response.json(catalog, { headers: { ETag: '"c1"' } });
+    return Response.json(prices);
+  });
+  installServicesBackground();
+  const send = (op = "fusionCatalog", account = "fixtureplayer") =>
+    new Promise<{ ok: boolean; data?: unknown }>((resolve) => {
+      expect(
+        receive(
+          { op, account, requestId: "focus" },
+          { id: "fixture", frameId: 0, url: "https://kosmora.io/fusion", tab: { id: 4 } },
+          resolve,
+        ),
+      ).toBe(true);
+    });
+  expect((await send()).ok).toBe(false);
+  storage["kosmore.settings"] = {
+    schemaVersion: 1,
+    focusAccounts: { fixtureplayer: { enabled: true }, other: { enabled: true } },
+  };
+  expect((await send("fusionCatalog", "other")).ok).toBe(false);
+  expect(requests).toHaveLength(0);
+  const result = await Promise.all([send(), send()]);
+  expect(result.map((x) => x.data)).toEqual([catalog, catalog]);
+  expect((await send()).data).toEqual(catalog);
+  expect(requests).toHaveLength(1);
+  Object.assign(storage["kosmore.fusionSnapshot.catalog"] as object, { until: 0 });
+  expect((await send()).data).toEqual(catalog);
+  expect(requests).toHaveLength(2);
+  expect((await send("fusionPrices")).data).toEqual(prices);
+  const cache = storage["kosmore.fusionSnapshot.prices"] as { value: { reportDate: string } };
+  cache.value.reportDate = "2000-01-01";
+  offline = true;
+  expect((await send("fusionPrices")).ok).toBe(false);
+  expect(requests).toHaveLength(4);
+});

@@ -1,3 +1,6 @@
+import { focusSettings } from "./focus-settings";
+import { layoutEditor } from "../content/layout-editor";
+import { placementKeys, layoutReads } from "../shared/card-layout";
 import { diagnostics } from "./diagnostics";
 import {
   changedAlbumAccounts,
@@ -919,9 +922,54 @@ const questOverlay = checkboxSetting(
     draft.showQuestOverlay = checked;
   },
 );
+const placementEditor = layoutEditor(
+  () => draft,
+  () => saved,
+  syncPlacement,
+);
+overlays.append(placementEditor.host);
+function syncPlacement() {
+  const custom = !!draft.overlayLayout;
+  for (const input of [
+    auctionOverlay,
+    listingPriceOverlay,
+    onSaleOverlay,
+    saleOverlay,
+    lastSalePriceOverlay,
+    friendOverlay,
+    questOverlay,
+  ]) {
+    const row = input.closest<HTMLElement>(".row")!;
+    row.hidden = custom;
+    if (row.previousElementSibling?.matches(".rule"))
+      (row.previousElementSibling as HTMLElement).hidden = custom;
+  }
+  showAuctionBidCounts.disabled = !custom && !draft.showActiveAuctionsOverlay;
+  highlightLowest.disabled = warnUndercut.disabled = !layoutReads(draft).showOnSaleOverlay;
+  if (custom) priceModes.group.disabled = false;
+  else syncPriceMode();
+}
+for (const input of [
+  auctionOverlay,
+  listingPriceOverlay,
+  onSaleOverlay,
+  saleOverlay,
+  lastSalePriceOverlay,
+  friendOverlay,
+  questOverlay,
+  priceModeRow,
+])
+  input.addEventListener("change", () => placementEditor.render());
 const fusion = el("section", "panel");
 fusion.append(el("h2", "", "Fusion"));
 const fusionEnabled = sectionToggle(fusion, "fusionSettingsEnabled", "Enable Fusion");
+const planner = focusSettings((key, f) => {
+  for (const s of [saved, draft]) {
+    s.focusAccounts ??= {};
+    s.focusAccounts[key] = structuredClone(f);
+  }
+});
+fusion.append(planner.host, planner.recovery);
 const warningLocations = el("fieldset", "settings-group-content price-warning-locations");
 warningLocations.setAttribute("aria-label", "Price warning locations");
 const showPriceWarning = checkboxSetting(
@@ -1217,6 +1265,7 @@ connectionContent.append(
     accountBadge.textContent = connected ? `Connected to ${handle}` : "Connect Account";
     document.body.classList.toggle("connection-required", !connected);
     collectionPanel.setLinkedAccount(connected && playerId ? handle!.toLowerCase() : "");
+    planner.setAccount(collectionPanel.account, draft.focusAccounts?.[collectionPanel.account]);
     if (featureGroups.has(collectionPanel.host)) renderGroupState(collectionPanel.host);
   }),
 );
@@ -1402,6 +1451,7 @@ groupControls({
     "disableCardOverlaysOnUserProfiles",
     "disableCardOverlaysInTomes",
     "cardOverlaysEnabled",
+    ...placementKeys,
     "showSaleHistoryOverlay",
     "showLastSalePriceOverlay",
     "useMedianOverlayPrice",
@@ -1500,6 +1550,7 @@ const backupSettings = new BackupSettings({
   imported: async () => {
     saved = await readSettings();
     draft = structuredClone(saved);
+    planner.setAccount(collectionPanel.account, draft.focusAccounts?.[collectionPanel.account]);
     renderSettings();
     renderAlbums();
     for (const status of app.querySelectorAll(".savebar .status")) status.textContent = "";
@@ -1668,6 +1719,8 @@ function renderSettings() {
   highlightLowest.disabled = warnUndercut.disabled = !draft.showOnSaleOverlay;
   friendOverlay.checked = draft.showFriendInterestOverlay;
   questOverlay.checked = draft.showQuestOverlay;
+  placementEditor.reset();
+  syncPlacement();
   fusionFamilyOverlay.checked = draft.showFusionFamilyOverlay;
   tradeFamilyOverlay.checked = draft.showTradeFamilyOverlay;
   vortexFamilyOverlay.checked = draft.showVortexFamilyOverlay;
@@ -1845,6 +1898,8 @@ async function persist(group: SettingsGroup, status: HTMLElement, save: HTMLButt
   backupSettings.refreshControls();
   save.disabled = true;
   const changedKeys =
+    group.host === overlays ||
+    group.host === fusion ||
     group.host === hotkeysPanel ||
     group.host === collectionPanel.host ||
     group.host === salesSettings.host
@@ -1908,6 +1963,7 @@ async function persist(group: SettingsGroup, status: HTMLElement, save: HTMLButt
       draft.collectionViews = structuredClone(next.collectionViews);
       collectionPanel.render();
     }
+    if (group.host === overlays) placementEditor.reset();
     if (group.host === general) friendUiScale.render();
     if (group.host === hotkeysPanel) renderGroupState(packBehavior);
     if (albumAccounts) {
@@ -1966,6 +2022,7 @@ void readSettings()
   .then((s) => {
     saved = s;
     draft = structuredClone(s);
+    planner.setAccount(collectionPanel.account, draft.focusAccounts?.[collectionPanel.account]);
     settingsReady = true;
     renderSettings();
     renderAlbums();

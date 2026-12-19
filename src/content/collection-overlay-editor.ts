@@ -1,3 +1,5 @@
+import { layoutEditor } from "./layout-editor";
+import { layoutReads } from "../shared/card-layout";
 import type { CollectionView } from "../shared/collection-views";
 import {
   overlayKeys,
@@ -24,6 +26,12 @@ const parentSwitch: Partial<Record<OverlaySwitch, OverlaySwitch>> = {
 export function collectionOverlayEditor(view: CollectionView, globals: () => Settings) {
   const panel = el("div", "kmv-overlay-panel");
   let custom = view.overlays?.settings;
+  const original = snapshotOverlays(custom ?? globals());
+  const layout = layoutEditor(
+    () => (enabled.checked && custom ? custom : globals()),
+    () => original,
+    () => sync(false),
+  );
   const enabled = el("input");
   enabled.type = "checkbox";
   enabled.checked = view.overlays?.enabled ?? false;
@@ -49,9 +57,11 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     custom = snapshotOverlays(globals());
     sync();
   });
-  function sync() {
+  function sync(reset = true) {
     const s = enabled.checked && custom ? custom : globals();
     controls.disabled = !enabled.checked;
+    if (reset) layout.reset();
+    const effective = layoutReads(s);
     const available = (key: OverlaySwitch): boolean => {
       const parent = parentSwitch[key];
       return (
@@ -62,6 +72,22 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     for (const [key, input] of inputs) {
       input.checked = s[key];
       input.disabled = !available(key);
+      if (
+        [
+          "showActiveAuctionsOverlay",
+          "showLowestListingPriceOverlay",
+          "showOnSaleOverlay",
+          "showSaleHistoryOverlay",
+          "showLastSalePriceOverlay",
+          "showFriendInterestOverlay",
+          "showQuestOverlay",
+        ].includes(key)
+      )
+        input.parentElement!.hidden = !!s.overlayLayout;
+      if (s.overlayLayout && ["highlightLowestListings", "warnUndercutListings"].includes(key))
+        input.disabled = !s.cardOverlaysEnabled || !effective.showOnSaleOverlay;
+      if (s.overlayLayout && ["showAuctionBidCounts", "useMedianOverlayPrice"].includes(key))
+        input.disabled = !s.cardOverlaysEnabled;
     }
     renderHighlightChoices(policy, globals().highlightPolicies, s.collectionHighlightPolicy);
     policy.disabled = !s.collectionShowHighlights || !available("collectionShowHighlights");
@@ -97,7 +123,7 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     if (enabled.checked) custom ??= snapshotOverlays(globals());
     sync();
   });
-  controls.append(reset);
+  controls.append(layout.host, reset);
   panel.append(toggle, controls);
   sync();
   return panel;

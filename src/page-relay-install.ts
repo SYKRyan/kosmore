@@ -206,6 +206,48 @@ export function installPageRelay(win: Window = window) {
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
       if (url.origin !== win.location.origin || !url.pathname.startsWith("/api/")) return;
+      // Observe the complete native response once, independently of the chunked price feed.
+      const fusion = method === "POST" && /^\/api\/fusion(?:\/mass)?$/.test(url.pathname);
+      const opening =
+        method === "POST" &&
+        (/^\/api\/openings\/[a-f0-9-]{36}\/open$/i.test(url.pathname) ||
+          url.pathname === "/api/talents3/powers/batch-open");
+      if ((preferences?.focusOperations && fusion) || (preferences?.chaseGains && opening)) {
+        const operation = crypto.randomUUID(),
+          kind = fusion ? "fusion" : "pack";
+        const emit = (phase: string, cards?: unknown[]) =>
+          win.postMessage(
+            { type: "kosmore.focusOperation", operation, kind, phase, submittedAt, cards },
+            win.location.origin,
+          );
+        emit("start");
+        void response
+          .then(async (res) => {
+            if (!usable(res)) return emit("failed");
+            const data = await decoded(res);
+            const cards =
+              opening && Array.isArray(data?.packs)
+                ? data.packs.flatMap((p: { ok?: boolean; opening?: { cards?: unknown[] } }) =>
+                    p?.ok && Array.isArray(p.opening?.cards) ? p.opening.cards : [],
+                  )
+                : (data?.cards ?? data?.opening?.cards ?? (data?.card ? [data.card] : []));
+            if (!Array.isArray(cards) || !cards.length || data?.stopped || data?.ok === false)
+              return emit("failed");
+            emit(
+              "done",
+              preferences?.chaseGains
+                ? cards.map((row) => ({
+                    subjectId: row?.subjectId ?? row?.card?.subjectId,
+                    instanceId: row?.instanceId,
+                    veil: row?.veil,
+                    fullArt: Object.hasOwn(row ?? {}, "fullArt") ? row.fullArt : row?.card?.fullArt,
+                    serial: row?.serial,
+                  }))
+                : [],
+            );
+          })
+          .catch(() => emit("failed"));
+      }
       const fact = method === "GET" && FACT_PATHS.includes(url.pathname);
       const albumWrite = ALBUM_WRITE.exec(url.pathname);
       if (fact || (albumWrite && (method === "POST" || method === "DELETE"))) {

@@ -190,7 +190,7 @@ export function readCollections(raw: unknown, strict = false): CollectionAccount
         else invalid();
       }
       if (v.overlays !== undefined) {
-        const overrides = readOverlayOverride(v.overlays);
+        const overrides = readOverlayOverride(v.overlays, strict);
         if (overrides) view.overlays = overrides;
         else invalid();
       }

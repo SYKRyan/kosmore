@@ -1,3 +1,5 @@
+import { validateCatalog, validatePrices, yesterday } from "./shared/focus-data";
+import { readSettings as readFocusSettings } from "./shared/settings";
 import { increment } from "./diagnostics";
 import { marketSamples } from "./pricing-collection";
 import { retryDelay } from "./shared/retry-delay";
@@ -189,6 +191,7 @@ export function installServicesBackground() {
 
   async function replace(nextBase: string, nextSession?: Session, nextUsesDefault = usesDefault) {
     await clearPendingLink();
+    fusionReads.clear();
     generation.abort();
     generation = new AbortController();
     for (const job of jobs.values()) job.resolve();
@@ -220,11 +223,13 @@ export function installServicesBackground() {
     token?: string,
     data?: unknown,
     method = data === undefined ? "GET" : "POST",
+    etag?: string,
   ) {
     increment("Services requests");
     return fetch(url + route, {
       method,
       headers: {
+        ...(etag && { "If-None-Match": etag }),
         ...(token && { Authorization: `Bearer ${token}` }),
         ...(data !== undefined && { "Content-Type": "application/json" }),
       },
@@ -1062,6 +1067,79 @@ export function installServicesBackground() {
     return result;
   }
 
+  const fusionReads = new Map<string, Promise<unknown>>();
+  async function fusionData(account: string, daily: boolean) {
+    const linked = session,
+      signal = generation.signal,
+      config = await readFocusSettings();
+    if (
+      !config.fusionSettingsEnabled ||
+      !config.focusAccounts?.[account]?.enabled ||
+      !linked ||
+      linked.blocked ||
+      linked.expiresAt <= Date.now() ||
+      linked.handle?.toLowerCase() !== account
+    )
+      throw Error("Enable Family Recommendations for the linked player.");
+    const key = "kosmore.fusionSnapshot." + (daily ? "prices" : "catalog");
+    const running = fusionReads.get(key);
+    if (running) return running;
+    const work = (async () => {
+      const cache = (await chrome.storage.local.get(key))[key] as
+        { account: string; base: string; until: number; etag?: string; value: unknown } | undefined;
+      const valid =
+        cache?.account === account &&
+        cache.base === base &&
+        (!daily || (cache.value as { reportDate: string }).reportDate === yesterday());
+      signal.throwIfAborted();
+      if (valid && cache.until > Date.now()) {
+        try {
+          return daily
+            ? validatePrices(cache.value as Parameters<typeof validatePrices>[0])
+            : validateCatalog(cache.value as Parameters<typeof validateCatalog>[0]);
+        } catch {
+          cache.etag = undefined;
+        }
+      }
+      const response = await call(
+        base,
+        "/v1/fusion/" + (daily ? "quest-prices/yesterday" : "family-catalog"),
+        signal,
+        linked.token,
+        undefined,
+        "GET",
+        valid ? cache.etag : undefined,
+      );
+      if (!response.ok && response.status !== 304)
+        throw Error(
+          daily
+            ? "Yesterday’s plain sale report is unavailable."
+            : "Family catalog unavailable. You can still manage manual focuses.",
+        );
+      const raw = response.status === 304 && valid ? cache.value : await response.json();
+      const value = daily ? validatePrices(raw) : validateCatalog(raw);
+      signal.throwIfAborted();
+      await chrome.storage.local
+        .set({
+          [key]: {
+            base,
+            account,
+            until: Date.now() + (daily ? 300000 : 3600000),
+            etag:
+              response.headers.get("ETag") ?? (response.status === 304 ? cache?.etag : undefined),
+            value,
+          },
+        })
+        .catch(() => {});
+      return value;
+    })();
+    fusionReads.set(key, work);
+    try {
+      return await work;
+    } finally {
+      if (fusionReads.get(key) === work) fusionReads.delete(key);
+    }
+  }
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || !message || typeof message.requestId !== "string")
       return false;
@@ -1076,6 +1154,7 @@ export function installServicesBackground() {
       !(
         options &&
         [
+          "fusionCatalog",
           "servicesBatchUsage",
           "servicesStatus",
           "servicesRetry",
@@ -1090,6 +1169,8 @@ export function installServicesBackground() {
       !(
         game &&
         [
+          "fusionCatalog",
+          "fusionPrices",
           "servicesNearby",
           "servicesRead",
           "servicesObserve",
@@ -1104,6 +1185,9 @@ export function installServicesBackground() {
     void ready
       .then(async () => {
         switch (message.op) {
+          case "fusionCatalog":
+          case "fusionPrices":
+            return fusionData(message.account, message.op === "fusionPrices");
           case "servicesBatchUsage":
             if (message.reset) usage = new BatchUsage();
             return usage.snapshot();

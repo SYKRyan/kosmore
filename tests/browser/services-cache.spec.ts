@@ -913,7 +913,9 @@ test("uses the unified Services response on a cold cache, then reuses it across 
       await expect(grid.locator(".listed-for svg text")).toHaveText("9+");
       const album = await context.newPage();
       await album.goto("https://kosmora.io/albums/fixture?card=1001");
-      const albumBadge = album.locator(".kc-window .on-sale[data-state=bid]");
+      const albumBadge = album.locator(
+        "main [data-kosmore-card-overlays] .on-sale[data-state=bid]",
+      );
       await expect(albumBadge).toHaveText("9+For Sale");
       await expect(albumBadge.locator("svg")).toHaveCSS("width", "24px");
       await expect(albumBadge.locator("svg")).toHaveCSS("height", "24px");
@@ -932,7 +934,7 @@ test("uses the unified Services response on a cold cache, then reuses it across 
           json: myListingPage([nativeRow(31, 2), winning]),
         }),
       );
-      await album.locator(".kc-window .on-sale").click();
+      await album.locator("main [data-kosmore-card-overlays] .on-sale").click();
       await expect(album).toHaveURL("https://kosmora.io/market/" + winning.id);
       await album.close();
       const sell = await context.newPage();
