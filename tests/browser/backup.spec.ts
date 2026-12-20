@@ -498,9 +498,17 @@ test("upgrades an existing profile in place, preserves private data and indexes 
   const before = await launch(undefined, bundle);
   let browser = before.browser;
   if (process.env.KOSMORE_UPGRADE_FROM)
-    expect(["2.5.0", "2.5.1", "2.5.2", "2.5.3", "2.5.4", "2.5.5", "2.5.6", "2.5.7"]).toContain(
-      await before.background.evaluate(() => chrome.runtime.getManifest().version),
-    );
+    expect([
+      "2.5.0",
+      "2.5.1",
+      "2.5.2",
+      "2.5.3",
+      "2.5.4",
+      "2.5.5",
+      "2.5.6",
+      "2.5.7",
+      "2.5.8",
+    ]).toContain(await before.background.evaluate(() => chrome.runtime.getManifest().version));
   const saved = {
     ...sourceValues(),
     "kosmore.listingRecord.fixtureplayer.42": {

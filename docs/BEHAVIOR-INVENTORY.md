@@ -1,6 +1,6 @@
 # KosMore behavior inventory
 
-This inventory describes 2.5.8. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
+This inventory describes 2.6.0. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
 
 ## Features and account boundaries
 
@@ -18,7 +18,10 @@ This inventory describes 2.5.8. Settings names are the stored keys. Defaults bel
 | Market and sales | Auction and activity links, local outcomes, one or multiple sale rows, discounts, minimums, Quick Prices, Every Card, rules and tester. Confirmed personal listing history is account-specific. | sales-pricing, batch-pricing, listing-capture, listing-history, tooltip-history, discounts, market-badges |
 | Social and Trades | Current friends, reminders, saved families, notes, possible interest from complete picker pages, trade steps and action links. Private records use a verified game identity. | social-reminders, friend-tooltip, trade-interest |
 | Fusion | Preview, review, results, copy observations and highlights. Family Impact is unavailable across all surfaces. Its saved preferences remain intact. | fusion-prepaint, fusion-impact, policy-cache |
-| Settings | Independent save and cancel groups, navigation and shortcuts, linked Services permissions, disconnect, retry, history erasure, backup and restore, release checking. | settings-panels, services-cache, copy-link, backup |
+| Badge layout and actions | Arrange badges by corner, compare sale prices, inspect quests and bids, and manage verified listings with optional cancellation or relisting. | search-focus, sale-family |
+| Pack History | Review up to 500 completed actions per player, inspect each copy, resize and navigate with shortcuts. | pack-history |
+| Focuses | Plan across all rarities in Pack Openings and Families or by output rarity in Fusion. Apply saved sets, confirm chase order and explicitly resolve temporary changes. | focus-trigger, search-focus |
+| Settings | Search, autosave, location lists, navigation and shortcuts, linked Services permissions, disconnect, retry, history erasure, backup and restore, release checking. | settings-autosave, settings-panels, services-cache, copy-link, backup |
 
 ## Shortcut actions and navigation
 
@@ -57,6 +60,20 @@ Every action is configurable. Escape also closes a tooltip. Dynamic shortcuts fo
 | Packs | seeCard | See Card | Current surface |
 | Packs | share | Share | Current surface |
 | Packs | home | Home | Current surface |
+| Pack History | toggle | Show/Hide Pack History | Across Kosmora |
+| Pack History | closeHistory | Close Pack History | History panel |
+| Pack History | newer | Newer Opening | History panel |
+| Pack History | older | Older Opening | History panel |
+| Pack History | newest | Newest Opening | History panel |
+| Pack History | oldest | Oldest Opening | History panel |
+| Pack History | firstCard | Focus First Card | History panel |
+| Pack History | lastCard | Focus Last Card | History panel |
+| Pack History | previousCard | Previous Card | History panel |
+| Pack History | nextCard | Next Card | History panel |
+| Pack History | inspect | Show Card Tooltip | History panel |
+| Pack History | taller | Increase Height | History panel |
+| Pack History | shorter | Decrease Height | History panel |
+| Pack History | resetHeight | Reset Height | History panel |
 | Tooltip | close | Close Tooltip | Current surface |
 | Tooltip | pin | Pin/Unpin | Current surface |
 | Tooltip | refresh | Refresh | Current surface |
@@ -78,6 +95,8 @@ Every action is configurable. Escape also closes a tooltip. Dynamic shortcuts fo
 The current catalog contains minPrice, medianPrice, maxPrice, salesCount, activeAuctions, saleRate. Multiple aggregate medians cannot be combined into one exact median.
 
 ## Stored settings
+
+Optional overlayLayout, overlayClickMode, allowOverlayCancel and allowOverlayCancelAndRelist fields describe custom card behavior. The per-player focusAccounts map stores goals, defaults, chase lists and preferences when configured. Active recovery and opening records are stored separately.
 
 | Key | Base value |
 | --- | --- |
@@ -123,6 +142,10 @@ The current catalog contains minPrice, medianPrice, maxPrice, salesCount, active
 | navigationHotkeysEnabled | true |
 | hoverTooltipHotkeysEnabled | true |
 | packOpeningsEnabled | true |
+| packHistoryEnabled | true |
+| packHistoryHotkeysEnabled | true |
+| packHistoryHeight | 0 |
+| showPackHistoryButton | true |
 | packOpeningHotkeysEnabled | false |
 | anyKeyDismissesFoundPack | true |
 | autoSkipOpening | false |
@@ -229,6 +252,7 @@ The current catalog contains minPrice, medianPrice, maxPrice, salesCount, active
 | stats | defaultStats() |
 | hotkeys | {} |
 | packOpeningHotkeys | {} |
+| packHistoryHotkeys | {} |
 | hoverTooltipHotkeys | {} |
 | pinnedAlbums | {} |
 | pinnedAlbumHotkeys | {} |

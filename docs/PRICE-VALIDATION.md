@@ -15,6 +15,12 @@ Changes to card data continue through `servicesCardsChanged`. When a batch finis
 
 The grid can clear the stale state on the existing element. Sale controls regain their normal actions after validation. The public and private defaults remain five minutes and one minute. Known auctions expire independently. Visible entries use the next known deadline. A failed check becomes eligible on focus, reentry or normal refresh after its cooldown. The clock does not start a retry loop.
 
+## Card details and selling in 2.6.0
+
+Check **Last Sale** and **Median** together for the same finish. Each opens its own details in **Menu + card back** mode. Verify the median’s period, sale volume and stale state. A public lowest price alone cannot establish ownership. Verify the personal listing and bid count before offering a seller action.
+
+Use the [intercepted cases](../tests/browser/search-focus.spec.ts) for the card back, auction ownership and cancellation followed by relisting. Verify that confirmation precedes cancellation and that a new sale requires a separate submission. Use fixtures for these writes. The daily Profitable Quests estimate uses a separate UTC report and does not validate live listing prices.
+
 ## Checking a build
 
 1. Run the pinned Chromium test in `tests/browser/price-validation.spec.ts`. The intercepted grid includes a fresh card, an unchanged price, a changed price, an unavailable card and a later 429. The test also opens a tooltip and a sell screen. It checks for one shared read per expired subject, no native calls, restoration of the same badge within 250 ms and the expected restrictions on price actions.

@@ -4,6 +4,8 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 
 **New to KosMore?** [Install the extension](#first-installation), connect your player account, then hover over a card in your Collection. On a touch screen, turn on **Hover Tooltip → Mobile Friendly → Use Overlay Button Instead of Hover** and tap the Kosmora logo on the card.
 
+**What’s new in 2.6.0** · Revisit completed openings, plan family focuses, arrange card badges and manage listings. See the [release notes](https://github.com/SYKRyan/kosmore/blob/main/docs/release-notes/2.6.0.md) for changes since 2.5.8. The download also includes `RELEASE-NOTES.md` and `RELEASE-NOTES.txt`.
+
 ## Features at a glance
 
 | I want to… | Where to start |
@@ -17,6 +19,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 | Write a pricing rule, reuse a function, or share a policy | [Custom Pricing guide](docs/CUSTOM-PRICING.md) |
 | Give selected cards a colored glow | [Custom Highlights guide](docs/CUSTOM-PRICING.md#custom-highlights) |
 | Step through a pack, inspect the summary, or skip the next reveal | [Pack Openings](#pack-openings) |
+| Save pack focuses or prioritize chase cards | [Pack focuses and chases](#pack-focuses-and-chases) |
 | Check prices while choosing which cards to keep | [Fusion](#fusion) |
 | Remember what someone collects and find cards to offer them | [Social and trade reminders](#social) |
 | Jump to a page, an album, a saved view, or a tooltip action | [Hotkeys](#hotkeys) |
@@ -59,7 +62,9 @@ KosMore adopted a stable extension ID in **2.0.1**. When moving from **2.0.0 or 
 
 ## Using KosMore
 
-Open Settings from **Extensions → KosMore** in your browser or select the **KosMore** label in the game. On desktop, the label sits above **Help**. On mobile, it appears on the profile card in the **More** menu. On a narrow screen, swipe the Settings navigation strip sideways to reach another group.
+On desktop, select **KosMore** above **Help**. On mobile, open **More → KosMore → KosMore Settings**. You can also open Settings from the browser’s Extensions page. Search across groups with **Search settings**. Press Escape to clear the search. On narrow screens, swipe the navigation strip to see more groups.
+
+Most changes save automatically. Press Enter or leave a numeric field to commit it. Check for a save error and use **Retry** if a change fails. Policy drafts, pack defaults and chase order have their own confirmation steps.
 
 Switches turn features on or off. Indented checkboxes control options within a feature. Turning a feature off keeps its preferences. You can turn off **Hover Tooltip** and still use card badges, sale pricing, social and trade reminders, or navigation shortcuts.
 
@@ -86,7 +91,7 @@ Hover over a card or focus its link to inspect it. This works in places such as 
 
 Click the pop-out icon at the top left of a card tooltip to open the card in a separate window. Hover over another card in any Kosmora tab to update that window. Quest and friend badges stack beside the card name, with Quest on top when both appear.
 
-Under **Settings → Hover Tooltip**, **Enable Pop Outs** is on by default. Choose a mode and select **Save** to use it for future pop-outs. **Open Tooltip** launches the currently selected mode directly from Settings, even before you save. Then hover over a card in Kosmora.
+Under **Settings → Hover Tooltip**, **Enable Pop Outs** is on by default. Choose a mode for future pop-outs. **Open Tooltip** launches that mode directly from Settings. Then hover over a card in Kosmora.
 
 | Mode | When to use it |
 | --- | --- |
@@ -103,7 +108,7 @@ Under **Tooltip Stat Boxes**, show, hide, or reorder the figures above the tabs.
 
 ### Pinned Albums
 
-1. Keep a Kosmora tab signed in as the player shown in **Connected Account**. In **Settings → Pinned Albums**, search **Your Albums**, pin the ones you use, and put them in the order you want. You can record a hotkey beside each pin. Choose **Save**.
+1. Keep a Kosmora tab signed in as the player shown in **Connected Account**. In **Settings → Pinned Albums**, search **Your Albums**, pin the ones you use, and put them in the order you want. You can record a hotkey beside each pin. Your changes save automatically.
 2. Inspect a card. KosMore uses the copy you’re viewing when it can identify it from local data. Otherwise, it adds the first available copy in the list, newest first. Open the copy selector to see finishes, IDs, and availability or to choose a specific copy.
 3. Select the album shortcut or press its hotkey. **Already added** means the card is in that album. Use the trash button to remove it from the album. Unpinning in Settings just removes the shortcut.
 
@@ -121,7 +126,9 @@ A view remembers filters and sort order on **My cards → Collection**. For exam
 
 ### Card Overlays
 
-Use **Settings → Card Overlays** to choose the badges that appear directly on cards.
+In **Settings → Card Overlays**, drag badges from the palette to a corner of the preview. Move or reorder them in the preview or list. Use Undo to reverse a change. The global layout applies immediately to Albums and the default Collection. Save a Collection View with its own override for a different layout.
+
+Choose **Menu + card back** to open details from a badge. Select Quest to see every matching roster with the current card marked, or select a price for that finish’s details. Use the back arrow to return to the card. Small screens use a full-screen dialog.
 
 **Duplicate rules.** Custom Highlights and Custom Pricing count standard, shiny and full art copies separately. If you own one standard and one shiny copy, neither matches a rule that looks for more than one copy. Revisit your Collection to refresh the counts. [How policy values work](docs/CUSTOM-PRICING.md#where-policy-values-come-from)
 
@@ -131,7 +138,7 @@ Use **Settings → Card Overlays** to choose the badges that appear directly on 
 | --- | --- |
 | **Red sale tag** | Active auctions for this finish. Show the lowest listed price and optional bid count. When you hold the lowest price, KosMore shows the lowest competing listing if one exists. If yours is the only auction, the price badge turns green. Select the badge to search the Market. |
 | **For Sale** | You have this finish listed. Select it to open your auction with the most bids (earliest end breaks a tie). **Highlight my lowest listings** pulses green when you are lowest or tied and shows steady green once one of yours has a bid. **Warn when my listing is undercut** pulses red when a competitor is cheaper and none of yours has a confirmed bid. |
-| **Gavel** | A completed sale in the past 30 days. Choose **Last Sale** or **Median** to display the price for that finish. This choice also sets the tooltip header price and the basis for price warnings. |
+| **Last Sale and Median** | See the latest sale and the median for the displayed finish over the last 30 days. Place both badges to compare them side by side. |
 | **Purple friends icon** | One or more current friends match the families you saved for them. Open the indicator inside the card tooltip to see who matched. |
 | **Gold Quest badge** | The card belongs to a quest, including quests you do not follow. |
 
@@ -176,7 +183,7 @@ On **Sell** or **Sell Several Cards**, price helpers appear under the starting-p
 
 **Pack History** keeps the last 500 completed opening actions for each account in this browser. Opening a single pack uses one entry. Opening 100 packs in ten Pack Spree batches uses ten entries. Cards appear once you reach the summary. Each copy has its own row with your Card Overlay indicators and actions. Hover a row or use your usual tooltip button to inspect a card.
 
-Open **Pack History** above **Invite Friends**, from the KosMore icon in **More** on mobile, or from the small button in the lower-right corner during an opening. Both Pack History and its opening button start enabled. You can hide the button separately. Turning off Pack History stops recording and hides the menu item. You can still click the **KosMore** name or icon on a pack summary to view saved openings.
+Open **Pack History** above **Invite Friends** on desktop, from the KosMore icon in **More** on mobile, or from the small button in the lower-right corner during an opening. Both Pack History and its opening button start enabled. You can hide the button separately. Turning off Pack History stops recording and hides the menu item. You can still click the **KosMore** name or icon on a pack summary to view saved openings.
 
 The KosMore label above the summary grid turns green when card badges finish loading. **Show remaining pack count** displays how many ready packs remain below the summary buttons. The summary shows the exact count below 200 and **200+ packs ready** when at least 200 remain. Use the refresh icon beside the count to check again. Inspect a summary card with its tooltip, or press **Enter** on the focused card for Kosmora’s close-up. A pinned tooltip follows the reveal as you advance. Selecting a later summary card overrides automatic first-card focus.
 
@@ -184,9 +191,23 @@ The KosMore label above the summary grid turns green when card badges finish loa
 - **Handle found packs.** Under **Pack Openings**, **Any key dismisses found pack** works with pack hotkeys enabled. Turn it off to use only your dismissal binding. **Auto-dismiss found pack** can dismiss Rogue and Mega pack alerts automatically. The rewards still appear on the summary.
 - **Skip the next reveal.** Enable **Auto-skip on next pack** and Kosmora’s reveal hints. After you choose **Next Pack**, KosMore presses Skip once. If Kosmora warns about a special pack, you choose how to continue.
 
-Auto-dismiss and auto-skip start off and work independently of hotkeys. Turning **Pack Openings** off pauses the remaining count, pack shortcuts, automatic focus, auto-skip, found-pack dismissal, and pack price warnings. Use Kosmora’s own **Pack Spree** controls for multi-pack opening.
+Auto-dismiss and auto-skip start off and work independently of hotkeys. Turning **Pack Openings** off pauses the remaining count, pack shortcuts, automatic focus, auto-skip, found-pack dismissal, and pack price warnings. On the Packs page, the Next Pack shortcut prefers Pack Spree in the header when available. Otherwise it opens the first ready pack.
+
+#### Pack focuses and chases
+
+Open **Settings → Pack Openings → Manage pack focuses and chase cards** for the linked player. These tools work independently of Fusion. Search by family name or ID, or start from a goal across all rarities. Select up to three families. **Save defaults** remembers the set for future use. **Apply now** changes your active focuses without overwriting defaults. **Save & apply** does both.
+
+- **My Quests** looks for missing stars in followed quests. Keep a game tab signed in as the linked player.
+- **Quest Volume** looks for quest cards whether or not you follow their quests.
+- **Profitable Quests** estimates value from the previous UTC day’s plain sales. An estimate is not a guaranteed sale price.
+
+Enable **Chase tools** to find a card by name or ID, choose a finish and optionally require copy #1. Add cards, reorder them and select **Confirm order**. The checkboxes below Chase tools let you include requested Full Art cards and receive acquisition prompts. Mark collected cards or reactivate them later. Saving the order leaves your pack defaults unchanged.
 
 ### Fusion
+
+Turn on **Family Recommendations** for the linked player. **Focus** beside the single or mass Fusion controls previews the selected output rarity. On **Families**, open **Focus recommendations** below Focus for the same goals across all rarities. **Set Pack Focuses** applies saved defaults and **Set Chase Focuses** applies the families covering your active priorities.
+
+After a temporary Fusion change, choose **Pack Focuses** on the results banner to restore your saved defaults or, if none were set, your previous focuses. **Chase Focuses** switches to your confirmed active priorities. **Dismiss** keeps the current set. There is no automatic restore. If you leave before deciding, look in **Pack Openings** for recovery controls.
 
 On **Many at once**, open the **Show Them All and Keep Some** review to inspect cards before deciding which to keep. **Settings → Fusion** gives this review its own tooltip button and outside-click dismissal options, both on by default. The first tap outside an unpinned tooltip can dismiss it while preserving your card selection. Pinned card and friend tooltips step aside during review and return afterward.
 
@@ -234,9 +255,11 @@ Use a backup to move settings, pricing and highlight policies, highlight selecti
 
 1. In **Settings → Backup & Restore**, choose **Export backup** and keep the JSON file somewhere private. It contains readable notes.
 2. In the destination browser, save or cancel pending Settings edits, then choose the file and review the import preview. You can do this without a signed-in game tab.
-3. Choose **Merge** to keep destination-only notes and accounts. Imported preferences and matching notes take precedence. For an account present in both, its imported view list or album shortcut list replaces the corresponding list. Choose **Replace** to restore the supported data to the backup’s contents, including removing entries absent from the file. Confirm, then choose **Import backup**.
+3. Choose **Merge** to keep destination-only notes and accounts. Imported preferences and matching notes generally take precedence. For focuses, Merge keeps local choices and adds new chase targets after your existing priorities. Review any proposed changes to dependent switches before importing. For an account present in both, its imported view list or album shortcut list replaces the corresponding list. Choose **Replace** to restore the supported data to the backup’s contents, including removing entries absent from the file. Confirm, then choose **Import backup**.
 
 **Restoring pricing functions.** Merge keeps local functions and resolves name conflicts for incoming policies. Replace restores the library in the file. For an older backup that omits the library, Merge keeps your current functions and Replace clears them.
+
+Backups include card layouts, pack focus defaults, chase priorities and shortcuts. Pack History records and pending Fusion recovery stay in this browser.
 
 Reconnect the same player to recover synced starting prices. Backups include the pop-out mode and Fusion review preferences. The remembered pop-out sizes and scale stay in the local browser profile. Backups also exclude the Services session, listing history, cached market prices, local Sale Rate observations, and per-tab tooltip state.
 

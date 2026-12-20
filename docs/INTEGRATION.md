@@ -53,7 +53,7 @@ Starting prices use micro-Kosmo strings. Submission times and erasure cutoffs us
 
 ## Extension release checks
 
-The service worker reads the latest published GitHub release for `SYKRyan/kosmore` without credentials. It accepts a numeric release tag, compares it with the installed manifest version, and caches the result in `chrome.storage.local` under `kosmore.githubRelease`. Visible Kosmora navigation can trigger an automatic check every 30 minutes. Concurrent checks share one request. A manual **Check for updates** in Settings bypasses the interval and honors GitHub’s rate-limit retry time. The navigation download icon and the Settings **New version available** link open the release page. The user installs the unpacked update. [Release checker](../src/release-check.ts) · [Navigation controls](../src/content/release-navigation.ts) · [Settings controls](../src/options/release-footer.ts)
+The service worker reads the latest published GitHub release for `SYKRyan/kosmore` without credentials. It accepts a numeric release tag, compares it with the installed manifest version, and caches the result in `chrome.storage.local` under `kosmore.githubRelease`. Visible Kosmora navigation can trigger an automatic check every 30 minutes. Concurrent checks share one request. A manual **Check for updates** in Settings bypasses the interval and honors GitHub’s rate-limit retry time. The desktop download icon, mobile **View update** menu item and Settings **New version available** link open the release page. The user installs the unpacked update. [Release checker](../src/release-check.ts) · [Navigation controls](../src/content/release-navigation.ts) · [Settings controls](../src/options/release-footer.ts)
 
 ## Native Kosmora requests
 
@@ -111,6 +111,12 @@ With **Use Overlay Button Instead of Hover** enabled, these compact activity sur
 Delivered bundles consulted included `29r8uba_nhmde.js` (transport), `33yu_fe2y9x88.js` (card detail/owned copies), `18715hayuf10m.js` (price schema and finish selector), `0ihvnr133opgk.js` (album add/remove branches and viewer), and `12fwyn7dj2o02.js` (opening cards and ordering). Hash-based filenames are evidence labels, not runtime dependencies.
 
 Market activity markup was rechecked against the public `/market` assets on 2026-11-04. In `2f2dt6_k7hg9v.js`, `e7` renders Your turn (`dash-turn`) and Your bids under way (`dash-bids`) using `eS`/`eB` compact auction rows. `eP` wraps each `CardFace` thumbnail in `.mk-act-art[aria-hidden="true"]`; this is decorative duplication of the row's visible name, rather than a hidden card. `eW`/`eH` render Your cards on sale (`dash-sale`) with `.md-lot-link` and `.md-lot-art`. Card faces still use `.kc-article`, `.kc-img`, finish classes, and the printed card number (`3684dids8bwsv.js`). The detector treats only the visible same-origin auction link as the activity root, reads the card subject from its visual face, and uses `.mk-act-name > b` or `.md-lot-name > b` for its title. Auction IDs and auction-link query parameters never supply a card/copy identity. Sibling bid/relist controls, fully hidden rows, and unidentified mystery backs do not resolve as cards. Synthetic fixtures reproduce these structures; no live auction write was performed.
+
+## Pack History
+
+The worker indexes observed opening IDs by player. One opening request produces one history entry even for a batch. Individual copies remain distinct. Held reveals stay pending until the real summary, and replaying a summary does not duplicate an opening. The completed timeline retains up to 500 actions per account. Opening the panel does not open a pack.
+
+The recording switch, opening-button preference, panel height and shortcuts are stored in settings. The history database stays local. With recording disabled, existing history remains accessible from the summary. The Pack History shortcut group is separate from Pack Opening. On the Packs page, Next Pack prefers a ready header Spree over an individual pack.
 
 ## Pack and Fusion review controls
 
@@ -250,6 +256,8 @@ The browser fixtures exercise a cold Services read followed by reuse across tabs
 
 ## Backup and restore
 
+Backups include badge placement, seller preferences, focus defaults, chases and Pack History settings. Merge keeps local focus preferences and appends distinct incoming chases in order. Review dependency repairs in the import preview. Family Recommendations depends on Fusion. Chase tools and warnings depend on Pack Openings. Restoring settings never submits active focuses or replays a listing.
+
 Format-version-1 backups include both policy lists, the highlight switches and per-location policy selections, and the entire shared function library, including unreferenced definitions. Preview counts pricing policies, highlight policies, and functions separately. Merge matches policies by ID within each list, keeps destination-only policies, and rewrites incoming calls when function names conflict. Replace restores both lists and the library from the backup. For a legacy backup without `salesPricingFunctions`, Merge retains local definitions and Replace uses an empty library. [Backup implementation](../src/shared/backup.ts)
 
 The settings utility exports a versioned UTF-8 `kosmore-backup` JSON document with `formatVersion: 1`, `exportedAt`, `extensionVersion`, normalized `settings`, `marketFinishes`, `friendReminders` (`account`, `friend`, `value`), and `cardNotes` (`account`, `subjectId`, `value`). All saved accounts and reminders are included without querying current game sessions, friends, albums, or catalogs. Authentication, caches, unknown storage keys, and per-tab session layout are excluded. The file contains readable private notes; export reads persisted values rather than settings drafts. Existing supported note/settings schema versions remain independent of the backup format version.
@@ -280,7 +288,7 @@ Family Recommendations is per player and off by default. It adds a Focus button 
 
 Focus reads the checked recipe while Mass Fusion counts cards. A Common input produces an Uncommon output, and each higher input follows the same one-tier progression through Mythic. An explicit output can supply the rarity when the recipe label is absent. Conflicting selections or output tiers block changes until the game settles.
 
-Settings and the in-game preview use the KosMore Services family catalog first. When it is unavailable, the cached game family list still supports manual selection. Settings asks Services for fresh card details in batches of up to 100 distinct chase IDs and uses the returned memberships to suggest families only when every active chase is covered by the data. Fusion ranking needs the complete pool at the output rarity. A player's owned cards alone cannot establish those totals.
+Settings and the in-game preview use the KosMore Services family catalog first. When it is unavailable, the cached game family list still supports manual selection. Settings requests card details in batches of up to 100 distinct chase IDs. Confirm order saves the list without changing pack defaults. Set Chase Focuses uses active priorities and stops if memberships are missing. Fusion uses the output rarity. Families and the segmented goal picker in Pack Openings combine distinct quest IDs across rarities and sum each family’s pool totals before scoring. A player's owned cards alone cannot establish those totals.
 
 Without the catalog, name searches use a debounced drawn-card Atlas query. Changing the finish or chase order reuses the current search. The Full Art list displays the game's `done` status as **In Game**. Refreshing that list preserves unconfirmed edits.
 
@@ -321,7 +329,7 @@ The API checks for duplicate IDs, dangling memberships and coverage discrepancie
 
 Global layouts cover Albums and the default Collection. An enabled Collection override owns its own layout, click mode and seller permissions. The four corners contain ordered badge IDs. Global layout changes apply immediately. Named views apply on submission. The extension prepares layout and signal settings once per settings, page or view change. Contextual actions flip the card in place. Menu + card back, Cancel auction and Cancel & relist are separate choices.
 
-Settings save automatically. Numeric inputs commit on Enter or blur. Policy editors keep a manual Save action and prompt before leaving a changed draft.
+Settings search filters across groups. Most settings save automatically. Numeric inputs commit on Enter or blur. Policy editors keep a manual Save action and prompt before leaving a changed draft.
 
 Cancellation requires the current player's exact open auction, identified owned copy, zero bids and a cheaper active competitor for the same finish. KosMore refreshes the listings, copy and auction detail after confirmation. It submits one native `DELETE /api/auctions/{auctionId}` and checks the native state on an ambiguous response.
 

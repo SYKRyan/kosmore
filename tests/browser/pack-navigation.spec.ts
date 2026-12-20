@@ -230,7 +230,7 @@ for (const [name, switches] of [
       ).toBeDisabled();
       await autoSkip.check();
       await autoDismiss.check();
-      await expect(behavior.getByRole("status")).toContainText("Saved");
+      await expect(behavior.locator("[data-feature-status]")).toContainText("Saved");
       await tab.reload();
       await expect(autoSkip).toBeChecked();
       await expect(autoDismiss).toBeChecked();

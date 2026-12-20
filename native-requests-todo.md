@@ -16,6 +16,15 @@ All paths below start with `/api`. These are extension-initiated requests. The p
 | GET /talents3 | Expert Eye eligibility for median sorting | Only for eligible accounts. Coalesce concurrent reads. Refresh before applying a median view since eligibility can change between clicks. | Confirm reliable invalidation on skill changes. |
 | GET /packs/inventory | Remaining packs and opener controls | Use complete observations for the current page for 30 seconds. Coalesce pending reads. Explicit refresh bypasses stale inventory. | A completed opening removes a matching ready ID. Incomplete inventories cannot supply deltas. |
 | GET /openings/{id} | Resolve missing recap or reveal slots | Use observed openings and cached slot order, including verified account records from earlier documents. Fetch only as far as necessary. | Measure incomplete multi-pack receipts. Never infer ownership from a slot alone. |
+| GET /quests | Open a quest roster or calculate My Quests | Resolve matching roster names in Services batches. Followed progress belongs to the verified player. | Keep roster and progress scopes separate. |
+| GET /preferences | Inspect or verify active focus families | Recheck before and after a change. | Reject a changed starting set. |
+| PUT /preferences/focus | Explicit apply or restore | Serialize by player and verify by reading preferences. | Never replay an uncertain write. |
+| GET /atlas | Search drawn chase cards | Debounced name or ID search, up to 36 results. | Ignore stale responses. |
+| GET /full-art-requests | Show or refresh requested Full Art cards | Requires Chase tools and the requested cards option. | Preserve unsaved priorities. |
+| GET /auctions/{id} | Verify a listing before cancellation or reconcile an uncertain response | Check owner, copy, finish, state, price and bids. | Require a fresh review on mismatch. |
+| DELETE /auctions/{id} | Explicit cancellation | Verify a matching open listing with zero bids. | Do not retry ambiguous submissions. |
+| POST /auctions/quote | Review the relisting fee | Uses the selected copy and proposed price. | Keep quotes separate from submission. |
+| POST /auctions | Confirm a new listing after cancellation | Recheck the copy and player. | Never submit on dialog close. |
 | GET /families | Dormant Family Impact milestones | Reuse game responses or cached thresholds when enabled. | Keep feature flag unchanged. |
 | GET /me/families | Dormant Family Impact counts | Scoped batches of 50 or complete pages of 1,000. Cache by account and query. | Reuse only matching scopes and complete pages. Review invalidation after collection changes. |
 
