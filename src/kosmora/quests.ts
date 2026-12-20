@@ -1,8 +1,23 @@
 import { object, subjectId, text } from "./contracts";
+import { RARITIES, type Rarity } from "./trade-interest";
 
+export interface QuestCard {
+  id: string;
+  name?: string;
+  rarity?: Rarity;
+}
 export interface QuestRoster {
   name: string;
-  cards: { id: string; name?: string }[];
+  cards: QuestCard[];
+}
+
+export function questRarity(value: unknown) {
+  return RARITIES.find((rarity) => rarity === value);
+}
+
+export function byQuestRarity(a: QuestCard, b: QuestCard) {
+  const rank = (card: QuestCard) => (card.rarity ? RARITIES.indexOf(card.rarity) : -1);
+  return rank(b) - rank(a);
 }
 
 function label(value: unknown) {
@@ -30,13 +45,13 @@ export function parseQuestRosters(value: unknown): QuestRoster[] {
       id.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
     const cards = quest.stars.map((raw) => {
       const star = object(raw);
-      const card = star.card ?? star.subject;
+      const nested = star.card ?? star.subject;
+      const card = nested && typeof nested === "object" ? object(nested) : undefined;
       return {
         id: subjectId(star.subjectId),
-        name:
-          label(star.name) ??
-          label(star.subjectName) ??
-          (card && typeof card === "object" ? label(object(card).name) : undefined),
+        name: label(star.name) ?? label(star.subjectName) ?? label(card?.name),
+        rarity:
+          questRarity(star.rarity) ?? questRarity(star.subjectRarity) ?? questRarity(card?.rarity),
       };
     });
     return { name, cards };

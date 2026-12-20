@@ -128,7 +128,7 @@ A view remembers filters and sort order on **My cards → Collection**. For exam
 
 In **Settings → Card Overlays**, drag badges from the palette to a corner of the preview. Move or reorder them in the preview or list. Use Undo to reverse a change. The global layout applies immediately to Albums and the default Collection. Save a Collection View with its own override for a different layout.
 
-Choose **Menu + card back** to open details from a badge. Select Quest to see every matching roster with the current card marked, or select a price for that finish’s details. Use the back arrow to return to the card. Small screens use a full-screen dialog.
+Choose **Menu + card back** to open details from a badge. Select Quest to see each matching roster sorted from Mythic to Common, with a rarity symbol beside each card and your current card highlighted. Select a price for that finish’s details. Use the back arrow to return to the card. Small screens use a full-screen dialog.
 
 **Duplicate rules.** Custom Highlights and Custom Pricing count standard, shiny and full art copies separately. If you own one standard and one shiny copy, neither matches a rule that looks for more than one copy. Revisit your Collection to refresh the counts. [How policy values work](docs/CUSTOM-PRICING.md#where-policy-values-come-from)
 
@@ -181,7 +181,9 @@ On **Sell** or **Sell Several Cards**, price helpers appear under the starting-p
 
 ### Pack Openings
 
-**Pack History** keeps the last 500 completed opening actions for each account in this browser. Opening a single pack uses one entry. Opening 100 packs in ten Pack Spree batches uses ten entries. Cards appear once you reach the summary. Each copy has its own row with your Card Overlay indicators and actions. Hover a row or use your usual tooltip button to inspect a card.
+**Pack History** keeps the last 500 completed opening actions for each account in this browser. Opening a single pack uses one entry. Opening 100 packs in ten Pack Spree batches uses ten entries. Cards appear once you reach the summary.
+
+Each copy has its own row with your Card Overlay indicators and actions. A **#1** badge appears beside the card name for first copies. Below the name, icons and labels show the rarity and finish. Shiny appears in green and Full Art in gold, just like in the tooltip’s copy selector. Hover a row or use your usual tooltip button to inspect a card.
 
 Open **Pack History** above **Invite Friends** on desktop, from the KosMore icon in **More** on mobile, or from the small button in the lower-right corner during an opening. Both Pack History and its opening button start enabled. You can hide the button separately. Turning off Pack History stops recording and hides the menu item. You can still click the **KosMore** name or icon on a pack summary to view saved openings.
 
@@ -195,6 +197,12 @@ Auto-dismiss and auto-skip start off and work independently of hotkeys. Turning 
 
 #### Pack focuses and chases
 
+On **Packs**, the badges below the balance in **Buy Packs** show your active families. Select the KosMore button beside them to review quest goals across all rarities, set your saved pack or chase focuses, or change individual families. Applying a selection updates your active focuses and leaves your saved defaults unchanged.
+
+On **Families**, the KosMore section shows your saved pack families and the families covering your active chase cards. **Applied** marks a matching selection. Choose **Apply Pack Focuses** or **Apply Chase Focuses** to switch. Use the gear beside KosMore to manage both sets in Settings. **Focus Recommendations** previews quest goals across all rarities. On phones, tap the round KosMore icon on the right.
+
+Enable **Warn before buying packs with Fusion focuses** to review any active rarity-specific Fusion selection before buying. **Continue** completes the original purchase. **Back to Packs** or Escape cancels it. Applying pack, chase or all-rarity quest focuses ends the temporary selection.
+
 Open **Settings → Pack Openings → Manage pack focuses and chase cards** for the linked player. These tools work independently of Fusion. Search by family name or ID, or start from a goal across all rarities. Select up to three families. **Save defaults** remembers the set for future use. **Apply now** changes your active focuses without overwriting defaults. **Save & apply** does both.
 
 - **My Quests** looks for missing stars in followed quests. Keep a game tab signed in as the linked player.
@@ -205,7 +213,7 @@ Enable **Chase tools** to find a card by name or ID, choose a finish and optiona
 
 ### Fusion
 
-Turn on **Family Recommendations** for the linked player. **Focus** beside the single or mass Fusion controls previews the selected output rarity. On **Families**, open **Focus recommendations** below Focus for the same goals across all rarities. **Set Pack Focuses** applies saved defaults and **Set Chase Focuses** applies the families covering your active priorities.
+Turn on **Show Focus recommendations during Fusion** for the linked player. Select **Focus** beside Fuse or Check to preview and apply families for the selected output rarity and quest goal. The Families and Buy Packs controls work independently under Pack Openings.
 
 After a temporary Fusion change, choose **Pack Focuses** on the results banner to restore your saved defaults or, if none were set, your previous focuses. **Chase Focuses** switches to your confirmed active priorities. **Dismiss** keeps the current set. There is no automatic restore. If you leave before deciding, look in **Pack Openings** for recovery controls.
 
@@ -217,7 +225,7 @@ Include **Fusion** under **Card Overlays → Show Price Warning → Warn In** to
 
 ### Social
 
-**Save a reminder.** Select a friend on **Social** or visit a player’s profile, then open **✦ KosMore**. Add the families they collect, write a private note, and choose **Save**. The two editors share the same reminder for your signed-in account. You can keep notes on a profile even if the player is outside your friend list. Pin the editor to keep it on the page. Switching between pinned and popup modes keeps your draft.
+**Save a reminder.** On **Social**, select a friend and choose **KosMore** below **Collection** and **Profile**. On a player’s profile, use the round KosMore button at the bottom left of the header. Add the families they collect, write a private note, and choose **Save**. The two editors share the same reminder for your signed-in account. You can keep notes on a profile even if the player is outside your friend list. Pin the editor to keep it on the page. Switching between pinned and popup modes keeps your draft.
 
 **Find interested friends.** Inspect a card and open its **Trade** tab, or hover, focus, or click the purple friends icon in the tooltip header. Expand a match to see all saved families, highlighted matches, notes, and links to **Social** or **Profile**. A single match expands automatically. The companion popup has its own pin, position, size, opening and dismissal delays, and zoom lock. It shares the card tooltip’s UI Scale. To use the icon, enable **Hover Tooltip**, **Card Overlays → Show interested friends icon on cards**, and **Social → Tooltip**.
 

@@ -717,6 +717,18 @@ input.section-switch:checked::before {
   --kmv-divider: var(--settings-border);
   --kmv-scrollbar: #446375;
 }
+.km-layout {
+  --kmv-border: #83b9ca3d;
+  --kmv-accent: #53e6d2;
+  --kmv-muted: #abc2d6;
+  --kmv-layout: #07132399;
+  --kmv-text: #e4f2ff;
+  --kmv-hover: #204359;
+  --kmv-glow: #204a67aa;
+  --kmv-inset: #071321;
+  --kmv-button: #142c40;
+  --kmv-accent-tint: #174244;
+}
 .kmv-dialog::backdrop {
   --kmv-backdrop: #010910bf;
 }
@@ -2858,6 +2870,7 @@ input.settings-search {
   container-type: inline-size;
 }
 .focus-settings button.focus-manage {
+  scroll-margin-top: 80px;
   margin-top: 16px;
   max-width: 100%;
   display: inline-flex;

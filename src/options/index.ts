@@ -575,7 +575,7 @@ const reminderControls = (
       pinnedId: "social-reminders-pinned",
       label: "Social",
       pinLabel: "Keep reminders pinned on Social",
-      hint: "Find KosMore below Collection and Profile and above Between You on a friend's Social card.",
+      hint: "Find the KosMore row below Collection and Profile on a friend's Social card.",
     },
     {
       enabledKey: "profileRemindersEnabled",
@@ -583,7 +583,7 @@ const reminderControls = (
       pinnedId: "profile-reminders-pinned",
       label: "User Profiles",
       pinLabel: "Keep reminders pinned on profiles",
-      hint: "Find KosMore below a player's profile header and above Albums.",
+      hint: "Find the round KosMore button at the bottom left of the profile header. Pinned reminders appear above Albums.",
     },
   ] as const
 ).map(({ enabledKey, pinnedKey, pinnedId, label, pinLabel, hint }) => {

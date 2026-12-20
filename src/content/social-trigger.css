@@ -1,0 +1,13 @@
+/* Let the site's .sb-link styles take precedence over the button reset. */
+:where(#kosmore-social-trigger > button) {
+  width: 100%;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+#kosmore-social-trigger > button:focus-visible {
+  outline: 2px solid #f3dda8;
+}

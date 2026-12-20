@@ -1,4 +1,9 @@
 import type { GameClient } from "../kosmora/client";
+import { RARITIES } from "../kosmora/trade-interest";
+import { copyFinish } from "./copy-finish";
+import { cardIcon } from "./icons";
+import { raritySymbol } from "./rarity-symbol";
+import { NUMBER_ONE_CSS, numberOneIcon } from "./signal-badges";
 import {
   historyContexts,
   resolveCard,
@@ -23,7 +28,6 @@ import {
   type HistoryRequest,
   type RecapFace,
 } from "../shared/pack-history";
-import { SALE_MINIMUMS, type SaleRarity } from "../shared/sales-prices";
 import type { CardContext, Settings } from "../shared/types";
 import { PackHistorySize } from "./pack-history-size";
 import { observePage } from "./page-changes";
@@ -83,18 +87,17 @@ function cardRow(card: HistoryCard) {
     thumbnail.append(img);
   }
   const identity = el("div", "kmh-identity");
-  const finish =
-    card.finishKnown === false
-      ? "Unknown finish"
-      : card.variant.fullArt
-        ? "Full art"
-        : card.variant.veil
-          ? "Shiny"
-          : "Standard";
-  identity.append(
-    el("strong", "", name),
-    el("span", "", [card.rarity, finish, card.serial ? "#" + card.serial : "—"].join(" · ")),
-  );
+  const heading = el("div", "kmh-name");
+  const title = el("strong", "", name);
+  title.title = name;
+  heading.append(title);
+  if (card.serial === 1) heading.append(numberOneIcon());
+  const icons = el("div", "kmh-icons");
+  const rarity = RARITIES.find((r) => r === card.rarity);
+  const gem = el("span");
+  gem.append(rarity ? raritySymbol(rarity) : cardIcon("unknown"), rarity ?? "Unknown rarity");
+  icons.append(gem, copyFinish(card));
+  identity.append(heading, icons);
   row.append(thumbnail, identity);
   if (card.finishKnown !== false)
     historyContexts.set(row, {
@@ -107,7 +110,7 @@ function cardRow(card: HistoryCard) {
       subjectId: card.subjectId,
       variant: card.variant,
       numberOne: card.serial === 1,
-      rarity: Object.hasOwn(SALE_MINIMUMS, card.rarity) ? (card.rarity as SaleRarity) : undefined,
+      rarity,
     });
   return row;
 }
@@ -143,7 +146,7 @@ export class PackHistory {
   }
 
   start(settings: Settings) {
-    document.head.append(el("style", "", css));
+    document.head.append(el("style", "", css + "[data-kosmore-history] " + NUMBER_ONE_CSS));
     this.launch.dataset.kosmoreHistoryLaunch = "";
     this.launch.append(kosmoreIcon(), el("span", "", "Pack History"));
     this.launch.ariaLabel = "Pack History";

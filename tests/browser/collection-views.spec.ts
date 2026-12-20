@@ -234,7 +234,7 @@ test("unpinned KosMore sits outside the sort chip when there are no filters", as
   await editShiny.hover();
   await expect(editShiny).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(editShiny).toHaveCSS("box-shadow", "none");
-  await expect(editShiny.locator(".kmv-icon")).toHaveCSS("color", "rgb(66, 239, 220)");
+  await expect(editShiny.locator(".kmv-icon")).toHaveCSS("color", "rgb(255, 232, 175)");
   await expect(popup.getByRole("button", { name: "Shiny", exact: true })).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -270,11 +270,11 @@ test("tab rail and live Material preview use packaged symbols and legacy icons",
   await editActive.hover();
   await expect(editActive).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(editActive).toHaveCSS("box-shadow", "none");
-  await expect(editActive.locator(".kmv-icon")).toHaveCSS("color", "rgb(0, 102, 94)");
+  await expect(editActive.locator(".kmv-icon")).toHaveCSS("color", "rgb(104, 65, 9)");
   await active.hover();
   await active.press("Tab");
   await expect(editActive).toBeFocused();
-  await expect(editActive.locator(".kmv-icon")).toHaveCSS("color", "rgb(0, 102, 94)");
+  await expect(editActive.locator(".kmv-icon")).toHaveCSS("color", "rgb(104, 65, 9)");
   await expect(active.locator(".kmv-icon")).toHaveAttribute("data-icon", "style");
   await expect(active.locator(".kmv-icon")).toBeVisible();
   await expect(active).toHaveCSS("height", "44px");
@@ -605,8 +605,8 @@ test("reorders pinned and unpinned views without selecting or fetching cards", a
     exact: true,
   });
   await trigger.hover();
-  await expect(trigger).toHaveCSS("color", "rgb(66, 239, 220)");
-  await expect(trigger.locator(".kosmore-star")).toHaveCSS("color", "rgb(66, 239, 220)");
+  await expect(trigger).toHaveCSS("color", "rgb(255, 232, 175)");
+  await expect(trigger.locator(".kosmore-star")).toHaveCSS("color", "rgb(255, 232, 175)");
   await trigger.click();
   const menu = page.getByRole("dialog", {
     name: "Collection Views",
@@ -700,6 +700,8 @@ test("editor uses named cached domains and families, native filter choices and o
   await expect(dialog.locator(".kmv-overlay-controls > .km-layout:first-child")).toBeVisible();
   await expect(sampleCard.getByRole("button", { name: /^Top left/ })).toBeDisabled();
   await enable.check();
+  await expect(dialog.locator(".km-layout")).toHaveCSS("background-color", "rgb(23, 19, 41)");
+  await expect(enable).toHaveCSS("border-top-color", "rgb(241, 198, 107)");
   await expect(sampleCard.getByRole("button", { name: /^Top left/ })).toBeEnabled();
   await expect(dialog.getByRole("checkbox", { name: "Show bid counts" })).toBeVisible();
   await btn("Quest").click();
@@ -761,6 +763,12 @@ test("editor uses named cached domains and families, native filter choices and o
   await settingsDialog.screenshot({
     path: "test-results/screenshots/collection-view-settings-editor.png",
   });
+  await settingsDialog.getByRole("tab", { name: "Card Overlays" }).click();
+  await expect(settingsDialog.locator(".km-layout")).toHaveCSS(
+    "background-color",
+    "rgba(7, 19, 35, 0.6)",
+  );
+  await settingsDialog.getByRole("tab", { name: "Filter" }).click();
   const status = options.getByRole("group", { name: "View status" });
   await expect(status.getByRole("radio", { name: "Enabled" })).toBeChecked();
   await status.getByRole("radio", { name: "Enabled" }).press("ArrowRight");

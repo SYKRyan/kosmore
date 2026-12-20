@@ -641,12 +641,12 @@ it("scopes Fusion snapshots to opted-in players, shares reads and revalidates th
     return Response.json(prices);
   });
   installServicesBackground();
-  const send = (op = "fusionCatalog", account = "fixtureplayer") =>
+  const send = (op = "fusionCatalog", account = "fixtureplayer", path = "/fusion") =>
     new Promise<{ ok: boolean; data?: unknown }>((resolve) => {
       expect(
         receive(
           { op, account, requestId: "focus" },
-          { id: "fixture", frameId: 0, url: "https://kosmora.io/fusion", tab: { id: 4 } },
+          { id: "fixture", frameId: 0, url: "https://kosmora.io" + path, tab: { id: 4 } },
           resolve,
         ),
       ).toBe(true);
@@ -705,4 +705,8 @@ it("scopes Fusion snapshots to opted-in players, shares reads and revalidates th
   ]);
   expect((await chases()).data).toEqual(details.data);
   expect(requests.slice(4)).toEqual(["https://services.example.com/test/v1/cards/details"]);
+  expect((await send()).ok).toBe(false);
+  expect((await send("fusionCatalog", "fixtureplayer", "/packs")).data).toEqual(catalog);
+  storage["kosmore.settings"] = { schemaVersion: 1, packOpeningsEnabled: false };
+  expect((await send("fusionCatalog", "fixtureplayer", "/packs")).ok).toBe(false);
 });

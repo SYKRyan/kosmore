@@ -46,7 +46,7 @@ function navigationRow(openSettings: () => void, desktop: boolean, items: Extens
     :host(.nr-util) .kosmore-label { column-gap:inherit; height:100%; }
     :host(.nr-util) .kosmore-star { display:grid; place-items:center; inline-size:16px; }
     .update .kosmore-label, a { color:#ff7777; }
-    .kosmore-label:is(:hover,:focus-visible) { color:#42efdc; }
+    .kosmore-label:is(:hover,:focus-visible) { color:var(--gold-1, #ffe8af); }
     a { display:inline-grid; place-items:center; min-width:24px; min-height:24px; }
     a[hidden] { display:none; }
     :is(button,a):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
@@ -101,9 +101,8 @@ export function startReleaseNavigation(openSettings: () => void, items: Extensio
       }
       :is(.nv-more > a[data-testid="nav-account"], .more-grid > a.more-profile) + [data-kosmore-release] {
         grid-area:1 / 1 / 2 / -1;
-        place-self:end;
+        place-self:center end;
         margin-inline-end:10px;
-        margin-block-end:4px;
         z-index:1;
       }
     }

@@ -1,5 +1,5 @@
 import { listingChoices, eligibleListing, type Candidate } from "./overlay-listings";
-import { parseQuestRosters } from "./quests";
+import { byQuestRarity, parseQuestRosters, questRarity, type QuestCard } from "./quests";
 import { transferReceipt } from "../shared/transfer-receipt";
 import { resolveMarket, mergeSample, type Sample } from "../shared/market-resolver";
 import { measure, type NativeFeature } from "../shared/diagnostics";
@@ -313,7 +313,7 @@ export class GameClient implements KosmoraClient {
       };
     });
   }
-  async questRosters(id: string, signal: AbortSignal) {
+  async questRosters(id: string, signal: AbortSignal, currentRarity?: QuestCard["rarity"]) {
     const catalog = await this.cached(
       this.reads,
       "quest-rosters",
@@ -323,20 +323,27 @@ export class GameClient implements KosmoraClient {
       ["/quests"],
     );
     const matches = catalog.filter((quest) => quest.cards.some((card) => card.id === id));
-    // Only resolve unnamed stars of matching quests, in batches, after a click.
-    const names = new Map<string, string>();
-    const missing = new Set<string>();
+    // Resolve missing names and rarities only for matching quests, once per subject.
+    const details = new Map<string, QuestCard>();
     for (const quest of matches)
       for (const card of quest.cards) {
-        if (card.id === id) continue;
-        const name =
-          card.name ??
-          this.cardViews.get(card.id)?.card?.name ??
-          this.observedCards.get(card.id)?.name;
-        if (name) names.set(card.id, name);
-        else missing.add(card.id);
+        const previous = details.get(card.id);
+        const cached = this.cardViews.get(card.id)?.card;
+        const observed = this.observedCards.get(card.id);
+        details.set(card.id, {
+          id: card.id,
+          name: card.name ?? previous?.name ?? cached?.name ?? observed?.name,
+          rarity:
+            card.rarity ??
+            previous?.rarity ??
+            (card.id === id ? currentRarity : undefined) ??
+            questRarity(cached?.rarity) ??
+            questRarity(observed?.rarity),
+        });
       }
-    const ids = [...missing].filter((key) => !names.has(key));
+    const ids = [...details.values()]
+      .filter((card) => !card.rarity || (card.id !== id && !card.name))
+      .map((card) => card.id);
     for (let i = 0; i < ids.length; i += 100) {
       signal.throwIfAborted();
       const batch = ids.slice(i, i + 100);
@@ -347,13 +354,16 @@ export class GameClient implements KosmoraClient {
       }).catch(() => undefined);
       signal.throwIfAborted();
       for (const key of batch) {
-        const name = views?.[key]?.card?.name;
-        if (name) names.set(key, name);
+        const card = views?.[key]?.card;
+        if (!card) continue;
+        const detail = details.get(key)!;
+        detail.name ??= card.name;
+        detail.rarity ??= questRarity(card.rarity);
       }
     }
     return matches.map((quest) => ({
       name: quest.name,
-      cards: quest.cards.map((card) => ({ id: card.id, name: card.name ?? names.get(card.id) })),
+      cards: quest.cards.map((card) => details.get(card.id)!).sort(byQuestRarity),
     }));
   }
   async focusData(
@@ -2365,6 +2375,18 @@ export class GameClient implements KosmoraClient {
     }
     signal?.throwIfAborted();
     if (version !== this.accountVersion) throw new Error("Your Kosmora account changed.");
+    // A previously cached detail can lack the Full Art flag. Only the exact
+    // inspected copy can inherit it from the face, never another copy of this subject.
+    if (target && context.variant.fullArt && copies) {
+      const key = target.toLowerCase();
+      copies = copies.map((copy) => {
+        if (copy.subjectId !== id || copy.id.toLowerCase() !== key || copy.variant.fullArt)
+          return copy;
+        const corrected = { ...copy, variant: { ...copy.variant, fullArt: true } };
+        delete corrected.finishKnown;
+        return corrected;
+      });
+    }
     const soleOwnedCopy =
       complete && copies?.length === 1 && copies[0].subjectId === id ? copies[0] : undefined;
     const chosen =

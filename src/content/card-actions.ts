@@ -1,6 +1,7 @@
 import css from "./card-actions.css?inline";
 import { kosmoreIcon } from "./extension-menu";
 import { OVERLAY_ATTR } from "../kosmora/dom";
+import { raritySymbol } from "./rarity-symbol";
 import { values, type Badge } from "../shared/card-layout";
 import { finishOf } from "../shared/sale-observations";
 import type { RelistOptions } from "./relist";
@@ -213,7 +214,12 @@ export class CardActions {
       new Date(when).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     function money(amount: string, low?: string) {
       const formatted = (low ? formatKosmo(low) + " – " : "") + formatKosmo(amount);
-      const value = el("strong", "money", formatted);
+      const value = el("strong", "money");
+      // On narrow cards, break long prices at the decimal before splitting digits.
+      for (const part of formatted.split(/(?=\.)/)) {
+        if (part.startsWith(".")) value.append(el("wbr"));
+        value.append(part);
+      }
       value.classList.toggle("wide", formatted.length > 6);
       value.title = formatted + " Kosmo";
       value.append(el("small", "unit", " Kosmo"));
@@ -582,7 +588,7 @@ export class CardActions {
       body.setAttribute("aria-busy", "true");
       end();
       try {
-        const quests = await client.questRosters?.(id, signal);
+        const quests = await client.questRosters?.(id, signal, context.rarity);
         if (!valid()) return;
         if (!quests?.length) {
           body.replaceChildren(el("p", "", "No quest found for this card."));
@@ -596,20 +602,24 @@ export class CardActions {
           heading.append(
             el("span", "", quest.cards.length + (quest.cards.length === 1 ? " card" : " cards")),
           );
-          const list = el("ol");
+          const list = el("ul");
           list.setAttribute("aria-label", quest.name);
-          for (const [index, card] of quest.cards.entries()) {
+          for (const card of quest.cards) {
             const row = el("li");
             const current = card.id === id;
-            const label = el("span", "", current ? name : (card.name ?? "Card " + (index + 1)));
+            const label = el("span", "", current ? name : (card.name ?? "Unknown card"));
+            const gem = el("span", "quest-rarity");
+            gem.title = card.rarity ?? "Rarity unavailable";
+            gem.setAttribute("role", "img");
+            gem.setAttribute("aria-label", gem.title);
+            if (card.rarity) gem.append(raritySymbol(card.rarity));
+            else gem.textContent = "?";
+            row.append(gem);
             if (current) {
               row.setAttribute("aria-current", "true");
               label.append(el("small", "", "This card"));
-              row.append(cardIcon("check", 16), label);
+              row.append(label);
             } else {
-              const number = el("span", "index", String(index + 1));
-              number.setAttribute("aria-hidden", "true");
-              row.append(number);
               const link = navigate("/card/" + card.id, "Open " + label.textContent);
               link.append(label, cardIcon("forward"));
               row.append(link);

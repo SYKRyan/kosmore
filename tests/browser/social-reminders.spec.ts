@@ -61,7 +61,7 @@ test("friend notes and family tokens save below Collection/Profile and above Bet
   expect(
     await editor.evaluate((e) => ({
       parent: e.parentElement?.getAttribute("data-testid"),
-      links: e.previousElementSibling?.previousElementSibling?.classList.contains("sb-links"),
+      links: e.previousElementSibling?.classList.contains("sb-links"),
       next: e.nextElementSibling?.textContent,
     })),
   ).toEqual({ parent: "sb-friend-card", links: true, next: "Between you" });

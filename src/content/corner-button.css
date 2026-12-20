@@ -1,0 +1,61 @@
+:host {
+  all: initial;
+  position: absolute;
+  display: block;
+  width: 44px;
+  height: 44px;
+  left: -14px;
+  bottom: -14px;
+  z-index: 20;
+  pointer-events: none;
+}
+:host([data-inset]) {
+  left: 0;
+  bottom: 0;
+}
+button {
+  all: initial;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+:host([hidden]),
+button[hidden] {
+  display: none;
+}
+button > * {
+  display: block;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  background: #171027;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px #0009;
+  pointer-events: none;
+}
+button > span {
+  display: grid;
+  place-items: center;
+  color: #f2c66d;
+}
+/* Keep the entire square outline inside the disc, including the back card. */
+svg {
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+}
+button:hover > * {
+  filter: brightness(1.15);
+}
+button:focus-visible {
+  outline: 2px solid #f3dda8;
+  outline-offset: 1px;
+}

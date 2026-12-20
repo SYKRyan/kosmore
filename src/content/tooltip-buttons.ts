@@ -16,6 +16,7 @@ import { settingsForPage } from "../shared/page-settings";
 import { affected, observePage, type PageChanges } from "./page-changes";
 import { el } from "./ui";
 import logo from "./kosmora-logo.svg?raw";
+import cornerButtonCss from "./corner-button.css?inline";
 
 interface Entry {
   root: HTMLElement;
@@ -33,15 +34,6 @@ interface Mount {
 const ISOLATE = "data-kosmore-tooltip-isolate";
 const PAINT_BUDGET_MS = 4;
 const LOGO = `data:image/svg+xml,${encodeURIComponent(logo)}`;
-const STYLE = `
-:host{all:initial;position:absolute;display:block;width:44px;height:44px;left:-14px;bottom:-14px;z-index:20;pointer-events:none}
-:host([data-inset]){left:0;bottom:0}
-button{all:initial;box-sizing:border-box;display:grid;place-items:center;width:44px;height:44px;padding:4px;border-radius:50%;pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-button[hidden]{display:none}
-img{display:block;box-sizing:border-box;width:36px;height:36px;background:#171027;border-radius:50%;box-shadow:0 2px 6px #0009;pointer-events:none}
-button:hover img{filter:brightness(1.15)}
-button:focus-visible{outline:2px solid #f3dda8;outline-offset:1px}
-`;
 
 /** Local absolute anchors scroll with their cards, without scroll-event positioning. */
 export class TooltipButtons {
@@ -61,7 +53,7 @@ export class TooltipButtons {
   private dialog?: HTMLDialogElement;
   private sheet = new CSSStyleSheet();
   constructor(private open: (context: CardContext) => void) {
-    this.sheet.replaceSync(STYLE);
+    this.sheet.replaceSync(cornerButtonCss);
   }
   start() {
     // An owned attribute keeps creating buttons from triggering page-wide style mutation scans.
@@ -324,9 +316,7 @@ export class TooltipButtons {
     shadow.adoptedStyleSheets = [this.sheet];
     shadow.append(button);
     const mountStyle = getComputedStyle(mount);
-    if (context.fromPackHistory) host.setAttribute("data-inset", "");
-    else if (/(hidden|clip|scroll|auto)/.test(mountStyle.overflow))
-      host.setAttribute("data-inset", "");
+    if (/(hidden|clip|scroll|auto)/.test(mountStyle.overflow)) host.setAttribute("data-inset", "");
     else {
       host.style.left = -14 - parseFloat(mountStyle.borderLeftWidth) + "px";
       host.style.bottom = -14 - parseFloat(mountStyle.borderBottomWidth) + "px";
@@ -373,6 +363,7 @@ export class TooltipButtons {
     };
   }
   private mountFor(root: HTMLElement): HTMLElement | null {
+    if (root.matches("[data-kosmore-history-row]")) return root.querySelector(".kmh-thumb");
     // Keep the button accessible outside the decorative aria-hidden thumbnail.
     if (root.matches(".bsell-thumb")) return root.closest(".bsell-head");
     // Card-wide picker hit targets are siblings of the face. Anchor to their

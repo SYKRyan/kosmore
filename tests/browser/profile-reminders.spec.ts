@@ -128,23 +128,37 @@ test.afterAll(async () => {
   }
 });
 
-test("profile badge sits below the header above Albums and opens the shared family and notes controls", async () => {
+test("profile button overlaps the banner corner without adding a row and opens shared reminders", async () => {
   await expect(trigger()).toBeVisible();
   await expect(page.locator(".pf-name")).toHaveText("batu");
-  expect(await page.locator(".pf-banner").locator("#kosmore-profile-trigger").count()).toBe(0);
-  expect(
-    await page
-      .locator("#kosmore-profile-trigger")
-      .evaluate(
-        (node) =>
-          node.previousElementSibling?.classList.contains("pf-banner") &&
-          node.nextElementSibling?.classList.contains("pf-albums"),
-      ),
-  ).toBe(true);
+  await expect(trigger().locator('svg[viewBox="0 0 26 26"]')).toBeVisible();
+  const icon = (await trigger().locator("svg").boundingBox())!;
+  const disc = (await trigger().locator("span").boundingBox())!;
+  expect(Math.hypot(icon.width, icon.height)).toBeLessThan(disc.width - 4);
+  expect(icon.x + icon.width / 2).toBeCloseTo(disc.x + disc.width / 2, 0);
+  expect(icon.y + icon.height / 2).toBeCloseTo(disc.y + disc.height / 2, 0);
+  await page.addStyleTag({ content: ".pf-banner { overflow: hidden; }" });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const banner = (await page.locator(".pf-banner").boundingBox())!;
+    const albums = (await page.locator(".pf-albums").boundingBox())!;
+    const bottom = banner.y + banner.height;
+    expect(albums.y - bottom).toBeCloseTo(width === 390 ? 36 : 44, 0);
+    await expect
+      .poll(async () => {
+        const box = (await trigger().boundingBox())!;
+        return Math.max(
+          Math.abs(box.x - banner.x + 14),
+          Math.abs(box.y + box.height - bottom - 14),
+        );
+      })
+      .toBeLessThan(1);
+    await page.screenshot({ path: `test-results/screenshots/profile-button-${width}.png` });
+  }
   await expect(editor()).toHaveCount(0);
-  await mkdir("test-results/screenshots", { recursive: true });
-  await page.screenshot({
-    path: "test-results/screenshots/profile-reminders-unpinned.png",
+  await trigger().screenshot({
+    path: "test-results/screenshots/profile-button-detail.png",
+    style: "#kosmore-profile-trigger { transform: scale(6) }",
   });
   await open();
   await expect(editor()).toHaveAttribute("role", "dialog");
@@ -221,12 +235,21 @@ test("Social launches below Collection/Profile and pins above Between You indepe
   const socialTrigger = page.locator("#kosmore-social-trigger");
   const socialEditor = page.locator("#kosmore-friend-reminders");
   await expect(socialTrigger).toBeVisible();
-  expect(
-    await socialTrigger.evaluate((node) => ({
-      previous: node.previousElementSibling?.className,
-      next: node.nextElementSibling?.textContent,
-    })),
-  ).toEqual({ previous: "sb-list sb-links", next: "Between you" });
+  const links = page.locator(".sb-links");
+  await expect(links.locator("li")).toHaveText([/Collection/, /Profile/, /KosMore/]);
+  await expect(links.getByRole("link")).toHaveCount(2);
+  await expect(socialTrigger.locator("button.sb-link > svg:first-child")).toBeVisible();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const native = (await links.getByRole("link").last().boundingBox())!;
+    const row = (await socialTrigger.getByRole("button").boundingBox())!;
+    expect(row.x).toBe(native.x);
+    expect(row.width).toBe(native.width);
+    expect(row.height).toBe(native.height);
+    await page
+      .locator('[data-testid="sb-friend-card"]')
+      .screenshot({ path: `test-results/screenshots/social-row-${width}.png` });
+  }
   await expect(socialEditor).toHaveCount(0);
   await socialTrigger.getByRole("button").click();
   await expect(socialEditor).toHaveAttribute("role", "dialog");
@@ -234,6 +257,7 @@ test("Social launches below Collection/Profile and pins above Between You indepe
   await socialEditor.getByRole("button", { name: "Pin reminders to Social", exact: true }).click();
   await expect(socialEditor).toHaveAttribute("data-mode", "widget");
   await expect(socialTrigger).toBeHidden();
+  await expect(links.locator("li")).toHaveCount(2);
   await expect(socialEditor.getByLabel("Notes", { exact: true })).toHaveValue(
     "Unsaved Social pin draft",
   );

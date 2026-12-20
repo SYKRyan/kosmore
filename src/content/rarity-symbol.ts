@@ -39,9 +39,10 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
 }
+let nextGem = 0;
 export function raritySymbol(rarity: Rarity) {
   const gem = gems[rarity],
-    id = `kosmore-gem-${rarity.toLowerCase()}`;
+    id = `kosmore-gem-${rarity.toLowerCase()}-${++nextGem}`;
   const icon = svg("svg", {
     viewBox: "0 0 24 24",
     "aria-hidden": "true",

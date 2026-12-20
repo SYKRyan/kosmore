@@ -1071,18 +1071,18 @@ export function installServicesBackground() {
   async function fusionData(
     account: string,
     daily: boolean,
-    options: boolean,
+    packTools: boolean,
     chaseIds?: string[],
   ) {
     const linked = session,
       signal = generation.signal,
       config = await readFocusSettings();
     const focus = config.focusAccounts?.[account];
-    if (options || chaseIds !== undefined) {
+    if (packTools || chaseIds !== undefined) {
       if (!config.packOpeningsEnabled || (chaseIds !== undefined && !focus?.chase))
         throw Error("Enable Pack Openings and the requested tools for this player.");
     } else if (!config.fusionSettingsEnabled || !focus?.enabled)
-      throw Error("Enable Family Recommendations for the linked player.");
+      throw Error("Enable Focus recommendations during Fusion for the linked player.");
     if (!linked || linked.expiresAt <= Date.now() || linked.handle?.toLowerCase() !== account)
       throw Error("Connect this player to KosMore Services for recommendations.");
     if (linked.blocked) throw Error("KosMore Services access is blocked. Check Settings.");
@@ -1233,7 +1233,11 @@ export function installServicesBackground() {
             return fusionData(message.account, false, options, message.ids);
           case "fusionCatalog":
           case "fusionPrices":
-            return fusionData(message.account, message.op === "fusionPrices", options);
+            return fusionData(
+              message.account,
+              message.op === "fusionPrices",
+              options || /^\/(packs|families)\/?$/.test(new URL(sender.url!).pathname),
+            );
           case "servicesBatchUsage":
             if (message.reset) usage = new BatchUsage();
             return usage.snapshot();

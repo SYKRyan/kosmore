@@ -1,15 +1,15 @@
 .km-layout {
-  --line: #83b9ca3d;
-  --accent: #53e6d2;
-  --dim: #abc2d6;
+  --line: var(--kmv-border, #ffffff26);
+  --accent: var(--kmv-accent, var(--gold-2, #f1c66b));
+  --dim: var(--kmv-muted, #c9bddb);
   container-type: inline-size;
   min-width: 0;
   margin: 16px 0;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #07132399;
-  color: #e4f2ff;
+  background: var(--kmv-layout, #171329);
+  color: var(--kmv-text, #f4f0ff);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -38,7 +38,7 @@
   cursor: default;
 }
 .km-layout button:hover:not(:disabled) {
-  background: #204359;
+  background: var(--kmv-hover, #3d3059);
   color: white;
 }
 .km-layout button:focus-visible {
@@ -60,7 +60,7 @@
 .km-layout .km-tools strong {
   margin-right: auto;
   font-size: 15px;
-  color: #e4f2ff;
+  color: var(--kmv-text, #f4f0ff);
 }
 .km-layout .km-columns {
   display: grid;
@@ -74,7 +74,7 @@
   gap: 10px;
   align-content: center;
   align-self: stretch;
-  background: radial-gradient(ellipse, #204a67aa, transparent 72%);
+  background: radial-gradient(ellipse, var(--kmv-glow, #6e46dc40), transparent 72%);
 }
 .km-layout .km-hint {
   color: var(--dim);
@@ -216,18 +216,18 @@
   opacity: 1;
   color: var(--accent);
   border-width: 3px 0 0 3px;
-  filter: drop-shadow(0 0 4px #20ffd666);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 40%, transparent));
 }
 .km-layout .km-paper .km-corner:hover:not(:disabled) {
-  background: #54efcf14;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .km-layout .km-paper[data-dragging] .km-corner {
-  outline: 1px dashed #e4f2ff99;
+  outline: 1px dashed #ffffff99;
   outline-offset: -6px;
 }
 .km-layout .km-paper[data-dragging] .km-corner[data-over] {
   outline: 2px solid var(--accent);
-  background: #54efcf38;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .km-layout .km-corner:empty::after {
   content: "+";
@@ -338,7 +338,7 @@
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #071321;
+  background: var(--kmv-inset, #15122b);
   margin: 4px 0 12px;
 }
 .km-layout .km-presets button {
@@ -351,7 +351,7 @@
   margin: 4px 0 10px;
 }
 .km-layout .km-palette button {
-  background: #142c40;
+  background: var(--kmv-button, #2c2443);
   justify-content: flex-start;
   padding: 8px 10px;
   min-height: 38px;
@@ -365,9 +365,9 @@
 .km-layout .km-palette button[aria-pressed="true"],
 .km-layout .km-presets button[aria-pressed="true"] {
   opacity: 1;
-  background: #174244;
+  background: var(--kmv-accent-tint, #f1c66b1c);
   color: var(--accent);
-  border-color: #52dfc866;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .km-layout .km-palette [aria-pressed="true"] svg {
   color: inherit;
