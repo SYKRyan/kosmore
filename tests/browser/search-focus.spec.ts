@@ -1,6 +1,30 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { useExtensionFixture } from "./extension-fixture";
 const fx = useExtensionFixture();
+async function checkCardWidth(panel: Locator) {
+  const issues = await panel.getByRole("dialog").evaluate((dialog) => {
+    const issues: string[] = [];
+    for (const el of [
+      dialog,
+      ...dialog.querySelectorAll<HTMLElement>(
+        "main, header, footer, .fact, .match, .links, .summary, .quest-group, li, button, a",
+      ),
+    ]) {
+      const name = el.className || el.tagName;
+      if (el.scrollWidth > el.clientWidth)
+        issues.push(name + " overflows by " + (el.scrollWidth - el.clientWidth));
+      if (el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === "auto") {
+        const right = el.getBoundingClientRect().left + el.clientLeft + el.clientWidth;
+        for (const child of el.children) {
+          if (child.getBoundingClientRect().right > right - 7)
+            issues.push(name + " scrollbar crowds " + (child.className || child.tagName));
+        }
+      }
+    }
+    return issues;
+  });
+  expect(issues).toEqual([]);
+}
 test("Settings search focuses, filters across tabs and preserves edits at every width", async () => {
   await fx.page.goto("https://kosmora.io/collection");
   const page = await fx.context.newPage();
@@ -440,8 +464,18 @@ test("Quest opens every matching roster, highlights the current card and uses a 
       panel.getByRole("list", { name: "The Wanderers" }).getByRole("listitem"),
     ).toHaveCount(4);
     await expect(panel.locator("[aria-current]")).toHaveCount(2);
+    await checkCardWidth(panel);
     await expect(panel.locator("[aria-current]").first()).toContainText("Northern Lights");
     await expect(panel.locator("[aria-current]").first()).toBeInViewport();
+    if (width === 1360) {
+      await page
+        .locator(".kc-article")
+        .first()
+        .evaluate((tile: HTMLElement) => {
+          tile.style.cssText += ";width:110px;height:152px;box-sizing:border-box";
+        });
+      await checkCardWidth(panel);
+    }
     await expect(panel.getByRole("link", { name: "Open Voyager 1" })).toHaveAttribute(
       "href",
       "/card/43",
@@ -882,6 +916,7 @@ test("Cancel & relist verifies the copy and posts a reviewed sale without leavin
     };
     await badge.click();
     await expect(panel.getByText("Choose a listing")).toBeVisible();
+    await checkCardWidth(panel);
     await fx.page
       .locator(".kc-article")
       .first()
@@ -895,8 +930,25 @@ test("Cancel & relist verifies the copy and posts a reviewed sale without leavin
     await panel.getByRole("button", { name: "Back to menu" }).click();
     await panel.getByRole("button", { name: /^#201/ }).click();
     await expect(panel.getByText("Cancel & relist", { exact: true })).toBeInViewport();
+    await checkCardWidth(panel);
+    await fx.page.setViewportSize({ width: 1280, height: 820 });
+    const tile = fx.page.locator(".kc-article").first();
+    await tile.evaluate((el: HTMLElement) => {
+      el.style.cssText += ";width:110px;height:152px";
+    });
+    await expect(panel.locator("dialog")).toHaveCSS("overflow-y", "auto");
+    await checkCardWidth(panel);
+    await panel.locator("dialog").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(panel.getByRole("link", { name: "Open auction in New Tab" })).toBeInViewport();
+    await tile.evaluate((el: HTMLElement) => {
+      el.style.cssText += ";width:210px;height:292px";
+    });
     await panel.getByText("Cancel & relist", { exact: true }).click();
     await expect(panel.locator("dialog:modal")).toBeVisible();
+    await expect(panel.locator("dialog:modal")).toHaveCSS("background-color", "rgb(23, 19, 41)");
+    await checkCardWidth(panel);
     await expect(panel).toContainText("#201");
     await expect(panel.getByText("Confirm relist")).toBeInViewport();
     await fx.page.setViewportSize({ width: 375, height: 812 });
@@ -934,6 +986,7 @@ test("Cancel & relist verifies the copy and posts a reviewed sale without leavin
     await expect(widget.getByRole("button", { name: /Custom Pricing/i })).toBeVisible();
     await panel.getByRole("button", { name: /24h.*3 Kosmo/ }).click();
     await fx.page.setViewportSize({ width: 375, height: 700 });
+    await checkCardWidth(panel);
     await widget.getByRole("button", { name: /Custom Pricing/i }).click();
     // The policy returns 19.25, below the player's configured Rare minimum.
     await expect(panel.getByTestId("sell-start")).toHaveValue("23");
@@ -971,7 +1024,7 @@ test("Cancel & relist verifies the copy and posts a reviewed sale without leavin
 
 test("Card backs keep the back arrow and footer reachable across compact, standard and mobile layouts", async () => {
   const page = fx.page;
-  await fx.marketData(true);
+  await fx.marketData(true, { price: "12345678912345", last: () => "12345678912345" });
   await fx.worker.evaluate(() =>
     chrome.storage.local.set({
       "kosmore.friend.fixtureplayer.batu": {
@@ -997,7 +1050,7 @@ test("Card backs keep the back arrow and footer reachable across compact, standa
   await page.goto("https://kosmora.io/collection");
   const tile = page.locator(".kc-article").first();
   const panel = tile.locator("[data-kosmore-card-actions]");
-  for (const width of [206, 375, 106]) {
+  for (const width of [206, 375, 106, 146, 186, 245]) {
     await page.setViewportSize({ width: width === 375 ? 375 : 1280, height: 815 });
     await tile.evaluate(
       (e: HTMLElement, w) => {
@@ -1043,16 +1096,25 @@ test("Card backs keep the back arrow and footer reachable across compact, standa
         ).toBe(true);
       }
       await expect(panel.locator("footer a").first()).toBeInViewport();
-      expect(
-        await panel.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth),
-      ).toBe(true);
-      if (kind === "historyIcon" && width === 206) {
+      await expect(panel).toHaveCSS("background-color", "rgb(23, 19, 41)");
+      await checkCardWidth(panel);
+      if (kind === "historyIcon" && width !== 375) {
         await panel.getByText("Daily median").click();
         await expect(panel.locator(".daily .fact").first()).toBeVisible();
+        await checkCardWidth(panel);
+        if (width === 206) {
+          const main = panel.locator("main");
+          expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+          await main.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          await expect(panel.locator(".daily .fact").last()).toBeInViewport();
+        }
       }
       if (await panel.locator("footer .primary").count()) {
         await panel.locator("footer .primary").click();
         await expect(panel.getByRole("link", { name: "Open card details" })).toBeInViewport();
+        await checkCardWidth(panel);
       }
       await back.click();
     }
@@ -1171,6 +1233,94 @@ async function drawnPreview(initial: string[] = [], preferences = {}) {
   const dialog = page.getByRole("dialog", { name: "Family Recommendations" });
   return { page, dialog, trigger, writes, mock };
 }
+async function openFamilies() {
+  const page = fx.page;
+  await page.route("https://kosmora.io/families", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: '<main><section id="focus"><h2>Focus</h2></section><section id="yours"><h2>Your families</h2></section></main>',
+    }),
+  );
+  await page.goto("https://kosmora.io/families");
+  await fx.verifyGameAccount(page);
+  await expect(page.locator("#focus + [data-kosmore-focus-row] + #yours")).toBeVisible();
+}
+const pendingFocus = () =>
+  fx.worker.evaluate(async () => {
+    const key = "kosmore.focusSession.fixtureplayer";
+    return (await chrome.storage.local.get(key))[key];
+  });
+for (const [action, subjectId, expected, label] of [
+  ["Pack", "42", "objects.ships", "Ships and Boats"],
+  ["Chase", "43", "arts.animated-films", "Animated Films"],
+  ["Chase", "42", "animals.fish", "Fish"],
+] as const) {
+  test("Families resolves temporary Fusion focuses with " + action + " · " + label, async () => {
+    const before = expected === "animals.fish" ? [] : ["animals.waterfowl", "arts.pop-singers"];
+    const { page, dialog, writes, mock } = await drawnPreview(before, {
+      defaults: ["objects.ships"],
+      chase: true,
+      chases: [{ subjectId, finish: "any", requireNumberOne: false, collected: false }],
+    });
+    try {
+      await dialog.getByRole("button", { name: "Focus Fish", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Restore default focuses" })).toBeEnabled();
+      expect(await pendingFocus()).toMatchObject({ phase: "active" });
+      await page.setViewportSize({ width: 375, height: 800 });
+      await openFamilies();
+      await page.getByRole("button", { name: "Set " + action + " Focuses" }).click();
+      await expect(page.getByText(action + " focuses set · " + label)).toBeVisible();
+      const temporary = [...before, "animals.fish"];
+      expect(writes).toEqual(before.length ? [temporary, [expected]] : [temporary]);
+      expect(await pendingFocus()).toBeUndefined();
+      await page.getByRole("button", { name: "Focus recommendations" }).click();
+      await expect(dialog.getByRole("button", { name: /^Unfocus / })).toHaveCount(1);
+      await expect(
+        dialog.getByRole("button", { name: "Unfocus " + (action === "Pack" ? "Ships" : label) }),
+      ).toBeVisible();
+    } finally {
+      await mock.evaluate((remove) => remove());
+    }
+  });
+}
+test("Families recommendations can replace temporary focuses without a second restore", async () => {
+  const { page, dialog, writes, mock } = await drawnPreview();
+  try {
+    await dialog.getByRole("button", { name: "Focus Fish", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Restore previous focuses" })).toBeEnabled();
+    await openFamilies();
+    await page.getByRole("button", { name: "Focus recommendations" }).click();
+    await dialog.getByRole("button", { name: "Replace focuses · My Quests" }).click();
+    await expect(page.getByText("Verified · Fish, Ships")).toBeVisible();
+    expect(writes).toEqual([["animals.fish"], ["animals.fish", "objects.ships"]]);
+    expect(await pendingFocus()).toBeUndefined();
+  } finally {
+    await mock.evaluate((remove) => remove());
+  }
+});
+test("An unverified Families change keeps Fusion recovery without retrying", async () => {
+  const { page, dialog, writes, mock } = await drawnPreview(["arts.cinema"], {
+    defaults: ["objects.ships"],
+  });
+  try {
+    await dialog.getByRole("button", { name: "Focus Fish", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Restore default focuses" })).toBeEnabled();
+    await openFamilies();
+    await page.route("**/api/preferences", (r) =>
+      r.fulfill({ json: { focusFamilies: ["arts.cinema", "animals.fish"] } }),
+    );
+    await page.getByRole("button", { name: "Set Pack Focuses" }).click();
+    await expect(page.getByText(/Change unconfirmed/)).toBeVisible();
+    expect(writes).toEqual([["arts.cinema", "animals.fish"], ["objects.ships"]]);
+    expect(await pendingFocus()).toMatchObject({
+      phase: "uncertain",
+      previous: ["arts.cinema"],
+      target: ["objects.ships"],
+    });
+  } finally {
+    await mock.evaluate((remove) => remove());
+  }
+});
 test("Families recommendations sit between Focus and Your families and combine rarities", async () => {
   const { page, dialog, trigger, writes, mock } = await drawnPreview([], {
     defaults: ["objects.ships"],
@@ -1179,15 +1329,7 @@ test("Families recommendations sit between Focus and Your families and combine r
   });
   try {
     await expect(dialog.locator(".pick strong")).toHaveText(["Fish"]);
-    await page.route("https://kosmora.io/families", (r) =>
-      r.fulfill({
-        contentType: "text/html",
-        body: '<main><section id="focus"><h2>Focus</h2></section><section id="yours"><h2>Your families</h2></section></main>',
-      }),
-    );
-    await page.goto("https://kosmora.io/families");
-    await fx.verifyGameAccount(page);
-    await expect(page.locator("#focus + [data-kosmore-focus-row] + #yours")).toBeVisible();
+    await openFamilies();
     const buttons = page.locator("[data-kosmore-focus-row] > button");
     await expect(buttons).toHaveText([
       "Focus recommendations",
@@ -1222,15 +1364,11 @@ test("Families recommendations sit between Focus and Your families and combine r
     await expect(dialog).toHaveCount(0);
     expect(writes).toEqual([["objects.ships", "arts.cinema", "animals.fish"]]);
     await buttons.nth(1).click();
-    await expect(page.getByText("Pack focuses set.")).toBeVisible();
+    await expect(page.getByText("Pack focuses set · Ships and Boats")).toBeVisible();
     await buttons.nth(2).click();
-    await expect(page.getByText("Chase focuses set.")).toBeVisible();
+    await expect(page.getByText("Chase focuses set · Fish")).toBeVisible();
     expect(writes.slice(1)).toEqual([["objects.ships"], ["animals.fish"]]);
-    expect(
-      await fx.worker.evaluate(() =>
-        chrome.storage.local.get("kosmore.focusSession.fixtureplayer"),
-      ),
-    ).toEqual({});
+    expect(await pendingFocus()).toBeUndefined();
   } finally {
     await mock.evaluate((remove) => remove());
   }
@@ -1339,7 +1477,7 @@ for (const action of ["Pack Focuses", "Chase Focuses", "Dismiss"]) {
   test("Single Fusion results wait for " + action, async () => {
     const { page, dialog, writes, mock } = await drawnPreview([], {
       restore: true,
-      defaults: ["objects.ships"],
+      defaults: ["objects.ships", "arts.cinema"],
       chase: true,
       chases: [
         { subjectId: "42", finish: "any", collected: true, requireNumberOne: false },
@@ -1366,8 +1504,16 @@ for (const action of ["Pack Focuses", "Chase Focuses", "Dismiss"]) {
       await banner.getByRole("button", { name: action }).click();
       await expect(banner.getByText("Restore focuses")).toHaveCount(0);
       const expected = [["animals.fish"]];
-      if (action === "Pack Focuses") expected.push(["objects.ships"]);
-      if (action === "Chase Focuses") expected.push(["arts.animated-films"]);
+      if (action === "Pack Focuses") {
+        expected.push(["objects.ships", "arts.cinema"]);
+        await expect(
+          banner.getByText("Restored · Ships and Boats, Cinéma", { exact: true }),
+        ).toBeVisible();
+      }
+      if (action === "Chase Focuses") {
+        expected.push(["arts.animated-films"]);
+        await expect(banner.getByText("Restored · Animated Films", { exact: true })).toBeVisible();
+      }
       expect(writes).toEqual(expected);
       await expect
         .poll(() =>

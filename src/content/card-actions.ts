@@ -213,7 +213,12 @@ export class CardActions {
       new Date(when).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     function money(amount: string, low?: string) {
       const formatted = (low ? formatKosmo(low) + " – " : "") + formatKosmo(amount);
-      const value = el("strong", "money", formatted);
+      const value = el("strong", "money");
+      // On narrow cards, break long prices at the decimal before splitting digits.
+      for (const part of formatted.split(/(?=\.)/)) {
+        if (part.startsWith(".")) value.append(el("wbr"));
+        value.append(part);
+      }
       value.classList.toggle("wide", formatted.length > 6);
       value.title = formatted + " Kosmo";
       value.append(el("small", "unit", " Kosmo"));

@@ -200,7 +200,7 @@ export class FocusPlanner {
       return requestedCards(await this.client.focusData("/full-art-requests", this.scope.signal));
     if (action === "families") return this.client.families(signal);
     if (action === "apply" && m.ids)
-      return session.change("pack", await session.current(signal), m.ids, this.scope.signal);
+      return session.change("settings", await session.current(signal), m.ids, this.scope.signal);
     throw Error("Unsupported focus action.");
   }
   sync(s: Settings, observed?: string) {
@@ -335,19 +335,24 @@ export class FocusPlanner {
       trigger.disabled = pack.disabled = chase.disabled = true;
       status.textContent = useChases ? "Checking chase families…" : "Checking pack focuses…";
       try {
+        const pending = await pendingSession(session.account);
         const target = useChases ? await this.chaseFamilies(valid) : this.f.defaults;
         if (!target?.length) throw Error("Save pack focuses in Pack Openings settings first.");
         if (!valid()) throw Error("Focus settings changed. Try again.");
         this.previewRead = undefined;
-        await session.change(
+        const actual = await session.change(
           useChases ? "packChase" : "pack",
           await session.current(signal),
           target,
           signal,
-          undefined,
+          pending?.token,
           valid,
         );
-        status.textContent = useChases ? "Chase focuses set." : "Pack focuses set.";
+        if (signal.aborted) return;
+        this.status = "";
+        status.textContent =
+          (useChases ? "Chase focuses set · " : "Pack focuses set · ") +
+          (await this.focusNames(actual, signal));
       } catch (error) {
         status.textContent = messageOf(error);
       } finally {
@@ -595,12 +600,15 @@ export class FocusPlanner {
             active,
             ids,
             signal,
-            undefined,
+            ctx.rarity === null ? this.pending?.token : undefined,
             valid,
           );
           if (signal.aborted) return;
           this.close();
-          this.notify("Verified · " + label(actual));
+          const verified = "Verified · " + label(actual);
+          const rowStatus = this.mount?.querySelector('[role="status"]');
+          if (ctx.rarity === null && rowStatus) rowStatus.textContent = verified;
+          else this.notify(verified);
         } catch (e) {
           if (!signal.aborted) this.notify(messageOf(e));
           if (valid() && messageOf(e).startsWith("Focuses changed")) void this.preview(goal);
@@ -819,6 +827,11 @@ export class FocusPlanner {
       throw Error("Chase families unavailable. Review your chase priority in Settings.");
     return plan.best;
   }
+  private async focusNames(ids: string[], signal: AbortSignal) {
+    if (!ids.length) return "none";
+    const families = await this.client.families(signal).catch(() => []);
+    return ids.map((id) => families.find((f) => f.id === id)?.name ?? "Unknown family").join(", ");
+  }
   private async restore(p: Pending, mode: "manual" | "chase", header: Element | null) {
     const session = this.session,
       signal = this.scope.signal;
@@ -842,7 +855,8 @@ export class FocusPlanner {
         p.token,
         valid,
       );
-      if (!signal.aborted) this.status = "Restored · " + (final.join(", ") || "none");
+      const names = await this.focusNames(final, signal);
+      if (!signal.aborted) this.status = "Restored · " + names;
     } catch (e) {
       if (!signal.aborted) this.status = messageOf(e);
     } finally {

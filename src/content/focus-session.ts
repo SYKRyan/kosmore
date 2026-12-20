@@ -132,7 +132,7 @@ export class FocusSession {
     });
   }
   async change(
-    mode: "temporary" | "families" | "pack" | "packChase" | "manual" | "chase",
+    mode: "temporary" | "families" | "pack" | "packChase" | "manual" | "chase" | "settings",
     before: string[],
     after: string[],
     signal: AbortSignal,
@@ -150,16 +150,16 @@ export class FocusSession {
           (mode === "manual" && !sameSet(session.target, after)))
       )
         throw Error("Restore destination changed.");
-      if ((mode === "pack" || mode === "packChase" || mode === "families") && session)
+      if (mode === "settings" && session)
         throw Error("Restore or keep your temporary focuses first.");
+      // A deliberate selection on Families supersedes only the recovery seen at click time.
+      const fromFamilies = mode === "families" || mode === "pack" || mode === "packChase";
+      if (fromFamilies && session?.token !== token)
+        throw Error("Temporary focuses changed. Review your selection and try again.");
       const active = await this.current(signal);
       if (!sameSet(before, active))
         throw Error("Focuses changed. Review the current set: " + (active.join(", ") || "none"));
       if (!validSet(after)) throw Error("Choose up to three eligible families.");
-      if (sameSet(active, after)) {
-        if (returning) await chrome.storage.local.remove(key);
-        return active;
-      }
       const settings = await readSettings(),
         f: FocusOptions = settings.focusAccounts?.[this.account] ?? {};
       if (
@@ -170,6 +170,11 @@ export class FocusSession {
             ((mode === "chase" || mode === "packChase") && !allowed(f, "chase")))
       )
         throw Error("Focus changes disabled.");
+      if (sameSet(active, after)) {
+        if (!valid()) throw Error("Focus settings changed. Try again.");
+        if (session && (returning || fromFamilies)) await chrome.storage.local.remove(key);
+        return active;
+      }
       const destination = mode === "temporary" && !session && f.defaults?.length ? f.defaults : [];
       if ([...destination, ...after].some((id) => !active.includes(id))) {
         const choices = await this.client.families(signal);
@@ -209,7 +214,7 @@ export class FocusSession {
         const actual = await this.current();
         if (!sameSet(after, actual)) throw Error("Focus change incomplete.");
         if (session) {
-          if (returning) await chrome.storage.local.remove(key);
+          if (returning || fromFamilies) await chrome.storage.local.remove(key);
           else await chrome.storage.local.set({ [key]: { ...session, phase: "active" } });
         }
         return actual;

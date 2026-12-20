@@ -62,7 +62,7 @@ button.km-trigger {
 }
 .km-menu :is(button, a):is(:hover, :focus-visible),
 .km-trigger:is(:hover, :focus-visible) {
-  color: #42efdc;
+  color: var(--gold-1, #ffe8af);
   background: #302747;
 }
 .km-menu :is(svg, .km-settings span) {

@@ -214,11 +214,11 @@
   opacity: 1;
 }
 .kmv-tab:is([aria-selected="true"], [aria-pressed="true"]) + .kmv-edit {
-  --kmv-pencil-highlight: #00665e;
+  --kmv-pencil-highlight: #684109;
   color: var(--accent-ink, #261b0d);
 }
 .kmv-edit:is(:hover, :focus-visible) .kmv-icon {
-  color: var(--kmv-pencil-highlight, #42efdc);
+  color: var(--kmv-pencil-highlight, var(--gold-1, #ffe8af));
   font-variation-settings: "FILL" 1;
 }
 .kmv-edit .kmv-icon {
@@ -603,10 +603,10 @@
 .kmv-dialog .kmv-overlay-panel input.section-switch {
   appearance: none;
   border-radius: 20px;
-  border: 1px solid #638298;
+  border: 1px solid var(--kmv-border, #695978);
   width: 40px;
   height: 22px;
-  background: #193347;
+  background: var(--kmv-button, #2c2443);
   position: relative;
   vertical-align: middle;
   flex-shrink: 0;
@@ -618,15 +618,15 @@
   border-radius: 50%;
   width: 16px;
   height: 16px;
-  background: #acc2d1;
+  background: var(--kmv-muted, #c9bddb);
 }
 .kmv-dialog .kmv-overlay-panel input.section-switch:checked {
-  background: #3ae3d4;
-  border-color: #66eedf;
+  background: var(--kmv-selected, linear-gradient(var(--gold-1, #fff0bd), var(--gold-2, #f1c66b)));
+  border-color: var(--kmv-accent, var(--gold-2, #f1c66b));
 }
 .kmv-dialog .kmv-overlay-panel input.section-switch:checked::before {
   transform: translateX(18px);
-  background: #06303c;
+  background: var(--kmv-on-accent, var(--accent-ink, #261b0d));
 }
 .kmv-dialog .kmv-overlay-child {
   padding-inline-start: 48px;
@@ -647,10 +647,10 @@
 }
 .kmv-trigger.kosmore-label:is(:hover, :focus-visible),
 .kmv-trigger.kosmore-label:is(:hover, :focus-visible) .kosmore-star {
-  color: #42efdc;
+  color: var(--gold-1, #ffe8af);
 }
 .kmv-pair.kmv-drop-target {
-  outline: 2px solid #42efdc;
+  outline: 2px solid var(--kmv-accent, var(--gold-2, #f1c66b));
   border-radius: 10px;
 }
 .kmv-pair.kmv-dragging {

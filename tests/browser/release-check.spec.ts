@@ -85,7 +85,7 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     expect(labelLeft).toBeCloseTo((await help.locator("span").boundingBox())!.x, 1);
     await expect.poll(calls).toBe(1);
     await label.hover();
-    await expect(label.locator(".kosmore-star")).toHaveCSS("color", "rgb(66, 239, 220)");
+    await expect(label.locator(".kosmore-star")).toHaveCSS("color", "rgb(255, 232, 175)");
     await label.focus();
     const opened = context.waitForEvent("page");
     await label.press("Enter");
