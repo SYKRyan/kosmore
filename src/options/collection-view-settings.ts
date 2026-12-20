@@ -6,7 +6,7 @@ import {
 } from "../shared/collection-views";
 import { sameView, viewConflict } from "../shared/collection-write";
 import type { Settings } from "../shared/types";
-import { button, el } from "../content/ui";
+import { button, el, settingInput } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
 import { installViewStyles, openViewEditor } from "../content/collection-editor";
 import { materialIcon } from "../content/material-icon";
@@ -60,7 +60,7 @@ export class CollectionViewSettings {
           this.draft()[key] = checked;
           this.syncPreferences();
         },
-        child ? "switch" : "checkbox",
+        child ? "checkbox" : "switch",
         !child,
       );
       if (child) input.closest(".row")!.classList.add("settings-subsetting");
@@ -161,9 +161,7 @@ export class CollectionViewSettings {
         actions = el("div", "album-actions");
       name.append(materialIcon(v.icon), el("span", "", v.name));
       if (v.shortcut) name.append(" ", el("em", "album-count", shortcutLabel(v.shortcut)));
-      const enabled = el("input", "section-switch");
-      enabled.type = "checkbox";
-      enabled.setAttribute("role", "switch");
+      const enabled = settingInput();
       enabled.dataset.control = "enable-" + v.id;
       enabled.checked = v.enabled;
       enabled.setAttribute("aria-label", "Enable " + v.name);

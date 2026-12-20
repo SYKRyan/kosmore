@@ -46,6 +46,8 @@ export function fusionReviewVisible() {
 }
 export const MARKET_ACTIVITY_LINK = "a.mk-act-main, a.md-lot-link, .md-ledger > li > a";
 export const MARKET_ACTIVITY_ROW = ".mk-act, .md-lot, .md-ledger > li";
+// Bind extension-created history rows to their original copy, independent of the current page URL.
+export const historyContexts = new WeakMap<Element, CardContext>();
 const PROFILE_BIO = '.pf-banner [data-testid="bio"]';
 export function cardOverlaysAllowed(root: Element): boolean {
   return !root.closest(
@@ -57,7 +59,7 @@ export function* cardOverlayCandidates(
   scope: Document | Element = doc,
 ): Generator<HTMLElement> {
   const seen = new Set<HTMLElement>();
-  const selector = '.kc-article,a.kc-link,a[href*="/card/"]';
+  const selector = '.kc-article,a.kc-link,a[href*="/card/"],[data-kosmore-history-row]';
   const enclosing = scope instanceof Element ? scope.closest<HTMLElement>(selector) : null;
   for (const root of [
     ...(enclosing ? [enclosing] : []),
@@ -75,7 +77,7 @@ export function* cardOverlayCandidates(
 export function overlayContext(root: HTMLElement, doc = document, albumPreview = false) {
   return root.isConnected &&
     cardOverlaysAllowed(root) &&
-    root.querySelector('.kc-img,[data-testid="card-corner"]')
+    (historyContexts.has(root) || root.querySelector('.kc-img,[data-testid="card-corner"]'))
     ? resolveCard(root, doc, albumPreview)
     : null;
 }
@@ -116,6 +118,8 @@ export function resolveCard(
 ): CardContext | null {
   if (target.closest(`#${HOST_ID},#${FRIEND_TOOLTIP_ID},.kc-back,[hidden],${FUSION_ANIMATION}`))
     return null;
+  const historyRow = target.closest("[data-kosmore-history-row]");
+  if (historyRow) return historyContexts.get(historyRow) ?? null;
   const picker = target.closest<HTMLElement>(".pick");
   // The shared Pickable overlays its card with a sibling selection button,
   // including collection multi-select entered by long press.

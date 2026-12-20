@@ -226,10 +226,8 @@ test("Pack Openings shows the ready-pack count below the native summary buttons"
         .getByRole("switch", { name: "Enable pack opening hotkeys" }),
     ).not.toBeChecked();
     await expect(pack.getByLabel("Show Pack Spree button")).toHaveCount(0);
-    await expect(
-      pack.getByRole("checkbox", { name: "Any key dismisses found pack" }),
-    ).toBeDisabled();
-    const setting = pack.getByRole("checkbox", {
+    await expect(pack.getByRole("switch", { name: "Any key dismisses found pack" })).toBeDisabled();
+    const setting = pack.getByRole("switch", {
       name: "Show remaining pack count",
     });
     const master = pack.getByRole("switch", { name: "Enable pack openings" });
@@ -241,7 +239,7 @@ test("Pack Openings shows the ready-pack count below the native summary buttons"
     await expect(pack.getByText("Disabled", { exact: true })).toBeVisible();
     for (const control of await pack.getByRole("checkbox").all())
       await expect(control).toBeDisabled();
-    await expect(pack.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(pack.getByRole("button", { name: "Save" })).toHaveCount(0);
     await expect(setting).toBeChecked();
     await master.check();
     await expect(count).toHaveText("2 packs ready");
@@ -282,22 +280,19 @@ test("pinned album hotkeys record in the album row and use the available tooltip
       name: "Set shortcut for Favourites",
       exact: true,
     });
-    const save = pins.getByRole("button", { name: "Save", exact: true });
     await expect(album).toHaveText("Not set");
     await album.click();
     await album.press("j");
     await other.click();
     await other.press("j");
-    await save.click();
-    await expect(pins.locator(".savebar .status")).toContainText("both use J");
+    await expect(pins.locator(".settings-status")).toContainText("both use J");
     await pins
       .getByRole("button", {
         name: "Clear shortcut for Favourites",
         exact: true,
       })
       .click();
-    await save.click();
-    await expect(pins.locator(".savebar .status")).toContainText("Saved");
+    await expect(pins.locator(".settings-status")).toContainText("Saved");
     await options.reload();
     await expect(album).toHaveText("J");
     const nav = options.locator("#hotkeys");
@@ -307,8 +302,8 @@ test("pinned album hotkeys record in the album row and use the available tooltip
     });
     await home.click();
     await home.press("j");
-    await nav.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(nav.locator(".savebar .status")).toContainText("Space & discovery both use J");
+    await expect(nav.locator(".settings-status")).toContainText("Space & discovery both use J");
+    await nav.getByRole("button", { name: "Clear shortcut for Home" }).click();
 
     await fx.page.bringToFront();
     await fx.page.goto(`https://kosmora.io/packs/open?id=${OPENING}&recap=1`);
@@ -341,8 +336,7 @@ test("pinned album hotkeys record in the album row and use the available tooltip
         exact: true,
       })
       .click();
-    await save.click();
-    await expect(pins.locator(".savebar .status")).toContainText("Saved");
+    await expect(pins.locator(".settings-status")).toContainText("Saved");
     await options.reload();
     await expect(album).toHaveText("Not set");
   } finally {
@@ -461,13 +455,12 @@ test("Tooltip takes focus clears the active control on hover, including pinned u
   try {
     await options.goto(`chrome-extension://${fx.extensionId}/options.html#hover-tooltip`);
     const group = options.locator("#hover-tooltip");
-    const toggle = group.getByRole("checkbox", { name: "Tooltip takes focus" });
+    const toggle = group.getByRole("switch", { name: "Tooltip takes focus" });
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await group.getByRole("button", { name: "Cancel", exact: true }).click();
+    await toggle.uncheck();
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await options.reload();
     await expect(toggle).toBeChecked();

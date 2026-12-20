@@ -1068,19 +1068,45 @@ export function installServicesBackground() {
   }
 
   const fusionReads = new Map<string, Promise<unknown>>();
-  async function fusionData(account: string, daily: boolean) {
+  async function fusionData(
+    account: string,
+    daily: boolean,
+    options: boolean,
+    chaseIds?: string[],
+  ) {
     const linked = session,
       signal = generation.signal,
       config = await readFocusSettings();
-    if (
-      !config.fusionSettingsEnabled ||
-      !config.focusAccounts?.[account]?.enabled ||
-      !linked ||
-      linked.blocked ||
-      linked.expiresAt <= Date.now() ||
-      linked.handle?.toLowerCase() !== account
-    )
+    const focus = config.focusAccounts?.[account];
+    if (options || chaseIds !== undefined) {
+      if (!config.packOpeningsEnabled || (chaseIds !== undefined && !focus?.chase))
+        throw Error("Enable Pack Openings and the requested tools for this player.");
+    } else if (!config.fusionSettingsEnabled || !focus?.enabled)
       throw Error("Enable Family Recommendations for the linked player.");
+    if (!linked || linked.expiresAt <= Date.now() || linked.handle?.toLowerCase() !== account)
+      throw Error("Connect this player to KosMore Services for recommendations.");
+    if (linked.blocked) throw Error("KosMore Services access is blocked. Check Settings.");
+    signal.throwIfAborted();
+    if (chaseIds !== undefined) {
+      if (!Array.isArray(chaseIds) || chaseIds.length > 100 || !chaseIds.every(validCardId))
+        throw Error("Invalid chase cards.");
+      const views = await readCards(chaseIds, account, false, false, false, false, false, true);
+      signal.throwIfAborted();
+      return Object.values(views).flatMap(({ card, stale }) =>
+        card && !stale
+          ? [
+              {
+                id: card.id,
+                name: card.name,
+                rarity: card.rarity,
+                families: card.families.map((f) => f.id),
+                familyNames: Object.fromEntries(card.families.map((f) => [f.id, f.name])),
+                quests: card.quests,
+              },
+            ]
+          : [],
+      );
+    }
     const key = "kosmore.fusionSnapshot." + (daily ? "prices" : "catalog");
     const running = fusionReads.get(key);
     if (running) return running;
@@ -1110,12 +1136,26 @@ export function installServicesBackground() {
         "GET",
         valid ? cache.etag : undefined,
       );
-      if (!response.ok && response.status !== 304)
+      if (!response.ok && response.status !== 304) {
+        if (response.status === 401 || response.status === 403)
+          throw Error("Check this player's KosMore Services connection in Settings.");
+        if (response.status === 429)
+          throw Error("KosMore Services request limit reached. Try again later.");
+        if (!daily && response.status === 503) {
+          const detail = await response.json().catch(() => null);
+          if (detail?.error === "catalog_preparing")
+            throw Error(
+              "KosMore Services is preparing the family catalog. Retry in a few seconds.",
+            );
+        }
         throw Error(
           daily
             ? "Yesterday’s plain sale report is unavailable."
-            : "Family catalog unavailable. You can still manage manual focuses.",
+            : "Could not load the family catalog (HTTP " +
+                response.status +
+                "). You can still change focuses manually.",
         );
+      }
       const raw = response.status === 304 && valid ? cache.value : await response.json();
       const value = daily ? validatePrices(raw) : validateCatalog(raw);
       signal.throwIfAborted();
@@ -1155,6 +1195,8 @@ export function installServicesBackground() {
         options &&
         [
           "fusionCatalog",
+          "fusionPrices",
+          "fusionChases",
           "servicesBatchUsage",
           "servicesStatus",
           "servicesRetry",
@@ -1169,6 +1211,7 @@ export function installServicesBackground() {
       !(
         game &&
         [
+          "fusionChases",
           "fusionCatalog",
           "fusionPrices",
           "servicesNearby",
@@ -1185,9 +1228,12 @@ export function installServicesBackground() {
     void ready
       .then(async () => {
         switch (message.op) {
+          case "fusionChases":
+            if (!Array.isArray(message.ids)) throw Error("Invalid chase cards.");
+            return fusionData(message.account, false, options, message.ids);
           case "fusionCatalog":
           case "fusionPrices":
-            return fusionData(message.account, message.op === "fusionPrices");
+            return fusionData(message.account, message.op === "fusionPrices", options);
           case "servicesBatchUsage":
             if (message.reset) usage = new BatchUsage();
             return usage.snapshot();

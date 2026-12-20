@@ -54,6 +54,7 @@ export function summarizeAuctions(
     if (!lowestListing || BigInt(row.price) < BigInt(lowestListing.price))
       lowestListing = { price: row.price, bids: row.bids };
   }
+  let lowestIsYours = false;
   let highlight: SaleHighlight | undefined;
   const floor = lowestListing && BigInt(lowestListing.price);
   let cheapest = pending?.cheapest;
@@ -84,6 +85,7 @@ export function summarizeAuctions(
     if (tied) {
       const competitor = lowestOtherListing(publicRows, ownRows);
       lowestListing = competitor ?? tied;
+      lowestIsYours = !competitor;
       if (!competitor && publicRows.length === 1 && ownRows.length === 1)
         lowestListing = { ...tied, soleOwnListing: true };
     }
@@ -95,5 +97,5 @@ export function summarizeAuctions(
       }
     }
   }
-  return { count, lowestListing, highlight, until };
+  return { count, lowestListing, lowestIsYours, highlight, until };
 }

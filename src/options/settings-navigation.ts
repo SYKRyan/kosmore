@@ -5,7 +5,9 @@ export function settingsNavigation(
 ) {
   const nav = el("nav", "settings-nav");
   nav.setAttribute("aria-label", "Settings groups");
-  nav.append(el("p", "nav-heading", "Settings"));
+  const navHeading = el("p", "nav-heading", "KosMore");
+  const menu = el("div", "settings-nav-items");
+  nav.append(navHeading, menu);
   const links = groups.map((group) => {
     group.host.id = group.id;
     group.host.tabIndex = -1;
@@ -33,7 +35,7 @@ export function settingsNavigation(
     heading.classList.add("settings-group-title");
     heading.prepend(svg.cloneNode(true));
     link.append(svg, el("span", "nav-label", group.label));
-    nav.append(link);
+    menu.append(link);
     return link;
   });
   const search = el("input", "settings-search");
@@ -46,10 +48,10 @@ export function settingsNavigation(
   empty.setAttribute("role", "status");
   empty.hidden = true;
   groups[0].host.before(empty);
-  const compact = matchMedia("(max-width: 1000px)");
+  const compact = matchMedia("(600px < width <= 1000px)");
   const position = () => {
     if (compact.matches) app.prepend(search);
-    else nav.prepend(search);
+    else navHeading.after(search);
   };
   compact.addEventListener("change", position);
   position();
@@ -84,7 +86,7 @@ export function settingsNavigation(
         (child): child is HTMLElement =>
           child instanceof HTMLElement &&
           !child.matches(
-            "h2,h3,legend,.settings-group-heading,.savebar,.settings-tabs,.rule,style",
+            "h2,h3,legend,.settings-group-heading,.settings-status,.settings-tabs,.rule,style",
           ),
       );
       const nested =
@@ -167,17 +169,17 @@ export function settingsNavigation(
     const editingGroup = document.getElementById("app")?.dataset.editingGroup;
     if (editingGroup) current = groups.findIndex((group) => group.id === editingGroup);
     const activeLink = links[current];
-    const resized = nav.clientWidth !== previousNavWidth;
-    previousNavWidth = nav.clientWidth;
+    const resized = menu.clientWidth !== previousNavWidth;
+    previousNavWidth = menu.clientWidth;
     if (
       activeLink &&
       (resized || !activeLink.hasAttribute("aria-current")) &&
-      nav.scrollWidth > nav.clientWidth
+      menu.scrollWidth > menu.clientWidth
     ) {
       const item = activeLink.getBoundingClientRect();
-      const bar = nav.getBoundingClientRect();
-      if (item.left < bar.left) nav.scrollLeft += item.left - bar.left;
-      else if (item.right > bar.right) nav.scrollLeft += item.right - bar.right;
+      const bar = menu.getBoundingClientRect();
+      if (item.left < bar.left) menu.scrollLeft += item.left - bar.left;
+      else if (item.right > bar.right) menu.scrollLeft += item.right - bar.right;
     }
     links.forEach((link, index) => {
       groups[index].host.classList.toggle("settings-group-current", index === current);

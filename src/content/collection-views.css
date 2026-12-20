@@ -600,8 +600,36 @@
   accent-color: var(--kmv-accent, #eac66e);
   margin-right: 8px;
 }
+.kmv-dialog .kmv-overlay-panel input.section-switch {
+  appearance: none;
+  border-radius: 20px;
+  border: 1px solid #638298;
+  width: 40px;
+  height: 22px;
+  background: #193347;
+  position: relative;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.kmv-dialog .kmv-overlay-panel input.section-switch::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto auto 2px;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  background: #acc2d1;
+}
+.kmv-dialog .kmv-overlay-panel input.section-switch:checked {
+  background: #3ae3d4;
+  border-color: #66eedf;
+}
+.kmv-dialog .kmv-overlay-panel input.section-switch:checked::before {
+  transform: translateX(18px);
+  background: #06303c;
+}
 .kmv-dialog .kmv-overlay-child {
-  padding-inline-start: 18px;
+  padding-inline-start: 48px;
 }
 .kmv-dialog label:has(input:disabled),
 .kmv-dialog fieldset:disabled,

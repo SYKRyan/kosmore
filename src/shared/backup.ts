@@ -22,12 +22,14 @@ import { parseCardNote, type CardNote } from "./card-notes";
 import {
   NAVIGATION,
   PACK_OPENING,
+  PACK_HISTORY,
   HOVER_TOOLTIP,
   hotkeyConflict,
   validShortcutCode,
   type Hotkeys,
   type HoverTooltipId,
   type PackOpeningId,
+  type PackHistoryId,
   type PinnedAlbumHotkeys,
 } from "./hotkeys";
 import { STAT_CATALOG } from "./stat-catalog";
@@ -218,6 +220,7 @@ function backupSettings(value: unknown): Settings {
     ["popupWidth", CARD_TOOLTIP_MIN.minWidth, 1200],
     ["tooltipUiScale", 20, 200],
     ["popupHeight", CARD_TOOLTIP_MIN.minHeight, 1600],
+    ["packHistoryHeight", 0, 1600],
     ["friendHoverDelayMs", 100, 2000],
     ["friendDismissDelayMs", 0, 30000],
     ["friendTooltipWidth", 240, 1200],
@@ -304,6 +307,7 @@ function backupSettings(value: unknown): Settings {
   for (const [field, actions] of [
     ["hotkeys", NAVIGATION],
     ["packOpeningHotkeys", PACK_OPENING],
+    ["packHistoryHotkeys", PACK_HISTORY],
     ["hoverTooltipHotkeys", HOVER_TOOLTIP],
   ] as const) {
     if (!Object.hasOwn(raw, field)) continue;
@@ -328,6 +332,7 @@ function backupSettings(value: unknown): Settings {
     undefined,
     (raw.hoverTooltipHotkeys as Hotkeys<HoverTooltipId>) ?? {},
     readCollections(raw.collectionViews, true),
+    (raw.packHistoryHotkeys as Hotkeys<PackHistoryId>) ?? {},
   );
   if (conflict) throw new Error(conflict);
   const parsed = parseSavedSettings(raw);
@@ -579,6 +584,7 @@ function importValues(
       undefined,
       settings.hoverTooltipHotkeys,
       settings.collectionViews,
+      settings.packHistoryHotkeys,
     );
     if (conflict) throw new Error(conflict);
     writes[SETTINGS_KEY] = settings;

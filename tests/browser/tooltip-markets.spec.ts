@@ -120,14 +120,12 @@ test("Active Auctions can be hidden and enabled in an open popup through stat se
     expect(reads).toBe(0);
     await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
     await options.getByLabel("Show Active Auctions", { exact: true }).check();
-    await options.locator("#stat-boxes").getByRole("button", { name: "Save", exact: true }).click();
     await expect(metric.locator("strong")).toHaveText("2");
     await expect(popup.locator(".metric").first()).toHaveAttribute(
       "data-stat-id",
       "activeAuctions",
     );
     await options.getByLabel("Show Active Auctions", { exact: true }).uncheck();
-    await options.locator("#stat-boxes").getByRole("button", { name: "Save", exact: true }).click();
     await expect(metric).toHaveCount(0);
     expect(reads).toBe(0);
     expect(fx.writeRequests).toBe(0);
@@ -254,10 +252,7 @@ test("variant checkboxes persist across popups and options saves without closing
   await expect(popup.getByLabel("Shiny", { exact: true })).not.toBeChecked();
   const options = await fx.context.newPage();
   await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
-  await options
-    .locator("#hover-tooltip")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  await expect(options.locator("#hover-tooltip")).toBeVisible();
   await options.close();
   await fx.page.locator(".ko-grid-open").nth(3).hover();
   await expect(popup.getByLabel("Shiny", { exact: true })).not.toBeChecked();

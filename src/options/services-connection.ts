@@ -159,6 +159,12 @@ export function servicesConnection(showStatus: (status: ConnectionStatus) => voi
     hideLink();
     render();
   });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      input.blur();
+    }
+  });
   input.addEventListener("change", () => {
     const edited = input.value;
     const base = parsed();

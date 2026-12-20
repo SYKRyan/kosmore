@@ -82,6 +82,7 @@ export function cardIcon(
     | "auction"
     | "verified"
     | "sale"
+    | "median"
     | "history"
     | "friend"
     | "quest"
@@ -91,6 +92,12 @@ export function cardIcon(
     | "unknown"
     | "warning"
     | "card"
+    | "details"
+    | "forward"
+    | "back"
+    | "menu"
+    | "market"
+    | "cancel"
     | "art"
     | "check",
   size = 14,
@@ -115,6 +122,8 @@ export function cardIcon(
       auction: "M20 13 13 20a2 2 0 0 1-3 0l-8-8V3h9l9 8a2 2 0 0 1 0 2Z M7 7h.01",
       verified:
         "M23 12l-2.5 2.8.3 3.7-3.6.8-1.9 3.2-3.3-1.4-3.3 1.4-1.9-3.2-3.6-.8.3-3.7L1 12l2.5-2.8-.3-3.7 3.6-.8 1.9-3.2L12 2.9l3.3-1.4 1.9 3.2 3.6.8-.3 3.7Z",
+      median:
+        "M12 2v19 M7 21h10 M3 6h18 M1.5 15 5 6l3.5 9 M15.5 15 19 6l3.5 9 M1.5 15h7a4 4 0 0 1-7 0Z M15.5 15h7a4 4 0 0 1-7 0Z",
       sale: "m14 13-8.5 8.5a2.12 2.12 0 0 1-3-3L11 10 M16 16l6-6 M8 8l6-6 M9 7l8 8 M21 11l-8-8",
       history: "M3 11a9 9 0 1 1 2.7 7 M3 4v7h7 M12 7v5l3 2",
       quest: "m12 2 2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z",
@@ -126,6 +135,13 @@ export function cardIcon(
       unknown: "M9 8a3 3 0 1 1 5 2c-1 1-2 1-2 4 M12 18h.01",
       warning: "M12 3 22 21H2L12 3Z M12 9v5 M12 17h.01",
       card: "M5 2h14v20H5z M8 16h8",
+      details: "M4 3h16v18H4z M8 8h8 M8 12h8 M8 16h4",
+      forward: "m9 6 6 6-6 6",
+      back: "M20 12H4m7-7-7 7 7 7",
+      menu: "M3 6h18M3 12h18M3 18h18",
+      market:
+        "M3 10l2-7h14l2 7a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0 M5 13v8h14v-8 M10 21v-5h4v5",
+      cancel: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z M6 6l12 12",
       art: "M3 4h18v16H3z M3 16l5-5 4 4 3-4 6 7 M16 8h.01",
       check: "M3 12l6 6L21 6",
     }[kind],

@@ -44,6 +44,7 @@ export function shortcutControls(
   function update(next: Shortcut | undefined) {
     shortcut = next;
     change(next);
+    actions.dispatchEvent(new Event("settings-change", { bubbles: true }));
     clear.disabled = !next;
     stopRecording();
   }

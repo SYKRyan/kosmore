@@ -5,7 +5,7 @@ import { COPY_B, OPENING, face } from "../fixtures/data";
 import { useExtensionFixture } from "./extension-fixture";
 const fx = useExtensionFixture();
 
-test("Vortex exclusions: settings follow Pulsar controls and independently save, cancel and update open tabs", async () => {
+test("Vortex exclusions: settings follow Pulsar controls and independently add, remove and update open tabs", async () => {
   const fixture = await fx.mockQuestCard();
   await fx.pulsarSettings({ showQuestOverlay: true });
   await fx.page.goto("https://kosmora.io/collection");
@@ -20,50 +20,45 @@ test("Vortex exclusions: settings follow Pulsar controls and independently save,
     await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
     const hoverGroup = options.locator("#hover-tooltip"),
       overlayGroup = options.locator("#card-overlays");
-    const hoverToggle = hoverGroup.getByLabel("Disable in Vortex", {
-      exact: true,
-    });
-    const overlayToggle = overlayGroup.getByLabel("Disable in Vortex", {
-      exact: true,
-    });
-    for (const toggle of [hoverToggle, overlayToggle]) {
-      await expect(toggle).not.toBeChecked();
-      expect(
-        await toggle.evaluate(
-          (input) =>
-            input
-              .closest(".row")
-              ?.previousElementSibling?.previousElementSibling?.querySelector("label")?.textContent,
-        ),
-      ).toBe("Disable in Pulsar");
+    const hoverToggle = hoverGroup.getByRole("button", { name: "Remove Vortex" });
+    const overlayToggle = overlayGroup.getByRole("button", { name: "Remove Vortex" });
+    for (const group of [hoverGroup, overlayGroup]) {
+      await expect(group.getByRole("group", { name: "Disable In" }).locator("option")).toHaveText([
+        "Add location…",
+        "Pulsar",
+        "Vortex",
+        "Full Arts",
+        "User Profiles",
+        "Tomes",
+      ]);
     }
-    await overlayToggle.check();
     await overlayGroup
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
-    await expect(overlayToggle).not.toBeChecked();
-    await overlayToggle.check();
-    await overlayGroup.getByRole("button", { name: "Save", exact: true }).click();
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Vortex" });
+    await overlayToggle.click();
+    await expect(overlayToggle).toHaveCount(0);
+    await overlayGroup
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Vortex" });
     await expect(overlay).toHaveCount(0);
     await expect(popup).toBeVisible();
     await expect(popup.locator(".quest")).toHaveCount(0);
-    await hoverToggle.check();
     await hoverGroup
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
-    await expect(hoverToggle).not.toBeChecked();
-    await hoverToggle.check();
-    await hoverGroup.getByRole("button", { name: "Save", exact: true }).click();
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Vortex" });
+    await hoverToggle.click();
+    await expect(hoverToggle).toHaveCount(0);
+    await hoverGroup
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Vortex" });
     await expect(popup).toHaveCount(0);
     await options.reload();
-    await expect(hoverToggle).toBeChecked();
-    await expect(overlayToggle).toBeChecked();
+    await expect(hoverToggle).toBeVisible();
+    await expect(overlayToggle).toBeVisible();
     await expect(
       hoverGroup.getByRole("switch", {
         name: "Enable card hover tooltips",
@@ -132,7 +127,7 @@ test("Vortex exclusions: pinned tooltips stay hidden on entry and reload, and to
   }
 });
 
-test("Pulsar: independent options save, cancel and hide their feature in open tabs", async () => {
+test("Pulsar: independent options add, remove and hide their feature in open tabs", async () => {
   await fx.marketData();
   await fx.pulsarSettings({ showQuestOverlay: true });
   await fx.page.goto("https://kosmora.io/collection");
@@ -148,37 +143,43 @@ test("Pulsar: independent options save, cancel and hide their feature in open ta
     await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
     const hoverGroup = options.locator("#hover-tooltip");
     const overlayGroup = options.locator("#card-overlays");
-    const hoverToggle = hoverGroup.getByLabel("Disable in Pulsar", {
-      exact: true,
-    });
-    const overlayToggle = overlayGroup.getByLabel("Disable in Pulsar", {
-      exact: true,
-    });
-    await expect(hoverToggle).not.toBeChecked();
-    await expect(overlayToggle).not.toBeChecked();
-    await overlayToggle.check();
+    const hoverToggle = hoverGroup.getByRole("button", { name: "Remove Pulsar" });
+    const overlayToggle = overlayGroup.getByRole("button", { name: "Remove Pulsar" });
+    for (const group of [hoverGroup, overlayGroup]) {
+      await expect(group.getByRole("group", { name: "Disable In" }).locator("option")).toHaveText([
+        "Add location…",
+        "Pulsar",
+        "Vortex",
+        "Full Arts",
+        "User Profiles",
+        "Tomes",
+      ]);
+    }
     await overlayGroup
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
-    await expect(overlayToggle).not.toBeChecked();
-    await overlayToggle.check();
-    await overlayGroup.getByRole("button", { name: "Save", exact: true }).click();
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Pulsar" });
+    await overlayToggle.click();
+    await expect(overlayToggle).toHaveCount(0);
+    await overlayGroup
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Pulsar" });
     await expect(overlay).toHaveCount(0);
     await expect(popup).toBeVisible();
     await expect(popup.locator(".quest")).toHaveCount(0);
-    await hoverToggle.check();
-    await hoverGroup.getByRole("button", { name: "Save", exact: true }).click();
+    await hoverGroup
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Pulsar" });
     await expect(popup).toHaveCount(0);
     await fx.page.mouse.move(0, 0);
     await fx.page.locator(".kc-article").hover();
     await fx.page.waitForTimeout(250);
     await expect(popup).toHaveCount(0);
     await options.reload();
-    await expect(hoverToggle).toBeChecked();
-    await expect(overlayToggle).toBeChecked();
+    await expect(hoverToggle).toBeVisible();
+    await expect(overlayToggle).toBeVisible();
     await mkdir("test-results/screenshots", { recursive: true });
     for (const width of [1440, 390]) {
       await options.setViewportSize({ width, height: 1000 });
@@ -434,14 +435,18 @@ test("Tome exclusions save independently and apply only on individual tome route
     const overlays = options.locator("#card-overlays"),
       hover = options.locator("#hover-tooltip");
     for (const group of [overlays, hover])
-      await expect(group.getByLabel("Disable in Tomes", { exact: true })).not.toBeChecked();
-    await overlays.getByLabel("Disable in Tomes").check();
-    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(group.getByRole("button", { name: "Remove Tomes" })).toHaveCount(0);
+    await overlays
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Tomes" });
     await expect(badge).toHaveCount(0);
     await expect(popup.locator(".quest")).toHaveCount(0);
     await expect(popup).toBeVisible();
-    await hover.getByLabel("Disable in Tomes").check();
-    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await hover
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Tomes" });
     await expect(popup).toHaveCount(0);
     await expect(fx.tooltipButtonLayer()).toHaveCount(0);
     for (const path of ["/tomes", "/tomes/library", tome + "/edit"]) {
@@ -454,9 +459,8 @@ test("Tome exclusions save independently and apply only on individual tome route
     await expect(fx.tooltipButtonLayer()).toHaveCount(0);
     await options.reload();
     for (const group of [overlays, hover])
-      await expect(group.getByLabel("Disable in Tomes")).toBeChecked();
-    await overlays.getByLabel("Disable in Tomes").uncheck();
-    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(group.getByRole("button", { name: "Remove Tomes" })).toBeVisible();
+    await overlays.getByRole("button", { name: "Remove Tomes" }).click();
     await expect(badge).toBeVisible();
     await expect(fx.tooltipButtonLayer()).toHaveCount(0);
   } finally {
@@ -491,33 +495,40 @@ test("full art and user profile exclusions independently control card badges, ho
     const overlays = options.locator("#card-overlays"),
       hover = options.locator("#hover-tooltip");
     for (const group of [overlays, hover]) {
-      for (const name of ["Disable on Full Arts", "Disable on User Profiles"])
-        await expect(group.getByLabel(name, { exact: true })).not.toBeChecked();
+      for (const name of ["Remove Full Arts", "Remove User Profiles"])
+        await expect(group.getByRole("button", { name, exact: true })).toHaveCount(0);
     }
-    await overlays.getByLabel("Disable on Full Arts").check();
-    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await overlays
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Full Arts" });
     await expect(art.locator(badge)).toHaveCount(0);
     await expect(popup).toBeVisible();
     await expect(popup.locator(".quest")).toHaveCount(0);
     await expect(plain.locator(badge)).toBeVisible();
-    await hover.getByLabel("Disable on Full Arts").check();
-    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await hover
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Full Arts" });
     await expect(popup).toHaveCount(0);
     await plain.locator(".kc-name").hover();
     await expect(popup.locator(".quest")).toBeVisible();
     await art.locator(".kc-name").hover();
     await expect(popup).toHaveCount(0);
     await hover.getByLabel("Use Overlay Button Instead of Hover").check();
-    await hover.getByRole("button", { name: "Save", exact: true }).click();
     await expect(popup).toHaveCount(0);
     await expect(plain.locator(button)).toBeVisible();
     await expect(art.locator(button)).toHaveCount(0);
-    await overlays.getByLabel("Disable on User Profiles").check();
-    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await overlays
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "User Profiles" });
     await expect(plain.locator(badge)).toHaveCount(0);
     await expect(plain.locator(button)).toBeVisible();
-    await hover.getByLabel("Disable on User Profiles").check();
-    await hover.getByRole("button", { name: "Save", exact: true }).click();
+    await hover
+      .getByRole("group", { name: "Disable In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "User Profiles" });
     await expect(plain.locator(button)).toHaveCount(0);
     await fx.navigatePulsar("/collection");
     await expect(plain.locator(badge)).toBeVisible();
@@ -542,15 +553,9 @@ test("overlay button: setting defaults off, cancels drafts, saves independently,
       });
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await toggle.uncheck();
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(fx.tooltipButton()).toBeVisible();
     await options.reload();
     await expect(toggle).toBeChecked();
@@ -560,7 +565,6 @@ test("overlay button: setting defaults off, cancels drafts, saves independently,
     await group.getByRole("switch", { name: "Enable card hover tooltips", exact: true }).check();
     await expect(fx.tooltipButton()).toBeVisible();
     await toggle.uncheck();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(fx.tooltipButtonLayer()).toHaveCount(0);
     await fx.page.locator(".kc-article").hover();
     await expect(fx.page.locator("#kosmore-root")).toBeVisible();

@@ -466,18 +466,14 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
     await options.goto(
       `chrome-extension://${new URL(worker.url()).host}/options.html#trade-reminders`,
     );
-    const group = options.locator("#trade-reminders"),
-      save = group.getByRole("button", {
-        name: "Save",
-        exact: true,
-      });
+    const group = options.locator("#trade-reminders");
     expect(
       await options.locator("#social-reminders").evaluate((e) => e.nextElementSibling?.id),
     ).toBe("trade-reminders");
     const socialMaster = options.getByRole("switch", { name: "Enable Social", exact: true });
     await socialMaster.uncheck();
     await expect(summary()).toHaveCount(0);
-    await expect(save).toBeDisabled();
+    await expect(group.getByLabel("Use rarity symbols", { exact: true })).toBeDisabled();
     await socialMaster.check();
     await expect(summary()).toBeVisible();
     // Counts use complete collection results observed from the native game.
@@ -493,7 +489,7 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
         ).json();
     });
     await expect(
-      group.getByRole("switch", { name: "Use rarity symbols", exact: true }),
+      group.getByRole("checkbox", { name: "Use rarity symbols", exact: true }),
     ).toBeChecked();
     expect(
       await group.getByLabel("Use rarity symbols", { exact: true }).evaluate((input) => {
@@ -504,7 +500,6 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
     await options.getByLabel("Tooltip width", { exact: true }).fill("720");
     await group.getByLabel("Show preferred family badges", { exact: true }).uncheck();
     await group.getByLabel("Use rarity symbols", { exact: true }).uncheck();
-    await save.click();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await expect(badges().locator(".family-badge")).toHaveCount(0);
     await expect(badges().locator(".notes-badge")).toBeVisible();
@@ -514,33 +509,20 @@ test("trade settings follow Social Reminders, save independently, cancel drafts,
       async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
     );
     expect(stored).toMatchObject({
-      popupWidth: 440,
+      popupWidth: 720,
       showTradeFamilyBadges: false,
       tradeRaritySymbols: false,
     });
     await group.getByLabel("Show possible interest counts", { exact: true }).uncheck();
     await expect(group.getByLabel("Use rarity symbols", { exact: true })).toBeDisabled();
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await group.getByLabel("Show possible interest counts", { exact: true }).check();
     await expect(group.getByLabel("Show possible interest counts", { exact: true })).toBeChecked();
     await group.getByRole("switch", { name: "Enable trade reminders", exact: true }).uncheck();
     await expect(group.getByLabel("Show preferred family badges", { exact: true })).toBeDisabled();
-    await expect(save).toBeDisabled();
-    await expect(
-      group.getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      }),
-    ).toBeDisabled();
     await expect(summary()).toHaveCount(0);
     await group.getByRole("switch", { name: "Enable trade reminders", exact: true }).check();
     await group.getByLabel("Show preferred family badges", { exact: true }).check();
     await group.getByLabel("Show possible interest counts", { exact: true }).uncheck();
-    await save.click();
     await expect(badges()).toBeVisible();
     await expect(summary()).toHaveCount(0);
     const before = requests;
@@ -764,37 +746,28 @@ test("trade notes settings validate sizes, save only their group, pin, cancel, a
     await options.goto(
       `chrome-extension://${new URL(worker.url()).host}/options.html#trade-reminders`,
     );
-    const group = options.locator("#trade-reminders"),
-      save = group.getByRole("button", {
-        name: "Save",
-        exact: true,
-      });
+    const group = options.locator("#trade-reminders");
     await group.getByLabel("Notes tooltip width", { exact: true }).fill("100");
-    await save.click();
-    await expect(group.getByRole("status")).toContainText("Choose a notes tooltip width");
+    await options.keyboard.press("Enter");
+    await expect(group.getByLabel("Notes tooltip width", { exact: true })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     await group.getByLabel("Notes tooltip width", { exact: true }).fill("460");
     await group.getByLabel("Notes tooltip height", { exact: true }).fill("280");
     await group.getByLabel("Pin trade notes below family badges", { exact: true }).check();
-    await save.click();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await expect(badges().locator(".trade-notes-inline")).toBeVisible();
     await group.getByLabel("Show saved notes badge", { exact: true }).uncheck();
     await expect(group.getByLabel("Notes tooltip width", { exact: true })).toBeDisabled();
-    await save.click();
     await expect(badges().locator(".notes-badge")).toHaveCount(0);
     await expect(badges().locator(".family-badge")).toHaveCount(2);
     await group.getByLabel("Show saved notes badge", { exact: true }).check();
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await group.getByLabel("Show saved notes badge", { exact: true }).uncheck();
     await expect(group.getByLabel("Show saved notes badge", { exact: true })).not.toBeChecked();
     const familyImpact = options.locator("#family-impact-overlay");
     if (FAMILY_IMPACT_AVAILABLE) {
-      await options.getByLabel("Show on Trade page", { exact: true }).uncheck();
-      await familyImpact.getByRole("button", { name: "Save", exact: true }).click();
+      await familyImpact.getByRole("button", { name: "Remove Trade" }).click();
     } else {
       await expect(familyImpact).toHaveCount(0);
     }

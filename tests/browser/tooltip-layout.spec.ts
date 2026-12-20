@@ -256,15 +256,9 @@ test("outside dismissal: preference defaults off, cancels, saves and applies to 
       });
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await toggle.uncheck();
     await expect(toggle).not.toBeChecked();
     await toggle.check();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await options.reload();
     await expect(toggle).toBeChecked();
@@ -461,18 +455,12 @@ test("mobile friendly: subgroup contains all three opt-in settings and supports 
     await full.check();
     await expect(group.getByLabel("Tooltip width", { exact: true })).toBeDisabled();
     await expect(group.getByLabel("Tooltip height", { exact: true })).toBeDisabled();
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await full.uncheck();
     await expect(full).not.toBeChecked();
     await expect(group.getByLabel("Tooltip width", { exact: true })).toBeEnabled();
     await mobile.getByLabel("Use Overlay Button Instead of Hover", { exact: true }).check();
     await mobile.getByLabel("Outside Click Closes Tooltip Only", { exact: true }).check();
     await full.check();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(fx.tooltipButton()).toBeVisible();
     await fx.tooltipButton().click();
     await expect(fx.page.locator("#kosmore-root")).toHaveAttribute("data-full-screen", "");
@@ -519,8 +507,7 @@ test("hover tooltip UI scale compensates for browser zoom and scales resize limi
     await options.goto(`chrome-extension://${fx.extensionId}/options.html#hover-tooltip`);
     const group = options.locator("#hover-tooltip");
     const scale = group.getByRole("spinbutton", { name: "UI Scale" });
-    const lock = group.getByRole("switch", { name: "Lock to browser zoom" });
-    const save = group.getByRole("button", { name: "Save", exact: true });
+    const lock = group.getByRole("checkbox", { name: "Lock to browser zoom" });
     await expect(scale).toHaveValue("100");
     const adjust = popup.getByRole("button", { name: "Adjust tooltip scale" });
     const gear = popup.getByRole("button", { name: "Settings", exact: true });
@@ -564,7 +551,7 @@ test("hover tooltip UI scale compensates for browser zoom and scales resize limi
     await expect(picker).toBeHidden();
     await expect(popup).toBeVisible();
     await scale.fill("33");
-    await save.click();
+    await scale.press("Enter");
     const width = () => popup.evaluate((el) => el.getBoundingClientRect().width);
     await expect.poll(width).toBeCloseTo(440 * 0.33, 0);
     await adjust.click();
@@ -574,12 +561,11 @@ test("hover tooltip UI scale compensates for browser zoom and scales resize limi
     await lock.check();
     await expect(scale).toBeEditable();
     await expect(scale).toHaveValue("33");
-    await save.click();
     await zoomGame(3);
     await expect.poll(width).toBeCloseTo(440 * 0.11, 0);
     await scale.fill("75");
     await expect(group.getByText(/effective scale is 25%/)).toBeVisible();
-    await save.click();
+    await scale.blur();
     await expect.poll(width).toBeCloseTo(440 * 0.25, 0);
     await expect
       .poll(async () => (await controlHeight()) * 3)

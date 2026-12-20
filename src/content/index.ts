@@ -40,6 +40,7 @@ import { CardOverlays, priceWarningForPage } from "./card-overlays";
 import { NavigationHotkeys } from "./navigation";
 import { PACK_FOCUS, PackOpeningHotkeys } from "./pack-opening-hotkeys";
 import { SalesOverlays } from "./sales-overlays";
+import { openRelist } from "./relist";
 import { singleSaleCard } from "../kosmora/sales";
 import {
   settingsWithViewOverrides,
@@ -67,12 +68,33 @@ import { SERVICES_STATE_KEY, validCardId } from "../shared/services";
 import { saleStatusKey, type SaleStatusCache } from "../shared/sale-status";
 import { settingsForPage } from "../shared/page-settings";
 import { isTyping, shortcutFromEvent, shortcutKey } from "../shared/hotkeys";
+import { PackHistory } from "./pack-history";
 import { RemainingPacks } from "./remaining-packs";
 import { startGiftHandoff } from "./gift-handoff";
 import { startReleaseNavigation } from "./release-navigation";
 
+let pageSnapshot:
+  { source: Settings; path: string; standard: Settings; fullArt: Settings } | undefined;
 function pageSettings(card?: CardContext | null) {
-  return settingsForPage(settings, location.pathname, card);
+  const path = location.pathname;
+  if (pageSnapshot?.source !== settings || pageSnapshot.path !== path) {
+    const standard = settingsForPage(settings, path);
+    pageSnapshot = {
+      source: settings,
+      path,
+      standard,
+      fullArt:
+        standard.disableHoverTooltipOnFullArts || standard.disableCardOverlaysOnFullArts
+          ? {
+              ...standard,
+              enabled: standard.enabled && !standard.disableHoverTooltipOnFullArts,
+              cardOverlaysEnabled:
+                standard.cardOverlaysEnabled && !standard.disableCardOverlaysOnFullArts,
+            }
+          : standard,
+    };
+  }
+  return card?.variant.fullArt ? pageSnapshot.fullArt : pageSnapshot.standard;
 }
 
 const client = new GameClient(
@@ -84,10 +106,16 @@ const focusPlanner = new FocusPlanner(client);
 client.stageNearby = nearbyCards();
 const counts = collectionCounts(client, (ids) => overlays.refreshHighlights(ids, "native"));
 startGiftHandoff(client);
-let stopReleaseNavigation = startReleaseNavigation(options);
+const packHistory = new PackHistory(client, openFromKeyboard, () => {
+  if (current?.fromPackHistory && !popup?.isPinned) hide();
+});
+const extensionItems = [
+  { label: "Pack History", enabled: () => packHistory.enabled(), open: () => packHistory.open() },
+];
+let stopReleaseNavigation = startReleaseNavigation(options, extensionItems);
 window.addEventListener("pagehide", () => stopReleaseNavigation());
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) stopReleaseNavigation = startReleaseNavigation(options);
+  if (event.persisted) stopReleaseNavigation = startReleaseNavigation(options, extensionItems);
 });
 const albumPage = new AlbumPageMembership(client);
 const friendTooltip = new FriendTooltip(client, () => {
@@ -97,34 +125,13 @@ new ProfileReminders(client, "social").start();
 new ProfileReminders(client).start();
 const tradeInterest = new TradeInterest(client);
 tradeInterest.start();
-const overlays = new CardOverlays(client);
+const overlays = new CardOverlays(
+  client,
+  () => packHistory.open(),
+  (options) => openRelist(client, salesOverlays, options),
+);
 overlays.start();
 const salesOverlays = new SalesOverlays(client);
-// Consume a one-use, exact-tab handoff. Never persist relist defaults into normal sell settings.
-let relisting: { url: string; account: string } | undefined;
-function sellSettings(s: Settings): Settings {
-  if (
-    !relisting ||
-    location.href !== relisting.url ||
-    client.displayAccount?.key !== relisting.account
-  )
-    return s;
-  return {
-    ...s,
-    salesOverlaysEnabled: true,
-    showSalesLastSale: true,
-    showSalesMedian: true,
-    showSalesLowestListing: true,
-    showSalesMyLastListing: true,
-    salesLastSaleSetsPrice: true,
-    salesMedianSetsPrice: true,
-    salesLowestListingSetsPrice: true,
-    salesMyLastListingSetsPrice: true,
-    salesDiscountEnabled: true,
-    salesCustomPricingEnabled: true,
-    salesQuickPricesEnabled: true,
-  };
-}
 salesOverlays.start();
 const fusionFamily = FAMILY_IMPACT_AVAILABLE ? new FusionFamilyImpact(client) : undefined;
 fusionFamily?.start();
@@ -224,6 +231,7 @@ function syncRelayPreferences() {
         servicesCards: needsServicesCards(),
         pricingCollection: true,
         packOpenings: true,
+        packHistory: settings.packOpeningsEnabled && settings.packHistoryEnabled,
         inventory: true,
         fusion: family && settings.showFusionFamilyOverlay,
         vortex: family && settings.showVortexFamilyOverlay,
@@ -288,7 +296,7 @@ const tooltipWindow = new TooltipWindowSource(
     if (!active && preferencesLoaded && pageSettings().enabled && visiblePin().pinned)
       restorePinnedView();
   },
-  (context, receive, signal) => overlays.signals(context, settings, receive, signal),
+  (context, receive, signal) => overlays.signals(context, receive, signal),
 );
 const preferencesReady = Promise.all([
   readMarketFinishes().catch(() => marketFinishes),
@@ -306,25 +314,6 @@ const preferencesReady = Promise.all([
   settings = settingsWithViewOverrides(globalSettings);
   pinnedState = state;
   preferencesLoaded = true;
-  if (
-    location.pathname === "/market/sell" &&
-    new URLSearchParams(location.search).has("instance")
-  ) {
-    const url = location.href;
-    void request<string | undefined>({ op: "relistTools" })
-      .then(async (account) => {
-        if (
-          !account ||
-          url !== location.href ||
-          (await client.account(undefined, true)).key !== account ||
-          url !== location.href
-        )
-          return;
-        relisting = { url, account };
-        salesOverlays.setSettings(sellSettings(settings));
-      })
-      .catch(() => {});
-  }
   albumPage.scan(settings.pinnedAlbumsEnabled);
   syncFusionReview();
   marketOutcomes.start();
@@ -332,18 +321,20 @@ const preferencesReady = Promise.all([
   client.onHistoryLoaded((id, history, loadedAt) => {
     historyResolver.receive(id, history, loadedAt);
   });
-  overlays.setSettings(settings);
+  overlays.setSettings(settings, globalSettings);
   syncRelayPreferences();
   friendTooltip.setSettings(pageSettings());
   void friendTooltip.restore();
   navigationHotkeys.start();
-  salesOverlays.setSettings(sellSettings(settings));
+  salesOverlays.setSettings(settings);
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();
   else if (visiblePin().pinned) restorePinnedView();
+  packHistory.start(globalSettings);
   packOpeningHotkeys.start();
   remainingPacks.start();
+  stopReleaseNavigation.refresh();
 });
 listenForGameObservations({
   client,
@@ -510,15 +501,12 @@ function checkUrl() {
   const previousUrl = new URL(lastUrl);
   const previous = settingsForPage(settings, previousUrl.pathname);
   lastUrl = location.href;
-  if (relisting) {
-    relisting = undefined;
-    salesOverlays.setSettings(settings);
-  }
   counts.reset();
   tooltipWindow.invalidate();
   albumPage.scan(settings.pinnedAlbumsEnabled);
+  packHistory.refresh();
   overlays.reviewRouteChanged();
-  overlays.setSettings(settings);
+  overlays.setSettings(settings, globalSettings);
   syncRelayPreferences();
   const reviewChanged = syncFusionReview();
   if (packOpeningHotkeys.keepFocusOnRecap(previousUrl, current)) {
@@ -854,6 +842,15 @@ function outsideClickClosesTooltipOnly() {
   );
 }
 function enter(target: Element, pointer?: PointerEvent) {
+  if (
+    overlays.showingActions ||
+    target.closest("[data-kosmore-card-actions]") ||
+    (pointer && target.closest("[data-kosmore-returned]"))
+  ) {
+    clearTimeout(openTimer);
+    if (!popup?.isPinned) hide();
+    return;
+  }
   if (pointer) packOpeningHotkeys.inspectSummaryCard(target);
   if (!pageSettings().enabled) return;
   if (tooltipButtons.contains(target)) {
@@ -903,7 +900,7 @@ function enter(target: Element, pointer?: PointerEvent) {
   current = context;
   const fromHover = !!pointer && pointer.pointerType !== "touch";
   openTimer = setTimeout(() => {
-    if (current === context) void show(context, { fromHover });
+    if (current === context && !overlays.showingActions) void show(context, { fromHover });
   }, settings.hoverDelayMs);
 }
 function openFromButton(context: CardContext) {
@@ -1064,15 +1061,15 @@ document.addEventListener(
   },
   true,
 );
-// A summary entrance animation can move a card under a stationary mouse and
-// generate pointerover. Keep the inspection until the user actually moves.
+// A summary animation or expanding Pack History can put a card under the
+// launcher click. Wait for real mouse movement before opening a tooltip.
 let pointerX: number | undefined;
 let pointerY: number | undefined;
 let deferredSummaryHover: Element | undefined;
 document.addEventListener(
   "pointermove",
   (event) => {
-    if (location.pathname !== "/packs/open" || event.pointerType !== "mouse") return;
+    if (event.pointerType !== "mouse") return;
     if (event.clientX === pointerX && event.clientY === pointerY) return;
     pointerX = event.clientX;
     pointerY = event.clientY;
@@ -1086,15 +1083,18 @@ document.addEventListener(
   "pointerover",
   (event) => {
     deferredSummaryHover = undefined;
-    if (location.pathname === "/packs/open" && event.pointerType === "mouse") {
+    if (event.pointerType === "mouse") {
       const stationary =
         pointerX === undefined || (event.clientX === pointerX && event.clientY === pointerY);
       if (
         stationary &&
-        current?.surface === "summary" &&
         event.target instanceof Element &&
-        event.target.closest(".ko-summary .ko-grid > li") &&
-        !current.anchor.contains(event.target)
+        (((!current?.fromPackHistory || keyboardOpened) &&
+          event.target.closest("[data-kosmore-history-row]")) ||
+          (location.pathname === "/packs/open" &&
+            current?.surface === "summary" &&
+            event.target.closest(".ko-summary .ko-grid > li") &&
+            !current.anchor.contains(event.target)))
       ) {
         deferredSummaryHover = event.target;
         cancelClose();
@@ -1400,10 +1400,6 @@ client.onVerifiedAccount = (account) => {
     }).catch(() => {});
 };
 client.onAccountChange(() => {
-  if (relisting) {
-    relisting = undefined;
-    salesOverlays.setSettings(settings);
-  }
   counts.reset(true);
   syncRelayPreferences();
   tooltipWindow.invalidate();
@@ -1472,7 +1468,7 @@ function applySettings(next: Settings) {
     popup?.setStatSettings(pageSettings());
     return;
   }
-  overlays.setSettings(settings);
+  overlays.setSettings(settings, globalSettings);
   syncRelayPreferences();
   const reviewChanged = syncFusionReview();
   if (
@@ -1490,7 +1486,7 @@ function applySettings(next: Settings) {
     packOpeningHotkeys.reset();
   else if (!settings.hotkeysEnabled) packOpeningHotkeys.cancelHotkeyActions();
   if (!settings.hotkeysEnabled || !settings.hoverTooltipHotkeysEnabled) heldTooltipKeys.clear();
-  salesOverlays.setSettings(sellSettings(settings));
+  salesOverlays.setSettings(settings);
   fusionFamily?.setSettings(settings);
   tooltipButtons.setSettings(settings);
   if (!pageSettings().enabled) hide();
@@ -1505,6 +1501,8 @@ function applySettings(next: Settings) {
   }
   packOpeningHotkeys.dismissFoundPackAutomatically();
   remainingPacks.refresh();
+  packHistory.configure(globalSettings);
+  stopReleaseNavigation.refresh();
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[POPUP_PIN_KEY]) reportedActive = false;

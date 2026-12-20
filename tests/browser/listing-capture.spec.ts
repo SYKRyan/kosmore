@@ -61,7 +61,7 @@ test("Fusion settings replace Family Impact and support save, cancel and the mas
       exact: true,
     });
     const overlays = options.locator("#card-overlays");
-    const warning = overlays.getByRole("switch", { name: "Show in Fusion" });
+    const warning = overlays.getByRole("button", { name: "Remove Fusion", exact: true });
     const threshold = overlays.getByLabel("Fusion threshold");
     const master = group.getByRole("switch", {
       name: "Enable Fusion",
@@ -69,37 +69,43 @@ test("Fusion settings replace Family Impact and support save, cancel and the mas
     });
     await expect(master).toBeChecked();
     await expect(group.getByText("Show Price Warning", { exact: true })).toHaveCount(0);
-    await expect(warning).toBeChecked();
+    await expect(warning).toBeVisible();
     await expect(threshold).toHaveValue("200");
-    await expect(review.getByRole("checkbox")).toHaveCount(2);
-    for (const input of await review.getByRole("checkbox").all()) await expect(input).toBeChecked();
-    const exceptions = review.getByRole("switch", { name: "Disable when popped out", exact: true });
+    await expect(review.getByRole("switch")).toHaveCount(2);
+    for (const input of await review.getByRole("switch").all()) await expect(input).toBeChecked();
+    const exceptions = review.getByRole("checkbox", {
+      name: "Disable when popped out",
+      exact: true,
+    });
     await expect(exceptions).toHaveCount(2);
     for (const toggle of await exceptions.all()) await expect(toggle).toBeChecked();
     await exceptions.first().uncheck();
-    await review.getByRole("checkbox").first().uncheck();
+    await review.getByRole("switch").first().uncheck();
     await expect(exceptions.first()).toBeDisabled();
     await expect(exceptions.last()).toBeEnabled();
-    await group.getByRole("button", { name: "Cancel", exact: true }).click();
+    await review.getByRole("switch").first().check();
+    await exceptions.first().check();
     await expect(exceptions.first()).toBeEnabled();
     await expect(exceptions.first()).toBeChecked();
     await exceptions.last().uncheck();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(group.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await options.reload();
     await expect(exceptions.first()).toBeChecked();
     await expect(exceptions.last()).not.toBeChecked();
-    await warning.uncheck();
-    await expect(threshold).toBeDisabled();
-    await overlays.getByRole("button", { name: "Cancel", exact: true }).click();
+    await warning.click();
+    await expect(threshold).toHaveCount(0);
+    await overlays
+      .getByRole("group", { name: "Warn In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Fusion" });
     await expect(threshold).toBeEnabled();
     await threshold.fill("12.75");
-    await overlays.getByRole("button", { name: "Save", exact: true }).click();
+    await threshold.blur();
     await expect(overlays.getByRole("status")).toContainText("Saved.");
     await options.reload();
     await expect(threshold).toHaveValue("12.75");
     await master.uncheck();
-    await expect(review.getByRole("checkbox").first()).toBeDisabled();
+    await expect(review.getByRole("switch").first()).toBeDisabled();
   } finally {
     await options.close();
   }
@@ -134,7 +140,8 @@ test("Median mode updates card and tooltip prices and the separate Sales badge f
     await expect(medianMode).not.toBeChecked();
     await lastSaleMode.press("ArrowRight");
     await expect(medianMode).toBeChecked();
-    await overlays.getByRole("button", { name: "Cancel", exact: true }).click();
+    await lastSaleMode.click();
+    await expect(overlays.locator(":scope > .settings-status")).toHaveText("Saved.");
     await expect(lastSaleMode).toBeChecked();
     await fx.page.goto("https://kosmora.io/collection");
     const badge = fx.page.locator("[data-kosmore-card-overlays] .sale");
@@ -147,7 +154,6 @@ test("Median mode updates card and tooltip prices and the separate Sales badge f
     await medianMode.click();
     await expect(medianMode).toBeChecked();
     await expect(lastSaleMode).not.toBeChecked();
-    await overlays.getByRole("button", { name: "Save", exact: true }).click();
     await expect(badge.locator(".badge-price")).toHaveText("$6.5");
     await expect(badge.locator(".number-one")).toHaveCount(0);
     await expect(heading).toHaveText("Median: $6.50");
@@ -166,13 +172,14 @@ test("Median mode updates card and tooltip prices and the separate Sales badge f
     await expect(median).toHaveCount(0);
     await showMedian.check();
     await adjustment.fill("-0.5");
-    await sales.getByRole("button", { name: "Save", exact: true }).click();
+    await adjustment.press("Enter");
+    await expect(sales.locator(":scope > .settings-status")).toHaveText("Saved.");
     await expect(last).toBeEnabled();
     await median.click();
     await expect(fx.page.getByTestId("sell-start")).toHaveValue("6");
     await sales.getByLabel("Show Last Sale price", { exact: true }).uncheck();
     await sales.getByLabel("Show Lowest Listed price", { exact: true }).uncheck();
-    await sales.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sales.locator(":scope > .settings-status")).toHaveText("Saved.");
     await fx.page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
     await median.click();
     await expect(fx.page.locator(".bsell-row input").first()).toHaveValue("17");
@@ -319,16 +326,17 @@ for (const [section, name, path] of [
       const omit = panel
         .getByRole("group", { name: `${name} price warning`, exact: true })
         .getByLabel("Exclude Mythics");
-      const save = panel.getByRole("button", { name: "Save", exact: true });
+      await panel
+        .getByRole("group", { name: "Warn In" })
+        .getByLabel("Add location")
+        .selectOption({ label: name });
       await expect(omit).not.toBeChecked();
-      await panel.getByRole("switch", { name: `Show in ${name}`, exact: true }).check();
-      if (await save.isEnabled()) await save.click();
+      await expect(panel.locator(":scope > .settings-status")).toHaveText("Saved.");
       await fx.page.goto(url);
       const card = fx.page.locator(".kc-article");
       const warning = `data-kosmore-${section}-price-warning`;
       await expect(card).toHaveAttribute(warning, "");
       await omit.check();
-      await save.click();
       await expect(card).not.toHaveAttribute(warning);
       await options.reload();
       await expect(omit).toBeChecked();
@@ -375,7 +383,16 @@ test("custom highlights use the selected policy on collection, albums and pack r
     const group = options.locator("#card-overlays");
     await group.getByLabel("Show Custom Highlights", { exact: true }).check();
     const originalViewport = options.viewportSize()!;
-    const locations = group.getByRole("group", { name: "Custom highlight locations" });
+    const locations = group.getByRole("group", { name: "Highlight In", exact: true });
+    for (const label of [
+      "Collection",
+      "Albums",
+      "Pack Openings",
+      "Fusion Preview",
+      "Fusion Results",
+    ])
+      await locations.getByLabel("Add location").selectOption({ label });
+    await expect(locations.getByLabel("Add location")).toBeDisabled();
     const policies = group.getByRole("group", { name: "Highlight Policies", exact: true });
     await expect(policies).toHaveCSS(
       "margin-block-start",
@@ -385,25 +402,29 @@ test("custom highlights use the selected policy on collection, albums and pack r
     );
     for (const width of [1280, 390]) {
       await options.setViewportSize({ width, height: originalViewport.height });
-      const boxes = await locations.getByRole("combobox").evaluateAll((selects) =>
-        selects.map((select) => {
-          const label = (select as HTMLSelectElement).labels![0];
-          const text = document.createRange();
-          text.selectNodeContents(label);
-          const box = select.getBoundingClientRect();
-          return {
-            x: box.x,
-            width: box.width,
-            right: box.right,
-            lines: text.getClientRects().length,
-            labelRight: text.getBoundingClientRect().right,
-          };
-        }),
-      );
+      const boxes = await locations
+        .getByRole("combobox", { name: / policy$/ })
+        .evaluateAll((selects) =>
+          selects.map((select) => {
+            const label = select.parentElement!.querySelector("strong")!;
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            const box = select.getBoundingClientRect();
+            return {
+              x: box.x,
+              width: box.width,
+              right: box.right,
+              lines: text.getClientRects().length,
+              labelRight: text.getBoundingClientRect().right,
+            };
+          }),
+        );
       expect(boxes).toHaveLength(5);
       for (const box of boxes) {
-        expect(box.lines).toBe(1);
-        expect(box.labelRight).toBeLessThan(box.x);
+        if (width > 600) {
+          expect(box.lines).toBe(1);
+          expect(box.labelRight).toBeLessThan(box.x);
+        }
         expect(box.x).toBeCloseTo(boxes[0].x, 0);
         expect(box.width).toBeCloseTo(boxes[0].width, 0);
         expect(box.width).toBeGreaterThan(60);
@@ -411,10 +432,9 @@ test("custom highlights use the selected policy on collection, albums and pack r
       }
     }
     await options.setViewportSize(originalViewport);
-    for (const location of ["Collection", "Albums", "Pack Openings"])
-      await group.getByRole("switch", { name: "Highlight cards in " + location }).check();
-    const save = group.getByRole("button", { name: "Save", exact: true });
-    await save.click();
+    for (const location of ["Fusion Preview", "Fusion Results"])
+      await locations.getByRole("button", { name: "Remove " + location }).click();
+    await expect(group.locator(":scope > .settings-status")).toHaveText("Saved.");
     await group.getByRole("button", { name: "Edit Example Policy" }).click();
     const editor = options.locator(".pricing-policy-page");
     const color = editor.getByLabel("Default Highlight Color", { exact: true });
@@ -604,13 +624,19 @@ test("Fusion Preview and Fusion Results save and apply independent highlight pol
     const group = options.locator("#card-overlays");
     const preview = group.getByLabel("Fusion Preview policy", { exact: true });
     const results = group.getByLabel("Fusion Results policy", { exact: true });
-    await expect(preview).toBeDisabled();
-    await expect(results).toBeDisabled();
-    await group.getByRole("switch", { name: "Highlight cards in Fusion Preview" }).check();
-    await group.getByRole("switch", { name: "Highlight cards in Fusion Results" }).check();
+    await expect(preview).toHaveCount(0);
+    await expect(results).toHaveCount(0);
+    await group
+      .getByRole("group", { name: "Highlight In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Fusion Preview" });
+    await group
+      .getByRole("group", { name: "Highlight In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Fusion Results" });
     await preview.selectOption("Red");
     await results.selectOption("Blue");
-    await group.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(group.locator(":scope > .settings-status")).toHaveText("Saved.");
     await fx.page.goto(url);
     const glow = "[data-kosmore-custom-highlight]";
     for (const selector of [".fu-slots", ".mf-peek", '[data-testid="mf-list"]'])
@@ -634,7 +660,11 @@ test("Fusion Preview and Fusion Results save and apply independent highlight pol
     await fx.pulsarSettings({ fusionPreviewShowHighlights: false });
     await expect(fx.page.locator(glow)).toHaveCount(3);
     await options.reload();
-    await expect(preview).toBeDisabled();
+    await expect(preview).toHaveCount(0);
+    await group
+      .getByRole("group", { name: "Highlight In" })
+      .getByLabel("Add location")
+      .selectOption({ label: "Fusion Preview" });
     await expect(preview).toHaveValue("Red");
     await expect(results).toHaveValue("Blue");
     await fx.pulsarSettings({ fusionSettingsEnabled: false });

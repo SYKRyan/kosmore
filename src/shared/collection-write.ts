@@ -15,6 +15,7 @@ export function viewConflict(s: Settings) {
     undefined,
     s.hoverTooltipHotkeys,
     s.collectionViews,
+    s.packHistoryHotkeys,
   );
 }
 export function sameView(a: unknown, b: unknown) {

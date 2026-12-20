@@ -1,4 +1,5 @@
 import { listingChoices, eligibleListing, type Candidate } from "./overlay-listings";
+import { parseQuestRosters } from "./quests";
 import { transferReceipt } from "../shared/transfer-receipt";
 import { resolveMarket, mergeSample, type Sample } from "../shared/market-resolver";
 import { measure, type NativeFeature } from "../shared/diagnostics";
@@ -73,6 +74,7 @@ import type {
   AuctionPrice,
 } from "../shared/types";
 import {
+  amount,
   object,
   parseAccount,
   parseAlbums,
@@ -311,6 +313,49 @@ export class GameClient implements KosmoraClient {
       };
     });
   }
+  async questRosters(id: string, signal: AbortSignal) {
+    const catalog = await this.cached(
+      this.reads,
+      "quest-rosters",
+      async (shared) => parseQuestRosters(await this.read("/quests", shared, true)),
+      signal,
+      false,
+      ["/quests"],
+    );
+    const matches = catalog.filter((quest) => quest.cards.some((card) => card.id === id));
+    // Only resolve unnamed stars of matching quests, in batches, after a click.
+    const names = new Map<string, string>();
+    const missing = new Set<string>();
+    for (const quest of matches)
+      for (const card of quest.cards) {
+        if (card.id === id) continue;
+        const name =
+          card.name ??
+          this.cardViews.get(card.id)?.card?.name ??
+          this.observedCards.get(card.id)?.name;
+        if (name) names.set(card.id, name);
+        else missing.add(card.id);
+      }
+    const ids = [...missing].filter((key) => !names.has(key));
+    for (let i = 0; i < ids.length; i += 100) {
+      signal.throwIfAborted();
+      const batch = ids.slice(i, i + 100);
+      const views = await request<Record<string, CardView>>({
+        op: "servicesRead",
+        ids: batch,
+        interactive: true,
+      }).catch(() => undefined);
+      signal.throwIfAborted();
+      for (const key of batch) {
+        const name = views?.[key]?.card?.name;
+        if (name) names.set(key, name);
+      }
+    }
+    return matches.map((quest) => ({
+      name: quest.name,
+      cards: quest.cards.map((card) => ({ id: card.id, name: card.name ?? names.get(card.id) })),
+    }));
+  }
   async focusData(
     path: "/preferences" | "/quests" | "/full-art-requests" | "/fusion",
     signal?: AbortSignal,
@@ -326,12 +371,12 @@ export class GameClient implements KosmoraClient {
     expectedAccount: string,
     signal?: AbortSignal,
   ) {
-    const copies = await this.verifiedCopies(subject, expectedAccount, signal);
+    const { copies } = await this.verifiedCard(subject, expectedAccount, signal);
     const copy = copies.find((item) => item.id === copyId);
     if (!copy) throw new Error("You no longer own this copy.");
     return copy;
   }
-  private async verifiedCopies(
+  private async verifiedCard(
     subject: string,
     expectedAccount: string,
     signal?: AbortSignal,
@@ -347,7 +392,7 @@ export class GameClient implements KosmoraClient {
       throw new Error("Could not verify this card for the current account.");
     void this.cachePricingCollection(raw, true, at).catch(() => {});
     void this.observeCardDetails(raw, at);
-    return card.copies;
+    return card;
   }
 
   async listingChoices(
@@ -358,7 +403,7 @@ export class GameClient implements KosmoraClient {
     signal: AbortSignal,
     verify: boolean,
   ) {
-    const copies = await this.verifiedCopies(id, account, signal);
+    const { copies } = await this.verifiedCard(id, account, signal);
     const version = this.accountVersion;
     const rows = await listingChoices(
       id,
@@ -433,6 +478,94 @@ export class GameClient implements KosmoraClient {
         }
       },
     );
+  }
+  async relistCopy(row: Candidate, account: string, signal: AbortSignal) {
+    const { copies, rarity } = await this.verifiedCard(row.subjectId, account, signal, "sales");
+    const copy = copies.find((item) => item.id === row.copyId);
+    if (
+      !copy ||
+      !availableCopy(copy) ||
+      copy.finishKnown === false ||
+      finishOf(copy.variant) !== row.finish
+    )
+      throw Error("The original copy is not available to relist yet.");
+    return { copy, rarity };
+  }
+  async listingQuote(copyId: string, price: string, signal: AbortSignal) {
+    const reply = object(
+      await this.send(
+        "/auctions/quote",
+        "POST",
+        {
+          instanceId: uuid(copyId),
+          startPrice: amount(price),
+        },
+        signal,
+      ),
+    );
+    const fees = Object.entries(object(reply.listingFees))
+      .filter(
+        ([hours, fee]) =>
+          /^[1-9]\d*$/.test(hours) && Number.isSafeInteger(Number(hours)) && fee != null,
+      )
+      .map(([hours, fee]) => ({ durationHours: Number(hours), expectedFee: amount(fee) }));
+    if (!fees.length) throw Error("No listing durations are available for this price.");
+    return fees;
+  }
+  async relist(
+    row: Candidate,
+    account: string,
+    offer: { startPrice: string; durationHours: number; expectedFee: string },
+    signal: AbortSignal,
+  ) {
+    const { copy } = await this.relistCopy(row, account, signal);
+    signal.throwIfAborted();
+    const submittedAt = Date.now();
+    let auctionId: string;
+    try {
+      const result = object(
+        await this.send("/auctions", "POST", { instanceId: copy.id, ...offer }),
+      );
+      if (
+        result.ok === false ||
+        result.auctionId === row.id ||
+        (result.instanceId != null && result.instanceId !== copy.id)
+      )
+        throw Error();
+      auctionId = uuid(result.auctionId);
+    } catch (error) {
+      if (
+        definitiveWriteFailure(error) ||
+        (error instanceof ApiError && error.code === "quote_changed")
+      )
+        throw error;
+      // A timeout or malformed receipt can follow a committed write. Never replay it.
+      const fresh = await this.verifiedCopy(row.subjectId, copy.id, account).catch(() => undefined);
+      if (!fresh?.auctionId || fresh.auctionId === row.id || fresh.state !== "listed")
+        throw Error("Listing unconfirmed. Check My auctions before trying again.");
+      auctionId = fresh.auctionId;
+      const live = await this.read("/auctions/" + auctionId, undefined, true)
+        .then((data) => object(object(data).auction ?? data))
+        .catch(() => undefined);
+      if (live?.id !== auctionId || live.yours !== true || live.startPrice !== offer.startPrice)
+        throw Error("Listing unconfirmed. Check My auctions before trying again.");
+    }
+    if (this.displayAccount?.key === account) {
+      await this.captureListings(
+        [
+          {
+            auctionId,
+            subjectId: row.subjectId,
+            copyId: copy.id,
+            finish: row.finish,
+            startPrice: offer.startPrice,
+            submittedAt,
+          },
+        ],
+        { confirmedAt: Date.now() },
+      ).catch(() => {});
+      this.listingsChanged(account, new Set([row.subjectId]));
+    }
   }
   async ownAuctionFor(
     id: string,
@@ -2384,13 +2517,14 @@ export class GameClient implements KosmoraClient {
     uuid(albumId);
     const id = subjectId(context.subjectId);
     return this.albumAction(expectedAccount, albumId, id, async () => {
-      const copies = await this.verifiedCopies(id, expectedAccount, signal, "albums");
+      const { copies } = await this.verifiedCard(id, expectedAccount, signal, "albums");
       const version = this.accountVersion;
       // Resolve the inspected card from local observations against the same list used to verify ownership.
       const selection = await this.tooltipCopies(context, expectedAccount, false, signal, copies);
       const copy = manualCopyId
         ? copies.find((item) => item.id === manualCopyId)
-        : (selection.chosen ?? newestCopies(copies).find(availableCopy));
+        : (selection.chosen ??
+          (context.fromPackHistory ? undefined : newestCopies(copies).find(availableCopy)));
       if (!copy) {
         if (manualCopyId) throw new Error("You no longer own this copy.");
         return { outcome: "unavailable", selection };

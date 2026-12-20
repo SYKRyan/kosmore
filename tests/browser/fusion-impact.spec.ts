@@ -112,25 +112,17 @@ test("Vortex family impact: marks stakes and picker cards, preserves native pick
 
     await options.goto(`chrome-extension://${fx.extensionId}/options.html#family-impact-overlay`);
     const group = options.locator("#family-impact-overlay");
-    const toggle = group.getByLabel("Show on Vortex page", {
-      exact: true,
-    });
-    await expect(toggle).toBeChecked();
-    await toggle.uncheck();
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
-    await expect(toggle).toBeChecked();
-    await toggle.uncheck();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
+    const remove = group.getByRole("button", { name: "Remove Vortex" });
+    const locationPicker = group.getByLabel("Add location");
+    await expect(remove).toBeVisible();
+    await remove.click();
+    await locationPicker.selectOption({ label: "Vortex" });
+    await expect(remove).toBeVisible();
+    await remove.click();
     await expect(fx.page.locator("[data-kosmore-fusion-family]")).toHaveCount(0);
     await options.reload();
-    await expect(toggle).not.toBeChecked();
-    await toggle.check();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(remove).toHaveCount(0);
+    await locationPicker.selectOption({ label: "Vortex" });
     await tile("307").scrollIntoViewIfNeeded();
     await expect(badge("307")).toBeVisible();
     await options.setViewportSize({ width: 390, height: 900 });

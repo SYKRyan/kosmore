@@ -35,7 +35,13 @@ export class NavigationHotkeys {
     document.addEventListener(
       "keydown",
       (event) => {
-        if (!this.enabled() || event.defaultPrevented || isTyping(event)) return;
+        if (
+          !this.enabled() ||
+          event.defaultPrevented ||
+          isTyping(event) ||
+          (event.target instanceof Element && event.target.hasAttribute("data-kosmore-relist"))
+        )
+          return;
         const shortcut = shortcutFromEvent(event);
         if (!shortcut) return;
         const key = shortcutKey(shortcut),

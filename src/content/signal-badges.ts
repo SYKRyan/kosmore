@@ -83,7 +83,7 @@ export function signalBadges(
     badge.append(
       kind === "auction"
         ? auctionIcon(bids ? signals.lowestListing?.bids : undefined)
-        : cardIcon(kind),
+        : cardIcon(kind === "sale" && settings.useMedianOverlayPrice ? "median" : kind),
     );
     if (kind === "quest") badge.append(el("span", "badge-label", "Quest"));
     if (price !== undefined) {

@@ -433,28 +433,23 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
   const options = await context.newPage();
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html`);
-    const group = options.locator("#friend-tooltip"),
-      save = group.getByRole("button", {
-        name: "Save",
-        exact: true,
-      });
+    const group = options.locator("#friend-tooltip");
     await options.getByRole("radio", { name: "Tooltip", exact: true }).click();
     await group.getByLabel("Friend hover delay", { exact: true }).fill("250");
     await group.getByLabel("Friend dismiss delay", { exact: true }).fill("800");
     await group.getByLabel("Friend tooltip width", { exact: true }).fill("280");
     await group.getByLabel("Friend tooltip height", { exact: true }).fill("220");
     const scale = group.getByRole("spinbutton", { name: "UI Scale" });
-    const lock = group.getByRole("switch", { name: "Lock to browser zoom" });
+    const lock = group.getByRole("checkbox", { name: "Lock to browser zoom" });
     await expect(scale).toHaveValue("100");
     await expect(lock).not.toBeChecked();
     await expect(scale).not.toBeEditable();
     await settings({ tooltipUiScale: 125 });
     await expect(scale).toHaveValue("125");
     await lock.check();
-    await save.click();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await lock.uncheck();
-    await group.getByRole("button", { name: "Cancel", exact: true }).click();
+    await lock.check();
     await expect(scale).toHaveValue("125");
     await expect(lock).toBeChecked();
     await open();
@@ -467,17 +462,10 @@ test("friend tooltip settings save independently, disable the popup, cancel edit
     await open();
     await group.getByLabel("Enable friend tooltip", { exact: true }).uncheck();
     await expect(group.getByLabel("Friend hover delay", { exact: true })).toBeDisabled();
-    await expect(save).toBeDisabled();
     await expect(dialog()).toHaveCount(0);
     await expect(page.locator('main>a[href="/card/42"] .signal-badge.friend')).toBeVisible();
     await expect(trigger()).toHaveCount(0);
     await group.getByLabel("Enable friend tooltip", { exact: true }).check();
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
     await expect(group.getByLabel("Enable friend tooltip", { exact: true })).toBeChecked();
     await options.setViewportSize({ width: 390, height: 900 });
     await options.getByRole("radio", { name: "Tooltip", exact: true }).click();
@@ -557,7 +545,7 @@ test("friend tooltip UI scale uses its own zoom lock and saves base dimensions a
     const sharedScale = hoverSettings.getByRole("spinbutton", { name: "UI Scale" });
     for (const percent of [80, 75]) {
       await sharedScale.fill(String(percent));
-      await hoverSettings.getByRole("button", { name: "Save", exact: true }).click();
+      await sharedScale.press("Enter");
       await expect.poll(width).toBe((320 * percent) / 100);
     }
     const header = (await dialog().locator("h2").boundingBox())!;
@@ -584,9 +572,8 @@ test("friend tooltip UI scale uses its own zoom lock and saves base dimensions a
     await options.goto(`chrome-extension://${extensionId}/options.html`);
     await options.getByRole("radio", { name: "Tooltip", exact: true }).click();
     const group = options.locator("#friend-tooltip");
-    await group.getByRole("switch", { name: "Lock to browser zoom" }).check();
+    await group.getByRole("checkbox", { name: "Lock to browser zoom" }).check();
     await expect(group.getByText(/effective scale is 25%/)).toBeVisible();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(width).toBeCloseTo(90, 0);
     await expect.poll(async () => (await buttonHeight()) * 3).toBeCloseTo(initialButtonHeight, 0);
     await edge.press("Shift+ArrowLeft");

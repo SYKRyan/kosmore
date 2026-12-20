@@ -10,6 +10,7 @@ import {
 } from "./shared/game-observations";
 import { validCardId } from "./shared/services";
 import { parseOpening } from "./kosmora/contracts";
+import { HISTORY_RELAY, openingPayload } from "./shared/pack-history";
 import { salesTargets } from "./kosmora/sales";
 import {
   listingConfirmations,
@@ -212,6 +213,29 @@ export function installPageRelay(win: Window = window) {
         method === "POST" &&
         (/^\/api\/openings\/[a-f0-9-]{36}\/open$/i.test(url.pathname) ||
           url.pathname === "/api/talents3/powers/batch-open");
+      if (opening && (!ready || preferences?.packHistory)) {
+        const singleId = url.pathname.split("/")[3];
+        const batch = url.pathname.endsWith("/batch-open");
+        void response
+          .then(async (res) => {
+            if (!usable(res)) return;
+            const packs = openingPayload(await decoded(res), batch ? undefined : singleId);
+            if (!packs.length) return;
+            const publish = () => {
+              if (preferences?.packHistory)
+                win.postMessage(
+                  { type: HISTORY_RELAY, at: submittedAt, batch, packs },
+                  win.location.origin,
+                );
+            };
+            if (ready) publish();
+            else {
+              buffer.push(publish);
+              if (buffer.length > RELAY_BUFFER) buffer.shift();
+            }
+          })
+          .catch(() => {});
+      }
       if ((preferences?.focusOperations && fusion) || (preferences?.chaseGains && opening)) {
         const operation = crypto.randomUUID(),
           kind = fusion ? "fusion" : "pack";

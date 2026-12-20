@@ -49,7 +49,7 @@ test("Picture-in-Picture follows hover, handles shortcuts and restores its size"
     const options = await context.newPage();
     await options.goto(new URL("options.html#hover-tooltip", worker.url()).href);
     const section = options.locator("#hover-tooltip");
-    const enabled = section.getByRole("checkbox", { name: "Enable Pop Outs" });
+    const enabled = section.getByRole("switch", { name: "Enable Pop Outs" });
     const mode = section.getByRole("group", { name: "Mode", exact: true });
     await expect(enabled).toBeChecked();
     await expect(mode.getByRole("radio").first()).toHaveAccessibleName("Window");
@@ -58,7 +58,7 @@ test("Picture-in-Picture follows hover, handles shortcuts and restores its size"
     await expect(mode).toBeHidden();
     const launch = section.getByRole("button", { name: "Open Tooltip" });
     await expect(launch).toBeHidden();
-    await section.getByRole("button", { name: "Cancel", exact: true }).click();
+    await enabled.check();
     await expect(enabled).toBeChecked();
     const windowOpening = context.waitForEvent("page");
     await launch.click();
@@ -66,7 +66,7 @@ test("Picture-in-Picture follows hover, handles shortcuts and restores its size"
     await expect(settingsWindow.getByRole("status")).toContainText("Hover over a card");
     await launch.click();
     expect(context.pages().filter((p) => p.url().endsWith("/tooltip.html"))).toHaveLength(1);
-    // The button uses the visible mode even before Save. Opening from Settings
+    // Opening from Settings
     // gives PiP an owner independent of the active game document.
     await mode.getByRole("radio", { name: "Picture-in-Picture" }).check();
     const pipOpening = context.waitForEvent("page");
@@ -75,7 +75,6 @@ test("Picture-in-Picture follows hover, handles shortcuts and restores its size"
     const settingsView = settingsPip.frameLocator("iframe");
     await expect(settingsView.getByRole("status")).toContainText("Hover over a card");
     await expect.poll(() => settingsWindow.isClosed()).toBe(true);
-    await section.getByRole("button", { name: "Save", exact: true }).click();
     await expect
       .poll(() =>
         worker.evaluate(

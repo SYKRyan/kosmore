@@ -19,6 +19,20 @@ import { MARKET_FINISHES_KEY } from "../../src/shared/market-preferences";
 import { ALBUM_A, ALBUM_B } from "../fixtures/data";
 
 const note = (text: string) => ({ schemaVersion: 1 as const, text });
+it("restores Pack History shortcuts and height and rejects collisions", () => {
+  const backup = createBackup(values(), "2.5.21");
+  const older = { code: "ArrowRight", alt: true, ctrl: false, meta: false, shift: false };
+  backup.settings.packHistoryHeight = 710;
+  backup.settings.packHistoryHotkeysEnabled = false;
+  backup.settings.packHistoryHotkeys = { older };
+  expect(parseBackup(serializeBackup(backup)).settings).toMatchObject({
+    packHistoryHeight: 710,
+    packHistoryHotkeysEnabled: false,
+    packHistoryHotkeys: { older },
+  });
+  backup.settings.packOpeningHotkeys.nextCard = older;
+  expect(() => parseBackup(JSON.stringify(backup))).toThrow(/Pack History · Older Opening/);
+});
 it("excludes disposable listing-price and history caches from exports", () => {
   const backup = serializeBackup(
     createBackup(

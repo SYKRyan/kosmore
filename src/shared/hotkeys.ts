@@ -40,13 +40,38 @@ export const PACK_OPENING = [
   { id: "previousCard", label: "Previous Card" },
   { id: "skipOpening", label: "Skip Opening" },
   { id: "later", label: "Later" },
-  { id: "nextPack", label: "Next Pack/Back to Packs" },
+  {
+    id: "nextPack",
+    label: "Next Pack/Back to Packs",
+    help: "On the Packs page, use Pack Spree when available or open the first ready pack in the list.",
+  },
   { id: "dismissFoundPack", label: "Dismiss Found Pack" },
   { id: "seeCard", label: "See Card" },
   { id: "share", label: "Share" },
   { id: "home", label: "Home" },
 ] as const;
 export type PackOpeningId = (typeof PACK_OPENING)[number]["id"];
+export const PACK_HISTORY = [
+  {
+    id: "toggle",
+    label: "Show/Hide Pack History",
+    help: "Works anywhere in Kosmora when Pack History is enabled.",
+  },
+  { id: "closeHistory", label: "Close Pack History", help: "Escape also closes Pack History." },
+  { id: "newer", label: "Newer Opening" },
+  { id: "older", label: "Older Opening" },
+  { id: "newest", label: "Newest Opening" },
+  { id: "oldest", label: "Oldest Opening" },
+  { id: "firstCard", label: "Focus First Card" },
+  { id: "lastCard", label: "Focus Last Card" },
+  { id: "previousCard", label: "Previous Card" },
+  { id: "nextCard", label: "Next Card" },
+  { id: "inspect", label: "Show Card Tooltip" },
+  { id: "taller", label: "Increase Height" },
+  { id: "shorter", label: "Decrease Height" },
+  { id: "resetHeight", label: "Reset Height" },
+] as const;
+export type PackHistoryId = (typeof PACK_HISTORY)[number]["id"];
 export const HOVER_TOOLTIP = [
   {
     id: "close",
@@ -126,6 +151,7 @@ export function hotkeyConflict(
   albumNames?: ReadonlyMap<string, string>,
   tooltipHotkeys: Hotkeys<HoverTooltipId> = {},
   views: import("./collection-views").CollectionAccounts = {},
+  history: Hotkeys<PackHistoryId> = {},
 ): string | undefined {
   const used = new Map<string, string>();
   const entries = [
@@ -137,6 +163,10 @@ export function hotkeyConflict(
     ...HOVER_TOOLTIP.map(({ id, label }) => ({
       label: `Hover Tooltip · ${label}`,
       shortcut: tooltipHotkeys[id],
+    })),
+    ...PACK_HISTORY.map(({ id, label }) => ({
+      label: `Pack History · ${label}`,
+      shortcut: history[id],
     })),
   ];
   const conflict = checkConflicts(entries, used);
@@ -178,6 +208,7 @@ export function parsePinnedAlbumHotkeys(
   navigation: Hotkeys,
   pack: Hotkeys<PackOpeningId>,
   tooltip: Hotkeys<HoverTooltipId> = {},
+  history: Hotkeys<PackHistoryId> = {},
 ): PinnedAlbumHotkeys {
   if (!value || typeof value !== "object") return {};
   const accounts = value as Record<string, unknown>;
@@ -185,6 +216,7 @@ export function parsePinnedAlbumHotkeys(
     ...Object.values(navigation),
     ...Object.values(pack),
     ...Object.values(tooltip),
+    ...Object.values(history),
   ].map(shortcutKey);
   return Object.fromEntries(
     Object.entries(pins).flatMap(([account, ids]) => {
@@ -223,6 +255,19 @@ export function parseHoverTooltipHotkeys(
     new Set([...Object.values(navigation), ...Object.values(pack)].map(shortcutKey)),
     true,
   );
+}
+export function parsePackHistoryHotkeys(
+  value: unknown,
+  navigation: Hotkeys,
+  pack: Hotkeys<PackOpeningId>,
+  tooltip: Hotkeys<HoverTooltipId>,
+): Hotkeys<PackHistoryId> {
+  const assigned = [
+    ...Object.values(navigation),
+    ...Object.values(pack),
+    ...Object.values(tooltip),
+  ];
+  return parseBindings(value, PACK_HISTORY, new Set(assigned.map(shortcutKey)), true);
 }
 function parseBindings<Id extends string>(
   value: unknown,

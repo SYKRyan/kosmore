@@ -16,11 +16,11 @@ export const overlaySwitches = {
   useMedianOverlayPrice: "Use median price",
   showFriendInterestOverlay: "Show interested friends icon on cards",
   showQuestOverlay: "Show quest icon on cards",
+  showCustomHighlights: "Show Custom Highlights",
+  collectionShowHighlights: "Show highlights in Collection",
   showPriceWarning: "Show price warning",
   collectionShowPriceWarning: "Show in Collection",
   collectionWarningOmitMythic: "Exclude Mythics",
-  showCustomHighlights: "Show Custom Highlights",
-  collectionShowHighlights: "Show highlights in Collection",
 };
 export type OverlaySwitch = keyof typeof overlaySwitches;
 export const overlayKeys = Object.keys(overlaySwitches) as OverlaySwitch[];

@@ -87,7 +87,8 @@ export class TooltipButtons {
   }
   blocksHover(context: CardContext) {
     // Review cards can receive pointer or focus events before the grid scan reaches them.
-    if (inFusionReview(context.anchor)) return this.usesButton(context.anchor);
+    if (context.fromPackHistory || inFusionReview(context.anchor))
+      return this.usesButton(context.anchor);
     const entry = this.entryFor(context);
     return !!entry?.host.isConnected && !entry.button.hidden;
   }
@@ -323,7 +324,9 @@ export class TooltipButtons {
     shadow.adoptedStyleSheets = [this.sheet];
     shadow.append(button);
     const mountStyle = getComputedStyle(mount);
-    if (/(hidden|clip|scroll|auto)/.test(mountStyle.overflow)) host.setAttribute("data-inset", "");
+    if (context.fromPackHistory) host.setAttribute("data-inset", "");
+    else if (/(hidden|clip|scroll|auto)/.test(mountStyle.overflow))
+      host.setAttribute("data-inset", "");
     else {
       host.style.left = -14 - parseFloat(mountStyle.borderLeftWidth) + "px";
       host.style.bottom = -14 - parseFloat(mountStyle.borderBottomWidth) + "px";

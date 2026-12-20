@@ -61,7 +61,9 @@ KosMore adopted a stable extension ID in **2.0.1**. When moving from **2.0.0 or 
 
 Open Settings from **Extensions → KosMore** in your browser or select the **KosMore** label in the game. On desktop, the label sits above **Help**. On mobile, it appears on the profile card in the **More** menu. On a narrow screen, swipe the Settings navigation strip sideways to reach another group.
 
-The switch at the top of a feature group applies immediately and keeps your preferences when you turn it off. In sections with a **Save** button, choose **Save** to apply your edits or **Cancel** to discard them. You can turn off **Hover Tooltip** and still use card badges, sale pricing, social and trade reminders, or navigation shortcuts.
+Switches turn features on or off. Indented checkboxes control options within a feature. Turning a feature off keeps its preferences. You can turn off **Hover Tooltip** and still use card badges, sale pricing, social and trade reminders, or navigation shortcuts.
+
+Use **Add location** to choose where a feature applies. Only eligible locations that are missing from the list appear in the picker. **Remove** takes a location off the list and keeps its options for next time. Changes save automatically. Existing backups populate these lists from your saved preferences.
 
 ### Hover Tooltip
 
@@ -135,9 +137,11 @@ Use **Settings → Card Overlays** to choose the badges that appear directly on 
 
 Confirmed listings, relists, and cancellations update **For Sale** across tabs for the same account. **Show bid counts** adds a count to auction badges and shows the highest bid count on one of your matching listings beside **For Sale**. Hover over **9+** for the exact count.
 
-**Show Price Warning** outlines a card in red when its Last Sale or Median exceeds your threshold. Its **New For You** label and frame also turn red. Collection, Albums, Pack Openings (summary cards), and Fusion each have their own switch and threshold. All start at 200 Kosmo, with only Fusion warnings enabled initially. Collection, Albums, and Pack Openings each offer **Exclude Mythics**.
+With **Menu + card back** and **Cancel & relist** enabled, select **For Sale** on an undercut listing with no bids. Confirm cancellation to price the same copy in a dialog on the current page. Use your enabled Sales Overlay buttons or enter a price, choose a duration, then review the listing fee and select **Put card on sale**. Closing after cancellation leaves the card in your collection.
 
-**Show Custom Highlights** applies a highlight policy to pack recap cards, Collection, or Albums. Each location can follow the default policy or use its own. In **Highlight Policies**, choose a default hex color and add boolean rules. For example, this rule gives shiny cards a purple glow.
+**Show Price Warning** outlines a card in red when its Last Sale or Median exceeds your threshold. Its **New For You** label and frame also turn red. Under **Warn In**, add Collection, Albums, Pack Openings (summary cards), or Fusion and set each threshold separately. All start at 200 Kosmo, with only Fusion warnings enabled initially. Collection, Albums, and Pack Openings each offer **Exclude Mythics**.
+
+**Show Custom Highlights** applies a highlight policy to Pack Openings, Collection, Albums, Fusion Preview, or Fusion Results. Add locations under **Highlight In**. Each can follow the default policy or use its own. In **Highlight Policies**, choose a default hex color and add boolean rules. For example, this rule gives shiny cards a purple glow.
 
 ```text
 if (Card.IsShiny) {
@@ -146,9 +150,9 @@ if (Card.IsShiny) {
 }
 ```
 
-Returning `true` uses the policy color unless a rule has set `HighlightColor` for this card. A matching highlight takes priority over the red price warning. Enable **Card Overlays**, **Show Custom Highlights**, and the switch for each location you want. A Collection View can also choose its own highlight policy in its **Card Overlays** override. [Set up and test a highlight policy](docs/CUSTOM-PRICING.md#custom-highlights)
+Returning `true` uses the policy color unless a rule has set `HighlightColor` for this card. A matching highlight takes priority over the red price warning. Enable **Card Overlays** and **Show Custom Highlights** to use your list. A Collection View can also choose its own highlight policy in its **Card Overlays** override. [Set up and test a highlight policy](docs/CUSTOM-PRICING.md#custom-highlights)
 
-**Choose where tooltips and badges appear.** Both **Hover Tooltip** and **Card Overlays** have separate switches for full-art cards, user profiles, individual tome pages, Vortex, and the other Pulsar games. The Pulsar switch covers Constellation, Aion, Photon, Horizon, Umbra, Parallax, Nadir, and Kepler. The hub keeps its usual settings. Hiding tooltips also hides their open buttons. Cards in profile bios and compact Market Activity thumbnails support inspection without on-card price badges.
+**Choose where tooltips and badges appear.** **Hover Tooltip** and **Card Overlays** each have a **Disable In** list. Add Full Arts, User Profiles, Tomes, Vortex, or Pulsar to hide that feature there. Tomes applies to individual tome pages. Pulsar covers Constellation, Aion, Photon, Horizon, Umbra, Parallax, Nadir, and Kepler. The hub keeps its usual settings. Hiding tooltips also hides their open buttons. Cards in profile bios and compact Market Activity thumbnails support inspection without on-card price badges.
 
 ### Sales Overlay
 
@@ -170,6 +174,10 @@ On **Sell** or **Sell Several Cards**, price helpers appear under the starting-p
 
 ### Pack Openings
 
+**Pack History** keeps the last 500 completed opening actions for each account in this browser. Opening a single pack uses one entry. Opening 100 packs in ten Pack Spree batches uses ten entries. Cards appear once you reach the summary. Each copy has its own row with your Card Overlay indicators and actions. Hover a row or use your usual tooltip button to inspect a card.
+
+Open **Pack History** above **Invite Friends**, from the KosMore icon in **More** on mobile, or from the small button in the lower-right corner during an opening. Both Pack History and its opening button start enabled. You can hide the button separately. Turning off Pack History stops recording and hides the menu item. You can still click the **KosMore** name or icon on a pack summary to view saved openings.
+
 The KosMore label above the summary grid turns green when card badges finish loading. **Show remaining pack count** displays how many ready packs remain below the summary buttons. The summary shows the exact count below 200 and **200+ packs ready** when at least 200 remain. Use the refresh icon beside the count to check again. Inspect a summary card with its tooltip, or press **Enter** on the focused card for Kosmora’s close-up. A pinned tooltip follows the reveal as you advance. Selecting a later summary card overrides automatic first-card focus.
 
 - **Step through packs with the keyboard.** Enable **Hotkeys → Pack Opening** and record the actions you want. **Next Card** tears the ready pack and advances the reveal. On the summary, move to the next, previous, first, or last card, then use **See Card** for its detail page. Other bindings include **Skip Opening**, **Later**, **Share**, **Home**, **Dismiss Found Pack**, and **Next Pack/Back to Packs**.
@@ -182,9 +190,9 @@ Auto-dismiss and auto-skip start off and work independently of hotkeys. Turning 
 
 On **Many at once**, open the **Show Them All and Keep Some** review to inspect cards before deciding which to keep. **Settings → Fusion** gives this review its own tooltip button and outside-click dismissal options, both on by default. The first tap outside an unpinned tooltip can dismiss it while preserving your card selection. Pinned card and friend tooltips step aside during review and return afterward.
 
-Each review option has its own **Disable when popped out** switch, on by default. With both switches on, hovering a review card updates the pop-out and clicking **Keep** acts on the first click. Turn off the switch under **Use Overlay Button Instead of Hover** if you prefer to tap a card’s tooltip button during review.
+Each review option has its own **Disable when popped out** checkbox, selected by default. With both selected, hovering a review card updates the pop-out and clicking **Keep** acts on the first click. Clear the checkbox under **Use Overlay Button Instead of Hover** if you prefer to tap a card’s tooltip button during review.
 
-Use **Card Overlays → Show Price Warning → Show in Fusion** to outline valuable cards in single or mass fusion, including review and results. **Family Impact Overlay** is currently unavailable. Check family tiers in Kosmora when deciding which copies to keep.
+Include **Fusion** under **Card Overlays → Show Price Warning → Warn In** to outline valuable cards in single or mass fusion, including review and results. **Family Impact Overlay** is currently unavailable. Check family tiers in Kosmora when deciding which copies to keep.
 
 ### Social
 
@@ -194,15 +202,16 @@ Use **Card Overlays → Show Price Warning → Show in Fusion** to outline valua
 
 **Propose a trade.** The trade form can show the other player’s preferred families, their saved **Notes**, and **Possible Interest**. Possible Interest counts your available matching copies by rarity once Kosmora has loaded the relevant collection results. A copy matching several families counts once. Locked and listed copies are excluded. Choose rarity names or gems, and hover, tap, or pin Notes to keep them visible.
 
-Use **Settings → Social** to toggle all three features together. **Reminders** controls visibility and pinning separately on Social and profiles. **Trade** controls family badges, possible-interest counts, and notes, including the note popup’s dimensions and timing. **Tooltip** controls the companion popup.
+Use **Settings → Social** to toggle all three features together. Under **Reminders → Show In**, add Social or User Profiles and choose whether to keep reminders pinned on each page. **Trade** controls family badges, possible-interest counts, and notes, including the note popup’s dimensions and timing. **Tooltip** controls the companion popup.
 
 ### Hotkeys
 
-Choose **Settings → Hotkeys**, select **Navigation**, **Pack Opening**, or **Hover Tooltip**, then select an action and press the shortcut you want. Each tab has its own enable switch. Choose **Save** to apply edits across all three tabs. **Enable all hotkeys** pauses or resumes every shortcut group, including albums and views.
+Choose **Settings → Hotkeys**, select **Navigation**, **Pack Opening**, **Pack History**, or **Hover Tooltip**, then select an action and press the shortcut you want. Changes save automatically. Each tab has its own enable switch. **Enable all hotkeys** pauses or resumes every shortcut group, including albums and views.
 
 - **Navigation** has shortcuts for Home, Collection, Albums, Tomes, Families, Fusion, Gallery, Quests, Atlas, Social, Market, My Auctions, My Activity, Alerts, Talents, Packs, History, Pulsar, Odyssey, and My Profile.
 - **Hover Tooltip** has shortcuts for pin/unpin, refresh, close, Settings, Listed For, Sell, Trade, Gift, and each of the four tabs. **Cycle Tabs** wraps around. **Next Tab** and **Previous Tab** stop at the ends. **Escape** closes the tooltip even without a binding.
 - **Pack Opening** controls the reveal and summary. Assign **album shortcuts** in **Pinned Albums** and **view shortcuts** in each Collection View’s editor.
+- **Pack History** lets you assign shortcuts to show or hide the panel, close it, browse openings, move between cards, inspect a card, and adjust or reset the height. With a card focused, use **Tab** to reach its enabled controls and **Enter** to activate them. Drag the panel’s top edge to resize it. KosMore remembers the height in this browser.
 
 Use letters, numbers, or F1–F12, optionally with Ctrl, Alt, Shift, or Meta. Pack and tooltip bindings also accept arrows, Home, and End. **Escape** cancels recording. **Clear** removes a binding. KosMore checks for conflicts and pauses shortcuts while you type. Some key combinations are reserved by the browser.
 

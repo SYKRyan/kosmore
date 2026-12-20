@@ -15,6 +15,7 @@ export function resolveFeatures(
     return approved.includes(id);
   }
   if (local?.fusionSettingsEnabled === false) next.fusionSettingsEnabled = false;
+  if (local?.packOpeningsEnabled === false) next.packOpeningsEnabled = false;
   const changes: string[] = [];
   function overlays(
     name: string,
@@ -158,6 +159,8 @@ export function resolveFeatures(
       }
       for (const gate of Object.keys(gates) as Gate[]) {
         if (!incoming[gate]) continue;
+        const master = gate === "enabled" ? "fusionSettingsEnabled" : "packOpeningsEnabled";
+        const section = gate === "enabled" ? "Fusion" : "Pack Openings";
         const required: Gate[] = [];
         let k: Gate | undefined = gate;
         while (k && f[k] !== false && incoming[k] !== false) {
@@ -165,29 +168,29 @@ export function resolveFeatures(
           k = parents[k];
         }
         if (
-          (k || !next.fusionSettingsEnabled) &&
+          (k || !next[master]) &&
           offer(
             key + "/" + gate,
-            key + " · Enable " + gates[gate] + " together with required Fusion options",
+            key + " · Enable " + gates[gate] + " together with required " + section + " options",
           )
         ) {
-          if (!next.fusionSettingsEnabled) {
-            next.fusionSettingsEnabled = true;
-            changes.push("Enable Fusion for " + key + ".");
+          if (!next[master]) {
+            next[master] = true;
+            changes.push("Enable " + section + " for " + key + ".");
           }
           while (k) {
             required.push(k);
             k = parents[k];
           }
         }
-        if (k || !next.fusionSettingsEnabled) {
+        if (k || !next[master]) {
           f[gate] = false;
           changes.push(
             key +
               ": " +
               gates[gate] +
               " stays off because " +
-              (k ? gates[k] : "Fusion") +
+              (k ? gates[k] : section) +
               " is off.",
           );
           continue;

@@ -23,6 +23,7 @@ export function validateAlbumShortcuts(next: Settings, albums: Album[]) {
     new Map(albums.map(({ id, name }) => [id, name])),
     next.hoverTooltipHotkeys,
     next.collectionViews,
+    next.packHistoryHotkeys,
   );
 }
 export const ALBUM_ACCOUNT_SETTINGS = ["pinnedAlbums", "pinnedAlbumHotkeys"] as const;

@@ -521,20 +521,16 @@ test("family impact settings follow section order, preserve preferences and save
     ).toEqual(["fusion", "social"]);
     const links = await options.locator("nav a").allTextContents();
     expect(links.indexOf("Family Impact Overlay")).toBe(links.indexOf("Fusion") + 1);
-    const sale = family.getByLabel("Show on Sell pages", { exact: true });
-    await expect(sale).toBeChecked();
-    await sale.uncheck();
-    await family
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
-    await expect(sale).toBeChecked();
+    const sale = family.getByRole("button", { name: "Remove Sell" });
+    await expect(sale).toBeVisible();
+    await sale.click();
+    await family.getByLabel("Add location").selectOption({ label: "Sell" });
+    await expect(sale).toBeVisible();
     await cards.getByRole("switch", { name: "Enable card overlays", exact: true }).check();
     await cards.getByLabel("Show quest icon on cards", { exact: true }).uncheck();
-    await family.getByLabel("Show on Fusion page", { exact: true }).uncheck();
-    await family.getByRole("button", { name: "Save", exact: true }).click();
+    const fusion = family.getByRole("button", { name: "Remove Fusion" });
+    await fusion.click();
+    await expect(options.locator(".settings-progress")).toBeHidden();
     await expect(family.getByRole("status")).toContainText("Saved.");
     expect(
       await worker.evaluate(
@@ -543,7 +539,7 @@ test("family impact settings follow section order, preserve preferences and save
     ).toMatchObject({
       showFusionFamilyOverlay: false,
       showSalesFamilyOverlay: true,
-      showQuestOverlay: true,
+      showQuestOverlay: false,
     });
     await family
       .getByRole("switch", {
@@ -553,7 +549,7 @@ test("family impact settings follow section order, preserve preferences and save
       .uncheck();
     await expect(sale).toBeDisabled();
     await options.reload();
-    await expect(sale).toBeChecked();
+    await expect(sale).toBeVisible();
     await expect(sale).toBeDisabled();
     await family
       .getByRole("switch", {
@@ -561,11 +557,7 @@ test("family impact settings follow section order, preserve preferences and save
         exact: true,
       })
       .check();
-    await expect(
-      family.getByLabel("Show on Fusion page", {
-        exact: true,
-      }),
-    ).not.toBeChecked();
+    await expect(fusion).toHaveCount(0);
     await options.setViewportSize({ width: 390, height: 1000 });
     await family.screenshot({
       path: "test-results/screenshots/family-impact-settings-390.png",

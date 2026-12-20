@@ -10,7 +10,7 @@ import {
 import { renderHighlightChoices } from "./highlight-policy-select";
 import { validWarningThreshold } from "../shared/sales-prices";
 import type { Settings } from "../shared/types";
-import { button, el } from "./ui";
+import { button, el, settingInput, setSettingRole } from "./ui";
 
 const parentSwitch: Partial<Record<OverlaySwitch, OverlaySwitch>> = {
   showLowestListingPriceOverlay: "showActiveAuctionsOverlay",
@@ -23,6 +23,15 @@ const parentSwitch: Partial<Record<OverlaySwitch, OverlaySwitch>> = {
   collectionShowPriceWarning: "showPriceWarning",
   collectionWarningOmitMythic: "collectionShowPriceWarning",
 };
+const layoutControls = new Set<OverlaySwitch>([
+  "showActiveAuctionsOverlay",
+  "showLowestListingPriceOverlay",
+  "showOnSaleOverlay",
+  "showSaleHistoryOverlay",
+  "showLastSalePriceOverlay",
+  "showFriendInterestOverlay",
+  "showQuestOverlay",
+]);
 export function collectionOverlayEditor(view: CollectionView, globals: () => Settings) {
   const panel = el("div", "kmv-overlay-panel");
   let custom = view.overlays?.settings;
@@ -32,13 +41,13 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     () => original,
     () => sync(false),
   );
-  const enabled = el("input");
-  enabled.type = "checkbox";
+  const enabled = settingInput();
   enabled.checked = view.overlays?.enabled ?? false;
   const toggle = el("label", "", "Override card overlays for this view");
   toggle.prepend(enabled);
   const controls = el("fieldset", "kmv-overlay-controls");
   controls.setAttribute("aria-label", "Card overlay settings");
+  controls.append(layout.host);
   const inputs = new Map<OverlaySwitch, HTMLInputElement>();
   const threshold = el("input");
   threshold.type = "number";
@@ -72,18 +81,12 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     for (const [key, input] of inputs) {
       input.checked = s[key];
       input.disabled = !available(key);
-      if (
-        [
-          "showActiveAuctionsOverlay",
-          "showLowestListingPriceOverlay",
-          "showOnSaleOverlay",
-          "showSaleHistoryOverlay",
-          "showLastSalePriceOverlay",
-          "showFriendInterestOverlay",
-          "showQuestOverlay",
-        ].includes(key)
-      )
-        input.parentElement!.hidden = !!s.overlayLayout;
+      const label = input.parentElement!;
+      label.hidden = !!s.overlayLayout && layoutControls.has(key);
+      const parent = parentSwitch[key];
+      const child = !!parent && !(s.overlayLayout && layoutControls.has(parent));
+      setSettingRole(input, child ? "checkbox" : "switch");
+      label.classList.toggle("kmv-overlay-child", child);
       if (s.overlayLayout && ["highlightLowestListings", "warnUndercutListings"].includes(key))
         input.disabled = !s.cardOverlaysEnabled || !effective.showOnSaleOverlay;
       if (s.overlayLayout && ["showAuctionBidCounts", "useMedianOverlayPrice"].includes(key))
@@ -97,9 +100,8 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     if (custom) view.overlays = { enabled: enabled.checked, settings: custom };
   }
   for (const key of overlayKeys) {
-    const input = el("input");
-    input.type = "checkbox";
-    const label = el("label", parentSwitch[key] ? "kmv-overlay-child" : "", overlaySwitches[key]);
+    const input = settingInput();
+    const label = el("label", "", overlaySwitches[key]);
     label.prepend(input);
     input.addEventListener("change", () => {
       if (custom) {
@@ -123,7 +125,7 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     if (enabled.checked) custom ??= snapshotOverlays(globals());
     sync();
   });
-  controls.append(layout.host, reset);
+  controls.append(reset);
   panel.append(toggle, controls);
   sync();
   return panel;

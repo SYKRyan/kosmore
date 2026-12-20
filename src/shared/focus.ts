@@ -22,16 +22,12 @@ export const gates = {
   chase: "Chase tools",
   requests: "Show requested Full Art cards",
   alerts: "Prompt when a chase card is acquired",
-  restore: "Automatically restore focuses after fusion",
   warn: "Warn before buying packs with temporary focuses",
 };
 export type Gate = keyof typeof gates;
 export const parents: Partial<Record<Gate, Gate>> = {
-  chase: "enabled",
   requests: "chase",
   alerts: "chase",
-  restore: "enabled",
-  warn: "enabled",
 };
 export type FocusOptions = Partial<Record<Gate, boolean>> & {
   defaults?: string[];
@@ -135,6 +131,7 @@ export interface Subject {
   image?: string;
 }
 export interface Catalog {
+  scope?: "drawn-quests" | null;
   coverage?: Record<string, number>;
   generatedAt?: string;
   schemaVersion: 1;
@@ -148,6 +145,7 @@ export interface Prices {
   revision: string;
   reportDate: string;
   plainSalesOnly: true;
+  familyPools?: { familyId: string; rarity: string; total: number; questIds: string[] }[] | null;
   prices: Record<string, { sales: number; volume: number; estimated: boolean; sourceDate: string }>;
 }
 export function eligible(c: Catalog) {
@@ -207,12 +205,19 @@ export function coverage(c: Catalog, list: Chase[]) {
 }
 export function rank(
   c: Catalog,
-  rarity: string,
+  rarity: string | null,
   goal: Goal,
   current: string[],
   missing?: Set<string>,
   prices?: Prices,
 ) {
+  if (c.complete && (missing || prices)) {
+    const members = new Set(c.subjects.filter((s) => s.quests.length).map((s) => s.id));
+    if (goal === "mine" && missing && [...missing].some((id) => !members.has(id)))
+      throw Error("Quest progress and the family catalog disagree. Refresh before applying.");
+    if (goal === "profit" && prices && Object.keys(prices.prices).some((id) => !members.has(id)))
+      throw Error("Price report and catalog revisions disagree.");
+  }
   const groups = new Map(
     eligible(c).map((f) => [
       f.id,
@@ -220,35 +225,45 @@ export function rank(
     ]),
   );
   const seen = new Set<string>();
-  for (const s of c.subjects) {
-    if (s.rarity !== rarity || seen.has(s.id)) continue;
-    seen.add(s.id);
-    for (const id of new Set(s.families)) {
-      const g = groups.get(id);
+  if (goal === "profit" && !c.complete) {
+    // Use the same day's membership and prices. The drawn catalog only supplies eligibility.
+    for (const pool of prices?.familyPools ?? []) {
+      if (rarity !== null && pool.rarity !== rarity) continue;
+      const g = groups.get(pool.familyId);
       if (!g) continue;
-      g.total++;
-      if (!s.quests.length || (goal === "mine" && !missing?.has(s.id))) continue;
-      g.subjects.add(s.id);
-      const p = prices?.prices[s.id];
-      if (
-        goal === "profit" &&
-        p &&
-        p.sales > 0 &&
-        p.volume > 0 &&
-        p.sourceDate === prices?.reportDate
-      ) {
-        g.priced++;
-        g.sum += p.volume / p.sales;
-        if (p.estimated) g.estimates++;
+      // Pack goals combine the rarity pools before scoring each family once.
+      g.total += pool.total;
+      for (const id of pool.questIds) g.subjects.add(id);
+    }
+  } else {
+    for (const s of c.subjects) {
+      if ((rarity !== null && s.rarity !== rarity) || seen.has(s.id)) continue;
+      seen.add(s.id);
+      for (const id of new Set(s.families)) {
+        const g = groups.get(id);
+        if (!g) continue;
+        g.total++;
+        if (!s.quests.length || (goal === "mine" && !missing?.has(s.id))) continue;
+        g.subjects.add(s.id);
       }
     }
   }
-  const rows = [...groups.values()]
-    .filter((g) => g.subjects.size)
-    .map((g) => ({
-      ...g,
-      score: (goal === "profit" ? g.sum : g.subjects.size) / Math.sqrt(g.total),
-    }));
+  const matches = [...groups.values()].filter((g) => g.subjects.size);
+  const rows = matches.flatMap((g) => {
+    if (goal !== "profit")
+      return [{ ...g, score: g.subjects.size / (c.complete ? Math.sqrt(g.total) : 1) }];
+    for (const id of g.subjects) {
+      const p = prices?.prices[id];
+      if (!p || p.sales <= 0 || p.volume <= 0 || p.sourceDate !== prices?.reportDate) continue;
+      g.priced++;
+      g.sum += p.volume / p.sales;
+      if (p.estimated) g.estimates++;
+    }
+    if (!g.priced) return [];
+    const average = g.sum / g.priced;
+    const weight = g.subjects.size / Math.sqrt(g.total);
+    return [{ ...g, score: average * weight }];
+  });
   rows.sort(
     (a, b) =>
       b.score - a.score ||
@@ -256,7 +271,7 @@ export function rank(
       (a.id < b.id ? -1 : 1),
   );
   const picks = rows.slice(0, 3);
-  const proposed = [...new Set([...picks.map((g) => g.id), ...current])].slice(0, 3);
+  const proposed = picks.map((g) => g.id);
   const overlap =
     new Set(picks.flatMap((g) => [...g.subjects])).size <
     picks.reduce((n, g) => n + g.subjects.size, 0);
@@ -267,6 +282,6 @@ export function rank(
     complete:
       c.complete &&
       seen.size > 0 &&
-      (goal !== "profit" || rows.every((g) => g.priced === g.subjects.size)),
+      (goal !== "profit" || matches.every((g) => g.priced === g.subjects.size)),
   };
 }

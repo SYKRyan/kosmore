@@ -62,6 +62,7 @@ it("skips each matched personal auction and keeps a competing tie with its own b
   expect(summary()?.lowestListing).toEqual({ price: "9000000", bids: 4 });
   view.card.auctions.unshift({ ...first, bids: 5 });
   expect(summary()?.lowestListing).toEqual({ price: "7500000", bids: 5 });
+  expect(summary()?.lowestIsYours).toBe(false);
   view.listings = [];
   expect(summary()?.lowestListing).toEqual({ price: "7500000", bids: 5 });
 });
@@ -69,13 +70,19 @@ it("skips each matched personal auction and keeps a competing tie with its own b
 it("highlights the price only for a sole confirmed owned listing", () => {
   const view = snapshot("7500000", 3);
   const price = () => summarizeAuctions(view, view, "plain", now)?.lowestListing;
+  expect(summarizeAuctions(view, view, "plain", now)?.lowestIsYours).toBe(true);
+  expect(summarizeAuctions({ ...view, stale: true }, view, "plain", now)?.lowestIsYours).toBe(
+    false,
+  );
   expect(price()?.soleOwnListing).toBe(true);
   expect(
     summarizeAuctions({ ...view, stale: true }, view, "plain", now)?.lowestListing?.soleOwnListing,
   ).toBeUndefined();
   view.card.auctions.push({ ...view.card.auctions[0] });
   expect(price()?.soleOwnListing).toBeUndefined();
+  expect(summarizeAuctions(view, view, "plain", now)?.lowestIsYours).toBe(false);
   view.listings.push({ ...view.listings[0], id: "a".repeat(24) });
+  expect(summarizeAuctions(view, view, "plain", now)?.lowestIsYours).toBe(true);
   expect(price()?.soleOwnListing).toBeUndefined();
 });
 

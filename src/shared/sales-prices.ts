@@ -12,7 +12,7 @@ export type DiscountMode = "flat" | "percent";
 const KOSMO = 1_000_000n;
 
 // Prices and flat adjustments stay in integer millionths of a Kosmo.
-function decimalMicros(value: string): bigint | undefined {
+export function decimalMicros(value: string): bigint | undefined {
   const match = value.match(/^(-?)(\d*)(?:\.(\d{0,6}))?$/);
   if (!match || !(match[2] || match[3])) return;
   const amount = BigInt(match[2]) * KOSMO + BigInt((match[3] ?? "").padEnd(6, "0"));

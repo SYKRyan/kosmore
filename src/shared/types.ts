@@ -14,6 +14,7 @@ export interface Variant {
   fullArt: boolean;
 }
 export interface CardContext {
+  fromPackHistory?: boolean;
   subjectId: string;
   displayedOwnedMinimum?: number;
   rarity?: SaleRarity;
@@ -181,6 +182,10 @@ export interface Settings extends ViewSwitches, Placement {
   navigationHotkeysEnabled: boolean;
   hoverTooltipHotkeysEnabled: boolean;
   packOpeningsEnabled: boolean;
+  packHistoryEnabled: boolean;
+  packHistoryHotkeysEnabled: boolean;
+  packHistoryHeight: number;
+  showPackHistoryButton: boolean;
   packOpeningHotkeysEnabled: boolean;
   anyKeyDismissesFoundPack: boolean;
   autoSkipOpening: boolean;
@@ -277,11 +282,16 @@ export interface Settings extends ViewSwitches, Placement {
   stats: import("./stat-catalog").StatPreference[];
   hotkeys: import("./hotkeys").Hotkeys;
   packOpeningHotkeys: import("./hotkeys").Hotkeys<import("./hotkeys").PackOpeningId>;
+  packHistoryHotkeys: import("./hotkeys").Hotkeys<import("./hotkeys").PackHistoryId>;
   hoverTooltipHotkeys: import("./hotkeys").Hotkeys<import("./hotkeys").HoverTooltipId>;
   pinnedAlbums: Record<string, string[]>;
   pinnedAlbumHotkeys: import("./hotkeys").PinnedAlbumHotkeys;
 }
 export interface KosmoraClient {
+  questRosters?(
+    id: string,
+    signal: AbortSignal,
+  ): Promise<import("../kosmora/quests").QuestRoster[]>;
   highlightValues?(
     card: CardContext,
     fields: Set<string>,
@@ -334,7 +344,12 @@ export interface KosmoraClient {
     finish: Finish,
   ):
     | (import("./services").PriceTiming & {
-        value: { count: number; lowestListing?: AuctionPrice; until?: number };
+        value: {
+          count: number;
+          lowestListing?: AuctionPrice;
+          lowestIsYours?: boolean;
+          until?: number;
+        };
       })
     | undefined;
   peekHistory?(

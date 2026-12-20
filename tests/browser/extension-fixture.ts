@@ -234,7 +234,11 @@ export function useExtensionFixture() {
         // Each test supplies its own game inventory. Keep observations shared within
         // a test, including its other tabs, and start the next fixture cold.
         const databases = await indexedDB.databases();
-        for (const name of ["kosmore.confirmed-listings", "kosmore.pricing-collection"]) {
+        for (const name of [
+          "kosmore.confirmed-listings",
+          "kosmore.pricing-collection",
+          "kosmore.pack-history",
+        ]) {
           if (!databases.some((db) => db.name === name)) continue;
           await new Promise<void>((resolve, reject) => {
             const open = indexedDB.open(name);

@@ -1,3 +1,4 @@
+import { numberSetting, renderNumber } from "./auto-save";
 import { el } from "../content/ui";
 import type { Settings } from "../shared/types";
 
@@ -68,20 +69,11 @@ export class FriendTooltipSettings {
       info.append(label, el("p", "sub", help));
       row.append(info, input);
       this.host.append(el("div", "rule"), row);
-      input.addEventListener("input", () =>
-        change({ [field]: input.value === "" ? NaN : Number(input.value) }),
-      );
+      numberSetting(input, (value) => change({ [field]: value }));
       this.inputs.push({ field, input });
     }
   }
   render(settings: Settings) {
-    for (const { field, input } of this.inputs) input.value = String(settings[field]);
-  }
-  validate(settings: Settings) {
-    for (const [field, title, , min, max] of FRIEND_TOOLTIP_NUMBERS)
-      if (!Number.isInteger(settings[field]) || settings[field] < min || settings[field] > max) {
-        this.inputs.find((item) => item.field === field)!.input.focus();
-        return `Choose a ${title.toLowerCase()} from ${min.toLocaleString()} to ${max.toLocaleString()}.`;
-      }
+    for (const { field, input } of this.inputs) renderNumber(input, settings[field]);
   }
 }

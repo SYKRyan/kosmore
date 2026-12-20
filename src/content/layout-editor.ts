@@ -12,8 +12,8 @@ import {
   type Placement,
 } from "../shared/card-layout";
 import type { ViewOverlaySettings } from "../shared/collection-overlay-settings";
-import { button, el } from "./ui";
-import { auctionIcon, cardIcon } from "./icons";
+import { button, el, settingInput } from "./ui";
+import { auctionIcon, cardIcon, headerIcon } from "./icons";
 
 import style from "./layout-editor.css?inline";
 import illustration from "./northern-lights.svg?inline";
@@ -33,7 +33,7 @@ function badgeIcon(kind: Badge) {
       {
         forSale: "card",
         lastSale: "sale",
-        median: "history",
+        median: "median",
         historyIcon: "sale",
         quest: "quest",
         friends: "friend",
@@ -46,7 +46,7 @@ function sampleBadge(kind: Badge, attachedBids: boolean) {
     forSale: "For Sale",
     lowestListed: "$14",
     lastSale: "$18",
-    median: "Med $16",
+    median: "$16",
     bidCount: "2 bids",
     quest: "Quest",
     friends: "",
@@ -58,22 +58,16 @@ function sampleBadge(kind: Badge, attachedBids: boolean) {
   chip.title = values[kind];
   if (kind === "lowestListed" || kind === "auctionIcon")
     chip.prepend(auctionIcon(attachedBids ? 2 : undefined));
-  else if (kind !== "forSale" && kind !== "bidCount")
-    chip.prepend(kind === "median" ? cardIcon("sale") : badgeIcon(kind));
+  else if (kind !== "forSale" && kind !== "bidCount") chip.prepend(badgeIcon(kind));
   return chip;
 }
 
-function iconButton(label: string, icon: "up" | "down" | "remove", act: () => void) {
+function iconButton(label: string, icon: "up" | "down", act: () => void) {
   const control = button("", act);
   control.title = label;
   control.setAttribute("aria-label", label);
   const svg = cardIcon("check", 16);
-  svg
-    .querySelector("path")!
-    .setAttribute(
-      "d",
-      { up: "M5 15l7-7 7 7", down: "M5 9l7 7 7-7", remove: "M6 6l12 12M6 18 18 6" }[icon],
-    );
+  svg.querySelector("path")!.setAttribute("d", icon === "up" ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7");
   control.append(svg);
   return control;
 }
@@ -82,6 +76,7 @@ export function layoutEditor(
   get: () => ViewOverlaySettings,
   saved: () => ViewOverlaySettings,
   notify: () => void,
+  autoSave = false,
 ) {
   const host = el("div", "km-layout");
   host.setAttribute("aria-label", "Card layout overlays corners presets");
@@ -100,20 +95,18 @@ export function layoutEditor(
     render();
     notify();
   }
-  function move(b: Badge, c?: Corner) {
+  function move(b: Badge, c?: Corner, index?: number) {
+    if (c && index !== undefined && effectiveLayout(get()).corners[c][index] === b) return;
     change((s) => {
       const l = structuredClone(effectiveLayout(s));
       for (const k of positions) l.corners[k] = l.corners[k].filter((v) => v !== b);
       if (c) {
         selected = c;
-        l.corners[c].push(b);
+        const items = l.corners[c];
+        items.splice(index ?? items.length, 0, b);
       }
       s.overlayLayout = l;
     });
-  }
-  function drag(node: HTMLElement, b: Badge) {
-    node.draggable = true;
-    node.ondragstart = (e) => e.dataTransfer?.setData("application/x-kosmore-badge", b);
   }
   function render(reset = false) {
     if (reset) {
@@ -137,10 +130,14 @@ export function layoutEditor(
       cols = el("div", "km-columns");
     tools.append(
       el("strong", "", "Card layout"),
-      button(compare ? "Show draft" : "Compare saved", () => {
-        compare = !compare;
-        render();
-      }),
+      ...(autoSave
+        ? []
+        : [
+            button(compare ? "Show draft" : "Compare saved", () => {
+              compare = !compare;
+              render();
+            }),
+          ]),
     );
     const undo = button("Undo", () => {
       restore(history.pop()!);
@@ -148,19 +145,20 @@ export function layoutEditor(
       notify();
     });
     undo.disabled = !history.length || compare;
-    tools.append(
-      undo,
-      button("Discard draft", () => {
-        restore(saved());
-        render(true);
-        notify();
-      }),
-    );
+    tools.append(undo);
+    if (!autoSave)
+      tools.append(
+        button("Discard draft", () => {
+          restore(saved());
+          render(true);
+          notify();
+        }),
+      );
     const stage = el("div", "km-stage");
     const art = el("div", "km-art");
     art.style.backgroundImage = "url(" + JSON.stringify(illustration) + ")";
     const face = el("div", "km-face");
-    face.append(el("strong", "", "Shux"), el("small", "", "Rare  ·  No. 00042"));
+    face.append(el("strong", "", "Shux"), el("small", "", "Rare  ·  No. 42069"));
     if (Math.max(l.corners.bottomLeft.length, l.corners.bottomRight.length) > 2)
       face.classList.add("km-raised");
     art.append(face);
@@ -168,10 +166,110 @@ export function layoutEditor(
     paper.append(art);
     paper.setAttribute("role", "group");
     paper.setAttribute("aria-label", "Sample card. Select a corner");
-    stage.append(
-      paper,
-      el("span", "km-hint", "Select a corner, then choose a badge or drag one onto the card."),
+    const hint = el(
+      "div",
+      "km-hint",
+      compare
+        ? "Showing your saved layout."
+        : "Drag badges to any corner or reorder them. Tap a corner, then a badge to add or remove it.",
     );
+    const drop = el("div", "km-drop-remove", "Drop to remove");
+    drop.prepend(headerIcon("trash"));
+    hint.append(drop);
+    stage.append(paper, hint);
+    let dragging: Badge | undefined;
+    let marker: HTMLElement | undefined;
+    function clearMarker() {
+      if (marker) delete marker.dataset.insert;
+      marker = undefined;
+    }
+    function drag(node: HTMLElement, b: Badge) {
+      node.draggable = true;
+      node.ondragstart = (e) => {
+        if (node.closest(":disabled") || !e.dataTransfer) {
+          e.preventDefault();
+          return;
+        }
+        e.dataTransfer.setData("application/x-kosmore-badge", b);
+        e.dataTransfer.effectAllowed = "move";
+        dragging = b;
+        paper.dataset.dragging = "";
+        if (positions.some((c) => l.corners[c].includes(b))) hint.dataset.dragging = "";
+      };
+      node.ondragend = () => {
+        dragging = undefined;
+        clearMarker();
+        delete paper.dataset.dragging;
+        delete hint.dataset.dragging;
+        delete drop.dataset.over;
+        for (const zone of host.querySelectorAll("[data-over]")) zone.removeAttribute("data-over");
+      };
+    }
+    function acceptBadges(zone: HTMLElement, corner: Corner) {
+      // Preview chips wrap left-to-right. The list always runs top-to-bottom.
+      function insertion(e: DragEvent, badge: Badge) {
+        clearMarker();
+        const items = [...zone.querySelectorAll<HTMLElement>("[data-kind]")];
+        const from = l.corners[corner].indexOf(badge);
+        const boxes = items.map((item) => item.getBoundingClientRect());
+        const target = boxes.findIndex(
+          (r) => e.clientY < r.top || (e.clientY <= r.bottom && e.clientX <= r.right),
+        );
+        const i = target === -1 ? items.length - 1 : target;
+        if (i < 0) return 0;
+        const rect = boxes[i];
+        const horizontal = boxes.some((other) => other !== rect && other.top === rect.top);
+        const offset = horizontal
+          ? e.clientX - rect.left - rect.width / 2
+          : e.clientY - rect.top - rect.height / 2;
+        // Dropping on the middle of a badge takes its current position in either direction.
+        const after =
+          target === -1 ||
+          (e.clientY >= rect.top && (Math.abs(offset) <= 3 && from >= 0 ? from < i : offset > 0));
+        const slot = i + Number(after);
+        const index = slot - Number(from >= 0 && from < slot);
+        if (index !== from) {
+          marker = items[i];
+          marker.dataset.insert = horizontal
+            ? after
+              ? "right"
+              : "left"
+            : after
+              ? "bottom"
+              : "top";
+        }
+        return index;
+      }
+      zone.ondragover = (e) => {
+        if (!dragging || zone.matches(":disabled")) return;
+        e.preventDefault();
+        zone.dataset.over = "";
+        insertion(e, dragging);
+      };
+      zone.ondragleave = (e) => {
+        if (e.relatedTarget instanceof Node && zone.contains(e.relatedTarget)) return;
+        delete zone.dataset.over;
+        if (marker && zone.contains(marker)) clearMarker();
+      };
+      zone.ondrop = (e) => {
+        if (!dragging || zone.matches(":disabled")) return;
+        e.preventDefault();
+        delete zone.dataset.over;
+        const index = insertion(e, dragging);
+        clearMarker();
+        move(dragging, corner, index);
+      };
+    }
+    drop.ondragover = (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      drop.dataset.over = "";
+    };
+    drop.ondragleave = () => delete drop.dataset.over;
+    drop.ondrop = (e) => {
+      e.preventDefault();
+      if (dragging) move(dragging);
+    };
     const palette = el("div", "km-palette");
     const attachedBids =
       view.showAuctionBidCounts && !Object.values(l.corners).flat().includes("bidCount");
@@ -188,22 +286,7 @@ export function layoutEditor(
         "aria-label",
         corners[c] + ": " + (l.corners[c].map((b) => values[b]).join(", ") || "Empty"),
       );
-      cell.ondragover = (e) => {
-        if (!compare && !cell.matches(":disabled")) {
-          e.preventDefault();
-          cell.dataset.over = "";
-        }
-      };
-      cell.ondragleave = (e) => {
-        if (!(e.relatedTarget instanceof Node && cell.contains(e.relatedTarget)))
-          delete cell.dataset.over;
-      };
-      cell.ondrop = (e) => {
-        e.preventDefault();
-        delete cell.dataset.over;
-        const b = e.dataTransfer?.getData("application/x-kosmore-badge") as Badge;
-        if (!compare && badges.includes(b) && !cell.matches(":disabled")) move(b, c);
-      };
+      if (!compare) acceptBadges(cell, c);
       for (const b of l.corners[c]) {
         const chip = sampleBadge(b, attachedBids);
         if (!compare) drag(chip, b);
@@ -212,13 +295,20 @@ export function layoutEditor(
       paper.append(cell);
     }
     for (const b of badges) {
-      const add = button(values[b], () => move(b, selected));
       const here = l.corners[selected].includes(b);
-      add.setAttribute("aria-pressed", String(here));
-      add.disabled = compare || here;
-      add.prepend(badgeIcon(b));
-      if (!compare) drag(add, b);
-      palette.append(add);
+      const toggle = button(values[b], () => move(b, here ? undefined : selected));
+      toggle.setAttribute("aria-pressed", String(here));
+      toggle.disabled = compare;
+      toggle.prepend(badgeIcon(b));
+      if (!compare) {
+        if (here) {
+          toggle.title = "Remove " + values[b] + " from the card";
+          toggle.setAttribute("aria-description", toggle.title);
+          toggle.append(headerIcon("close"));
+        }
+        drag(toggle, b);
+      }
+      palette.append(toggle);
     }
     const actions = el("div", "km-presets");
     const original = button("Original", () =>
@@ -244,7 +334,7 @@ export function layoutEditor(
     if (!compare) choices.append(el("strong", "", "Preset"), actions);
     const heading = el("div", "km-heading");
     heading.append(
-      el("strong", "", compare ? "Saved layout" : "Place in " + corners[selected].toLowerCase()),
+      el("strong", "", compare ? "Saved layout" : "Badges for " + corners[selected].toLowerCase()),
     );
     choices.append(heading, palette);
     const ordered = l.corners[selected];
@@ -267,26 +357,31 @@ export function layoutEditor(
           }),
         ),
       );
+    const list = el("div", "km-order");
+    if (!compare) acceptBadges(list, selected);
     ordered.forEach((b, i) => {
       const row = el("div", "km-item");
       row.append(el("span", "", values[b]));
       if (!compare) {
-        const shift = (step: number) =>
-          change((s) => {
-            s.overlayLayout = structuredClone(l);
-            const items = s.overlayLayout.corners[selected];
-            items.splice(i, 1);
-            items.splice(i + step, 0, b);
-          });
+        row.dataset.kind = b;
+        drag(row, b);
+        const grip = el("i", "km-grip");
+        grip.setAttribute("aria-hidden", "true");
+        row.prepend(grip);
+        const shift = (step: number) => move(b, selected, i + step);
         const up = iconButton("Move " + values[b] + " earlier", "up", () => shift(-1));
         const down = iconButton("Move " + values[b] + " later", "down", () => shift(1));
         up.disabled = i === 0;
         down.disabled = i === ordered.length - 1;
         if (ordered.length > 1) row.append(up, down);
-        row.append(iconButton("Remove " + values[b], "remove", () => move(b)));
+        const remove = button("Remove", () => move(b), "km-remove");
+        remove.setAttribute("aria-label", "Remove " + values[b]);
+        remove.prepend(headerIcon("trash", 14));
+        row.append(remove);
       }
-      choices.append(row);
+      list.append(row);
     });
+    choices.append(list);
     cols.append(stage, choices);
     const options = el("div", "km-options"),
       seller = el("div", "km-seller");
@@ -298,16 +393,11 @@ export function layoutEditor(
       disabled = false,
     ) => {
       const row = el("label"),
-        input = el("input");
-      input.type = "checkbox";
+        input = settingInput(parent === options ? "switch" : "checkbox");
       input.checked = checked;
       input.disabled = disabled || compare;
       input.onchange = () => change((s) => update(s, input.checked));
       row.append(input, el("span", "", name));
-      if (parent === seller) {
-        input.className = "section-switch";
-        input.setAttribute("role", "switch");
-      }
       parent.append(row);
     };
     const menu = view.overlayClickMode === "contextual",
@@ -338,10 +428,10 @@ export function layoutEditor(
         "small",
         "km-hint",
         canSell
-          ? "Confirm each cancellation. Relisting opens Sell Single with your Sales Overlay tools."
+          ? "Confirm each cancellation. Relist here with your enabled Sales Overlay tools."
           : menu
             ? "Place For Sale on the card to enable seller actions."
-            : "Open a menu when you select a badge. View details on the back of the card.",
+            : "Select a badge to flip the card over and see its menu and details.",
       ),
     );
     options.append(seller);

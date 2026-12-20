@@ -19,7 +19,6 @@ import {
 import { isPopupLayoutChange, type PopupLayoutChange } from "./popup-layout";
 import { validSaleChange, validFinish, type ListedCopies, type SaleChange } from "./sale-status";
 export type Request =
-  | { requestId: string; op: "relistTools"; path?: string; accountKey?: string }
   | {
       requestId: string;
       op: "focusChoice";
@@ -28,6 +27,7 @@ export type Request =
       goal?: import("./focus").Goal;
     }
   | { requestId: string; op: "fusionCatalog" | "fusionPrices"; account: string }
+  | { requestId: string; op: "fusionChases"; account: string; ids: string[] }
   | {
       requestId: string;
       op: "listingCopiesObserved";
@@ -115,6 +115,7 @@ export type Request =
     }
   | { requestId: string; op: "friendPopupState" }
   | { requestId: string; op: "friendPopupLayout"; change: PopupLayoutChange }
+  | { requestId: string; op: "setPackHistoryHeight"; height: number }
   | { requestId: string; op: "sessions"; accountKey?: string }
   | {
       requestId: string;
@@ -151,15 +152,10 @@ export function isRequest(x: unknown): x is Request {
   const r = x as Request;
   return (
     validId(r.requestId) &&
-    ((r.op === "relistTools" &&
-      (r.path === undefined
-        ? r.accountKey === undefined
-        : /^\/market\/sell\?subject=[1-9]\d{0,17}&instance=[0-9a-f-]{36}$/i.test(r.path) &&
-          /^[a-z0-9_]{1,24}$/.test(r.accountKey ?? ""))) ||
-      (r.op === "focusChoice" &&
-        /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
-        ((typeof r.collected === "string" && r.collected.length <= 64) ||
-          ["mine", "volume", "profit"].includes(r.goal ?? ""))) ||
+    ((r.op === "focusChoice" &&
+      /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
+      ((typeof r.collected === "string" && r.collected.length <= 64) ||
+        ["mine", "volume", "profit"].includes(r.goal ?? ""))) ||
       (r.op === "listingCopiesObserved" &&
         /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
         /^[1-9]\d{0,17}$/.test(r.subjectId) &&
@@ -242,6 +238,10 @@ export function isRequest(x: unknown): x is Request {
             /^[a-z0-9_]{1,24}$/.test(r.view.account) &&
             typeof r.view.id === "string" &&
             /^[\w-]{1,80}$/.test(r.view.id)))) ||
+      (r.op === "setPackHistoryHeight" &&
+        Number.isInteger(r.height) &&
+        r.height >= 0 &&
+        r.height <= 1600) ||
       (r.op === "friendPopupLayout" &&
         isPopupLayoutChange(r.change, { minWidth: 240, minHeight: 160 })) ||
       ((r.op === "albums" || r.op === "families") &&

@@ -80,7 +80,7 @@ test("sales badges fill only their own controlled batch price fields with indepe
     ).toHaveValue("0");
     await settings.getByLabel("Last Sale price adjustment", { exact: true }).fill("-1");
     await settings.getByLabel("Lowest Listed price adjustment", { exact: true }).fill("2");
-    await settings.getByRole("button", { name: "Save", exact: true }).click();
+    await options.keyboard.press("Enter");
     await expect(settings.getByRole("status")).toContainText("Saved.");
     await first.getByRole("button", { name: /^Last Sale: \$12/ }).click();
     await expect(first.locator("input")).toHaveValue("11");
@@ -982,6 +982,10 @@ test("My Functions preserves rule drafts and stages policy dependencies until Sa
       { ignoreCase: true },
     );
     await edit.getByRole("button", { name: "Cancel", exact: true }).click();
+    await options
+      .getByRole("dialog", { name: "Unsaved changes" })
+      .getByRole("button", { name: "Discard" })
+      .click();
     const importFunction = options.waitForEvent("filechooser");
     await rule.getByRole("button", { name: "Import Function", exact: true }).click();
     await (await importFunction).setFiles(functionPath);
@@ -991,6 +995,10 @@ test("My Functions preserves rule drafts and stages policy dependencies until Sa
     await policy.getByRole("button", { name: "Export Policy" }).click();
     const path = (await (await download).path())!;
     await policy.getByRole("button", { name: "Cancel", exact: true }).click();
+    await options
+      .getByRole("dialog", { name: "Unsaved changes" })
+      .getByRole("button", { name: "Discard" })
+      .click();
     await fx.pulsarSettings({ salesPricingFunctions: [] });
     await options.reload();
     const savedFunctions = () =>
@@ -1010,6 +1018,11 @@ test("My Functions preserves rule drafts and stages policy dependencies until Sa
       await expect(policy.getByRole("heading", { name: "Import Policy" })).toBeVisible();
       expect(await savedFunctions()).toEqual([]);
       await policy.getByRole("button", { name: action, exact: true }).click();
+      if (action === "Cancel")
+        await options
+          .getByRole("dialog", { name: "Unsaved changes" })
+          .getByRole("button", { name: "Discard" })
+          .click();
       await expect(policy).toHaveCount(0);
     }
     expect(await savedFunctions()).toMatchObject([{ name: "Offer", source: "return 123;" }]);
@@ -1036,6 +1049,10 @@ test("pricing policies can be shared as files and reviewed before saving", async
     expect(download.suggestedFilename()).toBe("kosmore-Market-fallback.json");
     const path = (await download.path())!;
     await editor.getByRole("button", { name: "Cancel" }).click();
+    await options
+      .getByRole("dialog", { name: "Unsaved changes" })
+      .getByRole("button", { name: "Discard" })
+      .click();
     const importButton = options
       .locator("#sales-overlay")
       .getByRole("button", { name: "Import Policy", exact: true });
@@ -1057,6 +1074,10 @@ test("pricing policies can be shared as files and reviewed before saving", async
       editor.getByRole("button", { name: "Edit Undercut Active Listing" }),
     ).toBeVisible();
     await editor.getByRole("button", { name: "Cancel" }).click();
+    await options
+      .getByRole("dialog", { name: "Unsaved changes" })
+      .getByRole("button", { name: "Discard" })
+      .click();
     await expect(options.getByRole("button", { name: "Edit Market fallback" })).toHaveCount(0);
     await (await chooseFile()).setFiles(path);
     await editor.getByRole("tab", { name: "Minimums" }).click();
@@ -1184,6 +1205,11 @@ test("pricing editors share the Settings content area and align their detail swi
         await expect(group.locator(":scope > .expr-condition")).toHaveCount(2);
       }
       await rule.getByRole("button", { name: "Cancel" }).click();
+      if (await options.locator(".policy-leave[open]").count())
+        await options
+          .getByRole("dialog", { name: "Unsaved changes" })
+          .getByRole("button", { name: "Discard" })
+          .click();
       await policy.getByRole("tab", { name: "Minimums" }).click();
       const sections = policy.locator(".minimum-group");
       const rarity = (await sections.first().boundingBox())!,
@@ -1286,7 +1312,7 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
       scope.getByRole("button", { name: "Save", exact: true }).click();
     const cancel = (scope: typeof sales) =>
       scope.getByRole("button", { name: "Cancel", exact: true }).click();
-    const show = sales.getByRole("checkbox", { name: "Show Custom Pricing button", exact: true });
+    const show = sales.getByRole("switch", { name: "Show Custom Pricing button", exact: true });
     const defaultRow = group
       .getByRole("listitem")
       .filter({ has: options.getByText("Default", { exact: true }) });
@@ -1341,6 +1367,10 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
     await expect(rule.getByRole("switch", { name: "Stop Processing" })).not.toBeChecked();
     await rule.getByLabel("Rule name").fill("Discarded");
     await cancel(rule);
+    await options
+      .getByRole("dialog", { name: "Unsaved changes" })
+      .getByRole("button", { name: "Discard" })
+      .click();
     await expect(policy.getByRole("button", { name: "Edit Floor" })).toBeFocused();
     await save(policy);
     await expect(defaultRow).toContainText("Standard");
@@ -1360,7 +1390,6 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
     await expect(defaultRow).toContainText("Special");
     await show.uncheck();
     await expect(create).toBeDisabled();
-    await save(sales);
     await expect(sales.getByRole("status")).toContainText("Saved.");
     await options.reload();
     await expect(create).toBeDisabled();
@@ -1373,6 +1402,10 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
     await policy.getByRole("switch", { name: "Enable Floor" }).check();
     await policy.getByRole("switch", { name: "Default" }).check();
     await cancel(policy);
+    await options
+      .getByRole("dialog", { name: "Unsaved changes" })
+      .getByRole("button", { name: "Discard" })
+      .click();
     await expect(edit).toBeFocused();
     await expect(defaultRow).toContainText("Special");
     await edit.click();
@@ -1387,6 +1420,10 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
     await rulePrompt.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(policy.getByRole("button", { name: "Edit Floor" })).toHaveCount(0);
     await cancel(policy);
+    await options
+      .getByRole("dialog", { name: "Unsaved changes" })
+      .getByRole("button", { name: "Discard" })
+      .click();
     await group.getByRole("button", { name: "Edit Special" }).click();
     await policy.getByRole("button", { name: "Delete" }).click();
     const policyPrompt = options.getByRole("alertdialog", { name: "Delete policy “Special”?" });
@@ -1395,7 +1432,7 @@ test("Custom Pricing policy drafts, defaults and rule priority survive save and 
     await policy.getByRole("button", { name: "Delete" }).click();
     await policyPrompt.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(defaultRow).toContainText("Standard");
-    await cancel(sales);
+    await show.uncheck();
     await expect(defaultRow).toContainText("Standard");
     await expect(group.getByRole("button", { name: "Edit Special" })).toHaveCount(0);
     await expect(show).not.toBeChecked();

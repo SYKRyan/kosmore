@@ -576,7 +576,6 @@ test("captures remembered filters, opt-in search, popup pinning and settings man
   await expect(dialog.getByLabel("View name")).toHaveValue("Rare Mars");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await group.getByRole("button", { name: "Move up Rare Mars" }).click();
-  await group.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".kmv-pair").first()).toContainText("Rare Mars");
   await page.getByRole("button", { name: "Edit Rare Mars" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -698,13 +697,24 @@ test("editor uses named cached domains and families, native filter choices and o
   await expect(enable).not.toBeChecked();
   await expect(quest).toBeDisabled();
   const sampleCard = dialog.getByRole("group", { name: "Sample card. Select a corner" });
+  await expect(dialog.locator(".kmv-overlay-controls > .km-layout:first-child")).toBeVisible();
   await expect(sampleCard.getByRole("button", { name: /^Top left/ })).toBeDisabled();
   await enable.check();
   await expect(sampleCard.getByRole("button", { name: /^Top left/ })).toBeEnabled();
-  const warning = dialog.getByRole("checkbox", { name: "Show price warning", exact: true });
+  await expect(dialog.getByRole("checkbox", { name: "Show bid counts" })).toBeVisible();
+  await btn("Quest").click();
+  await expect(dialog.getByRole("switch", { name: "Show bid counts" })).toBeVisible();
+  await expect(sampleCard.locator('[data-kind="quest"]')).toBeVisible();
+  await btn("Quest").click();
+  await expect(sampleCard.locator('[data-kind="quest"]')).toHaveCount(0);
+  await btn("Discard draft").click();
+  await expect(dialog.getByRole("checkbox", { name: "Show bid counts" })).toBeVisible();
+  const warning = dialog.getByRole("switch", { name: "Show price warning", exact: true });
   const threshold = dialog.getByRole("spinbutton", {
     name: "Collection price warning threshold (Kosmo)",
   });
+  const highlights = dialog.getByLabel("Show Custom Highlights", { exact: true });
+  expect((await highlights.boundingBox())!.y).toBeLessThan((await warning.boundingBox())!.y);
   const warningLeft = (await warning.boundingBox())!.x;
   expect((await threshold.boundingBox())!.x).toBeGreaterThan(warningLeft + 10);
   await warning.uncheck();
@@ -756,10 +766,6 @@ test("editor uses named cached domains and families, native filter choices and o
   await status.getByRole("radio", { name: "Enabled" }).press("ArrowRight");
   await expect(status.getByRole("radio", { name: "Disabled" })).toBeChecked();
   await options.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
-  await options
-    .locator("#collection-views")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
   await expect(tab("Available")).toHaveCount(0);
   expect(familyReads).toBe(1);
 });
@@ -781,14 +787,14 @@ test("settings follow the linked account and standard parent and child controls"
   await expect(manager.getByRole("listitem")).toHaveText(/Available/);
   await expect(group.getByRole("combobox")).toHaveCount(0);
   const pageControls = group.getByLabel("Show controls on Collection");
-  const pin = group.getByRole("switch", { name: "Pin the tab bar above search" });
+  const pin = group.getByRole("checkbox", { name: "Pin the tab bar above search" });
   await pageControls.uncheck();
   await expect(pin).toBeDisabled();
-  await group.getByRole("button", { name: "Cancel", exact: true }).click();
+  await pageControls.check();
   await expect(pin).toBeEnabled();
   await group.getByLabel("Enable view hotkeys").uncheck();
   await expect(group.getByRole("radio", { name: "Collection only" })).toBeDisabled();
-  await group.getByRole("button", { name: "Cancel", exact: true }).click();
+  await group.getByLabel("Enable view hotkeys").check();
   await group.screenshot({ path: "test-results/screenshots/collection-views-settings.png" });
   const refresh = async (link: object) => {
     await options.evaluate(async (data) => {
@@ -798,10 +804,11 @@ test("settings follow the linked account and standard parent and child controls"
   };
   const row = manager.getByRole("listitem");
   const enabled = row.getByRole("switch", { name: "Enable Available" });
+  await expect(enabled).toHaveCSS("width", "40px");
   await expect(enabled).toBeChecked();
   await enabled.uncheck();
   await expect(enabled).not.toBeChecked();
-  await group.getByRole("button", { name: "Cancel", exact: true }).click();
+  await enabled.check();
   await expect(enabled).toBeChecked();
   const hotkey = row.locator(".album-name em");
   await expect(hotkey).toHaveText("Alt + J");
@@ -1032,6 +1039,9 @@ test("a Collection View can pin a highlight policy while other views follow the 
   });
   await expect(card).toHaveCSS("outline-color", "rgb(0, 102, 255)");
   await tab("Available").click();
+  // Activation saves the last view before selecting it. Wait for that write
+  // before the fixture replaces the policy list in the same storage record.
+  await expect(tab("Available")).toHaveAttribute("aria-selected", "true");
   await settings({ highlightPolicies: [red] });
   await expect(card).toHaveCSS("outline-color", "rgb(204, 0, 0)");
 });

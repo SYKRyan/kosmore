@@ -12,6 +12,7 @@ export class ApiError extends Error {
     public status = 0,
     public retryAt = 0,
     public rateLimitRequestStartedAt = 0,
+    public code?: string,
   ) {
     super(message);
     this.name = "KosmoreApiError";
@@ -222,6 +223,10 @@ export class NativeTransport {
               Accept: "application/json",
               "Content-Type": "application/json",
               "x-kosmora": "1",
+              ...(method === "POST" &&
+                path === "/auctions" && {
+                  "Idempotency-Key": "list-" + crypto.randomUUID(),
+                }),
             }
           : { Accept: "application/json" },
       // The native transport sends valid JSON for every write, including DELETE.
@@ -240,11 +245,13 @@ export class NativeTransport {
       await chrome.runtime.sendMessage({ op: "nativeLimit", until: this.blockedUntil });
     if (!r.ok) {
       measure("Failed responses");
+      const code = (data as { error?: { code?: unknown } } | null)?.error?.code;
       throw new ApiError(
-        errorMessage(r.status),
+        code === "quote_changed" ? "The listing fee changed." : errorMessage(r.status),
         r.status,
         r.status === 429 ? this.blockedUntil : 0,
         r.status === 429 ? startedAt : 0,
+        typeof code === "string" ? code : undefined,
       );
     }
     return data;

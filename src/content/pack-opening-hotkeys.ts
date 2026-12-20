@@ -22,7 +22,10 @@ const REVEALED_CARD = ".ko-card.ko-beat-shown";
 const REVEAL = ".ko-scene:not(.ko-summary-scene)";
 const SKIP = "button.ko-skip:not(.ko-later):not(.ko-talents)";
 const SKIP_WARNING = ".ko-skip-note, [data-testid='skip-note']";
+const PACKS_PATH = "/packs";
 const OPENING_PATH = "/packs/open";
+const PACK_SPREE = '.inv-head button[data-testid="t3-spree"]';
+const READY_INVENTORY_PACK = '.inv-grid a:is(.inv-pack.inv-ready, .inv-open)[href^="/packs/open?"]';
 export function nextPackButton(summary: Element) {
   return [
     ...summary.querySelectorAll<HTMLButtonElement>(".op-actions-stack > button.btn-gold.btn-lg"),
@@ -61,6 +64,13 @@ function available(element: HTMLElement): boolean {
 }
 function control(root: ParentNode, selector: string) {
   return [...root.querySelectorAll<HTMLElement>(selector)].find(available);
+}
+function nextInventoryPack() {
+  const spree = document.querySelector<HTMLButtonElement>(PACK_SPREE);
+  if (spree && available(spree)) return spree;
+  // A second press while Kosmora is opening a batch must not start a single pack.
+  if (spree?.disabled && spree.querySelector(".spinner")) return;
+  return control(document, READY_INVENTORY_PACK);
 }
 function modal() {
   const dialogs = [...document.querySelectorAll<HTMLElement>(MODAL)].filter(visible);
@@ -294,10 +304,19 @@ export class PackOpeningHotkeys {
   };
 
   private onKeyDown = (event: KeyboardEvent) => {
+    const inventory = location.pathname === PACKS_PATH;
+    if (!inventory && location.pathname !== OPENING_PATH) return;
+    if (document.querySelector("[data-kosmore-history]")) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        "[data-kosmore-history],[data-kosmore-pack-summary-status],[data-kosmore-history-nav],[data-kosmore-relist]",
+      )
+    )
+      return;
     if (this.summaryFocus?.manualSelection && event.key === "Tab") this.allowNativeFocus(event);
     const settings = this.settings();
     if (
-      location.pathname !== OPENING_PATH ||
       !settings.hotkeysEnabled ||
       !settings.packOpeningsEnabled ||
       !settings.packOpeningHotkeysEnabled ||
@@ -320,6 +339,10 @@ export class PackOpeningHotkeys {
         const binding = settings.packOpeningHotkeys[id];
         return binding && shortcutKey(binding) === key;
       })?.id;
+    if (inventory) {
+      if (action === "nextPack" && !modal()) this.activate(event, nextInventoryPack());
+      return;
+    }
     if (!action && !settings.anyKeyDismissesFoundPack) return;
 
     const dialog = modal();

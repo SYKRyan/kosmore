@@ -132,7 +132,7 @@ export class BackupSettings {
     this.cancelButton.disabled = this.busy;
     const dirty = this.actions.isDirty();
     this.dirtyNotice.textContent = dirty
-      ? "Save or cancel your unsaved settings changes before importing. Export includes saved values only."
+      ? "Finish editing or correct any unsaved settings before importing. Export includes saved values only."
       : "";
     this.applyButton.disabled =
       locked ||
@@ -255,7 +255,7 @@ export class BackupSettings {
     try {
       const now = new Date();
       const backup = createBackup(
-        await chrome.storage.local.get(null),
+        await withSettingsLock(() => chrome.storage.local.get(null)),
         chrome.runtime.getManifest().version,
         now,
       );

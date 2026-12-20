@@ -232,17 +232,9 @@ test("For Sale marks only your listings, uses the top left in albums and honors 
     });
     await expect(toggle).toBeChecked();
     await toggle.uncheck();
-    await options
-      .locator("#card-overlays")
-      .getByRole("button", { name: "Save", exact: true })
-      .click();
     await expect(label).toHaveCount(0);
     await expect(own.locator("[data-kosmore-card-overlays] .auction")).toBeVisible();
     await toggle.check();
-    await options
-      .locator("#card-overlays")
-      .getByRole("button", { name: "Save", exact: true })
-      .click();
     await expect(label).toBeVisible();
 
     await fx.page.goto(albumUrl);
@@ -363,16 +355,12 @@ test("market overlays show sale and listing prices at top right and quest before
       });
     }
     await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
-    const lastPrice = options.getByRole("switch", {
+    const lastPrice = options.getByRole("checkbox", {
         name: "Show price",
         exact: true,
       }),
-      listingPrice = options.getByRole("switch", {
+      listingPrice = options.getByRole("checkbox", {
         name: "Show lowest listed price",
-        exact: true,
-      }),
-      save = options.locator("#card-overlays").getByRole("button", {
-        name: "Save",
         exact: true,
       });
     await options.getByRole("link", { name: "Card Overlays", exact: true }).click();
@@ -396,11 +384,9 @@ test("market overlays show sale and listing prices at top right and quest before
         .getByText("Show the selected sale price beside the gavel.", { exact: true }),
     ).toBeVisible();
     await lastPrice.uncheck();
-    await save.click();
     await expect(sale.locator(".badge-price")).toHaveCount(0);
     await expect(gavel.locator(".badge-price")).toHaveText("$8");
     await listingPrice.uncheck();
-    await save.click();
     await expect(gavel.locator(".badge-price")).toHaveCount(0);
     await expect(sale).toBeVisible();
     await expect(gavel).toBeVisible();
@@ -409,13 +395,8 @@ test("market overlays show sale and listing prices at top right and quest before
     await expect(lastPrice).toBeDisabled();
     await options.getByLabel("Show active auctions icon on cards", { exact: true }).uncheck();
     await expect(listingPrice).toBeDisabled();
-    await options
-      .locator("#card-overlays")
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await options.getByLabel("Show sale history icon on cards", { exact: true }).check();
+    await options.getByLabel("Show active auctions icon on cards", { exact: true }).check();
     await expect(lastPrice).toBeEnabled();
     await expect(listingPrice).toBeEnabled();
     await expect(lastPrice).not.toBeChecked();
@@ -462,30 +443,14 @@ test("saved settings independently remove the four card overlays in existing tab
   const options = await fx.context.newPage();
   await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
   await options.getByLabel("Show sale history icon on cards", { exact: true }).uncheck();
-  await options
-    .locator("#card-overlays")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
   await expect(fx.page.locator("[data-kosmore-card-overlays] .sale")).toHaveCount(0);
   await expect(fx.page.locator("[data-kosmore-card-overlays] .auction")).toBeVisible();
   await options.getByLabel("Show active auctions icon on cards", { exact: true }).uncheck();
-  await options
-    .locator("#card-overlays")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
   await expect(fx.page.locator("[data-kosmore-card-overlays] .auction")).toHaveCount(0);
   await expect(fx.page.locator("[data-kosmore-card-overlays] .friend")).toBeVisible();
   await options.getByLabel("Show interested friends icon on cards", { exact: true }).uncheck();
-  await options
-    .locator("#card-overlays")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
   await expect(fx.page.locator("[data-kosmore-card-overlays] .quest")).toBeVisible();
   await options.getByLabel("Show quest icon on cards", { exact: true }).uncheck();
-  await options
-    .locator("#card-overlays")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
   await expect(fx.page.locator("[data-kosmore-card-overlays]")).toHaveCount(0);
   await options.close();
   expect(fx.writeRequests).toBe(0);
@@ -504,20 +469,12 @@ test("popup dimensions and dismiss delay save, cancel and apply in an open tab",
     const dismiss = options.getByLabel("Dismiss delay", { exact: true });
     await expect(width).toHaveValue("440");
     await width.fill("100");
-    await options
-      .locator("#hover-tooltip")
-      .getByRole("button", { name: "Save", exact: true })
-      .click();
-    await expect(
-      options.getByRole("region", { name: "tooltip settings", exact: true }).getByRole("status"),
-    ).toContainText("Choose a tooltip width");
+    await width.press("Enter");
+    await expect(width).toHaveAttribute("aria-invalid", "true");
     await width.fill("560");
     await height.fill("760");
     await dismiss.fill("1200");
-    await options
-      .locator("#hover-tooltip")
-      .getByRole("button", { name: "Save", exact: true })
-      .click();
+    await dismiss.blur();
     await expect(
       options.getByRole("region", { name: "tooltip settings", exact: true }).getByRole("status"),
     ).toContainText("Saved.");
@@ -528,14 +485,9 @@ test("popup dimensions and dismiss delay save, cancel and apply in an open tab",
       })
       .toEqual({ width: 560, height: 760 });
     await width.fill("600");
+    await width.press("Escape");
     await dismiss.fill("0");
-    await options
-      .locator("#hover-tooltip")
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await dismiss.press("Escape");
     await expect(width).toHaveValue("560");
     await expect(dismiss).toHaveValue("1200");
     await options.reload();

@@ -14,7 +14,7 @@ test("feature switches save immediately and disabled settings groups are read-on
     ["pinned-albums", "Enable pinned albums", "Search albums"],
     ["stat-boxes", "Enable stat boxes", "Show Min Price"],
     ["friend-tooltip", "Enable friend tooltip", "Friend hover delay"],
-    ["social-reminders", "Enable social reminders", "Show on social page"],
+    ["social-reminders", "Enable social reminders", "Keep reminders pinned on Social"],
     ["trade-reminders", "Enable trade reminders", "Show possible interest counts"],
     ["card-overlays", "Enable card overlays", "Show sale history icon on cards"],
     ["sales-overlay", "Enable sales overlay", "Show Last Sale price"],
@@ -36,8 +36,7 @@ test("feature switches save immediately and disabled settings groups are read-on
       const controls = await group.locator("fieldset").locator("input,button,select").all();
       expect(controls.length).toBeGreaterThan(0);
       for (const control of controls) await expect(control).toBeDisabled();
-      for (const button of await group.locator(".savebar button").all())
-        await expect(button).toBeDisabled();
+      await expect(group.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     };
     for (const [id, label, editable] of groups) {
       await showGroup(id);
@@ -48,7 +47,6 @@ test("feature switches save immediately and disabled settings groups are read-on
       await group.getByRole("switch", { name: label, exact: true }).check();
       await expect(group.getByLabel(editable, { exact: true })).toBeEnabled();
       await expect(group.locator(".settings-group-state")).toBeHidden();
-      await group.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(group.getByRole("switch", { name: label, exact: true })).toBeChecked();
       await group.getByRole("switch", { name: label, exact: true }).uncheck();
       await expect(group.getByRole("status")).toContainText("Saved.");
@@ -93,30 +91,23 @@ test("feature switches preserve drafts, recover from storage failures, and stay 
     await toggle.uncheck();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await expect(other.getByLabel("Enable card hover tooltips", { exact: true })).not.toBeChecked();
-    await expect(
-      other.locator("#hover-tooltip").getByRole("button", { name: "Save", exact: true }),
-    ).toBeDisabled();
+    await expect(other.getByLabel("Hover delay", { exact: true })).toBeDisabled();
     const stored = await fx.worker.evaluate(
       async () => (await chrome.storage.local.get("kosmore.settings"))["kosmore.settings"],
     );
     expect(stored).toMatchObject({
       enabled: false,
       hoverDelayMs: 100,
-      popupWidth: 440,
+      popupWidth: 720,
     });
     await toggle.check();
     await expect(options.getByLabel("Hover delay", { exact: true })).toBeEnabled();
     await expect(options.getByLabel("Hover delay", { exact: true })).toHaveValue("");
     await expect(options.getByLabel("Tooltip width", { exact: true })).toHaveValue("720");
-    await group
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await options.getByLabel("Hover delay", { exact: true }).press("Escape");
     await expect(toggle).toBeChecked();
     await expect(options.getByLabel("Hover delay", { exact: true })).toHaveValue("100");
-    await expect(options.getByLabel("Tooltip width", { exact: true })).toHaveValue("440");
+    await expect(options.getByLabel("Tooltip width", { exact: true })).toHaveValue("720");
     await options.evaluate(() => {
       const original = chrome.storage.local.set.bind(chrome.storage.local);
       let fail = true;
@@ -133,7 +124,6 @@ test("feature switches preserve drafts, recover from storage failures, and stay 
     await expect(group.getByRole("status")).toContainText("Could not save the feature switch");
     await expect(toggle).toBeChecked();
     await expect(toggle).toBeEnabled();
-    await expect(group.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     await toggle.uncheck();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await expect(toggle).not.toBeChecked();
@@ -166,7 +156,7 @@ test("queued feature switches and group saves retain every change", async () => 
       .uncheck();
     await overlays.getByRole("switch", { name: "Enable card overlays", exact: true }).uncheck();
     await sales.getByLabel("Last Sale price adjustment", { exact: true }).fill("5");
-    await sales.getByRole("button", { name: "Save", exact: true }).click();
+    await options.keyboard.press("Enter");
     await expect(
       tooltip.getByRole("switch", {
         name: "Enable card hover tooltips",
@@ -193,12 +183,7 @@ test("queued feature switches and group saves retain every change", async () => 
       cardOverlaysEnabled: false,
       salesLastSaleAdjustment: 5,
     });
-    await expect(
-      tooltip.getByRole("button", {
-        name: "Save",
-        exact: true,
-      }),
-    ).toBeDisabled();
+    await expect(tooltip.getByLabel("Hover delay", { exact: true })).toBeDisabled();
   } finally {
     await options.close();
   }
@@ -248,8 +233,6 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
     const set = async (label: string, group: string, on: boolean) => {
       await options.getByLabel(label, { exact: true }).setChecked(on);
       const section = options.getByRole("region", { name: group, exact: true });
-      if (group === "Hotkeys")
-        await section.getByRole("button", { name: "Save", exact: true }).click();
       await expect(section.getByRole("status")).toContainText("Saved.");
     };
     await set("Enable navigation hotkey", "Hotkeys", false);
@@ -279,10 +262,6 @@ test("section enable settings apply live and preserve shortcuts, stat choices an
     expect(disabled.stats).toEqual(original.stats);
     expect(disabled.pinnedAlbums).toEqual(original.pinnedAlbums);
     await options.getByLabel("Enable stat boxes", { exact: true }).check();
-    await options
-      .locator("#stat-boxes")
-      .getByRole("button", { name: "Cancel", exact: true })
-      .click();
     await expect(options.getByLabel("Enable stat boxes", { exact: true })).toBeChecked();
     await set("Enable stat boxes", "stat layout", false);
     await options.reload();
@@ -343,10 +322,6 @@ test("options discovers the real content-script session, saves ordered pins and 
   await expect(pin.locator("svg")).toBeVisible();
   await pin.click();
   await options.getByRole("button", { name: "Move up Favourites", exact: true }).click();
-  await options
-    .locator("#pinned-albums")
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
   await expect(
     options.getByRole("region", { name: "album shortcuts", exact: true }).getByRole("status"),
   ).toContainText("Saved.");
@@ -360,13 +335,7 @@ test("options discovers the real content-script session, saves ordered pins and 
   );
   expect(pins).toEqual([ALBUM_B, ALBUM_A]);
   await options.getByLabel("Hover delay", { exact: true }).fill("900");
-  await options
-    .locator("#hover-tooltip")
-    .getByRole("button", {
-      name: "Cancel",
-      exact: true,
-    })
-    .click();
+  await options.getByLabel("Hover delay", { exact: true }).press("Escape");
   await expect(options.getByLabel("Hover delay", { exact: true })).toHaveValue("100");
   await options.screenshot({ path: "test-results/screenshots/options.png" });
   await options.close();

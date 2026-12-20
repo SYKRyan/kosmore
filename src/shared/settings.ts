@@ -13,6 +13,7 @@ import {
   parseHotkeys,
   parseHoverTooltipHotkeys,
   parsePackOpeningHotkeys,
+  parsePackHistoryHotkeys,
   parsePinnedAlbumHotkeys,
 } from "./hotkeys";
 import { CARD_TOOLTIP_MIN, parsePopupPosition } from "./popup-layout";
@@ -69,6 +70,10 @@ const baseSettings = (): Settings => ({
   navigationHotkeysEnabled: true,
   hoverTooltipHotkeysEnabled: true,
   packOpeningsEnabled: true,
+  packHistoryEnabled: true,
+  packHistoryHotkeysEnabled: true,
+  packHistoryHeight: 0,
+  showPackHistoryButton: true,
   packOpeningHotkeysEnabled: false,
   anyKeyDismissesFoundPack: true,
   autoSkipOpening: false,
@@ -175,6 +180,7 @@ const baseSettings = (): Settings => ({
   stats: defaultStats(),
   hotkeys: {},
   packOpeningHotkeys: {},
+  packHistoryHotkeys: {},
   hoverTooltipHotkeys: {},
   pinnedAlbums: {},
   pinnedAlbumHotkeys: {},
@@ -227,6 +233,12 @@ export function parseSavedSettings(value: unknown): Settings {
     v.hoverTooltipHotkeys,
     d.hotkeys,
     d.packOpeningHotkeys,
+  );
+  d.packHistoryHotkeys = parsePackHistoryHotkeys(
+    v.packHistoryHotkeys,
+    d.hotkeys,
+    d.packOpeningHotkeys,
+    d.hoverTooltipHotkeys,
   );
   d.popupPosition = parsePopupPosition(v.popupPosition);
   d.friendTooltipPosition = parsePopupPosition(v.friendTooltipPosition);
@@ -296,7 +308,10 @@ export function parseSavedSettings(value: unknown): Settings {
     "navigationHotkeysEnabled",
     "hoverTooltipHotkeysEnabled",
     "packOpeningsEnabled",
+    "packHistoryEnabled",
+    "showPackHistoryButton",
     "packOpeningHotkeysEnabled",
+    "packHistoryHotkeysEnabled",
     "anyKeyDismissesFoundPack",
     "autoSkipOpening",
     "autoDismissFoundPack",
@@ -393,6 +408,7 @@ export function parseSavedSettings(value: unknown): Settings {
     ["popupWidth", CARD_TOOLTIP_MIN.minWidth, 1200],
     ["tooltipUiScale", 20, 200],
     ["popupHeight", CARD_TOOLTIP_MIN.minHeight, 1600],
+    ["packHistoryHeight", 0, 1600],
   ] as const) {
     const value = v[key];
     if (typeof value === "number" && Number.isFinite(value))
@@ -421,6 +437,7 @@ export function parseSavedSettings(value: unknown): Settings {
     d.hotkeys,
     d.packOpeningHotkeys,
     d.hoverTooltipHotkeys,
+    d.packHistoryHotkeys,
   );
   return d;
 }

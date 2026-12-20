@@ -930,7 +930,11 @@ export class Popup {
       return;
     }
     if (!this.context) return;
-    const r = this.context.anchor.getBoundingClientRect(),
+    // History rows can scroll far outside the fixed panel while still selected.
+    const anchor = this.context.fromPackHistory
+      ? (this.context.anchor.closest("[data-kosmore-history]") ?? this.context.anchor)
+      : this.context.anchor;
+    const r = anchor.getBoundingClientRect(),
       w = this.host.offsetWidth,
       h = this.host.offsetHeight;
     let left = r.right + gap;
@@ -1557,7 +1561,7 @@ export class Popup {
     const sale = salePriceSummary(history, useMedian);
     this.lastSold.setAttribute("aria-disabled", String(!sale.label));
     this.lastSold.replaceChildren(
-      cardIcon("sale"),
+      cardIcon(useMedian ? "median" : "sale"),
       el("span", "market-badge-label", sale.label ?? (useMedian ? "Median: -" : "Last Sale: -")),
     );
     if (sale.numberOne) this.lastSold.append(numberOneIcon());

@@ -308,43 +308,32 @@ test("Social popup, mobile widget, and its own settings preserve shared reminder
   try {
     await options.goto(`chrome-extension://${extensionId}/options.html#social-reminders`);
     const section = options.locator("#social-reminders");
-    const pin = section.getByRole("switch", {
+    const pin = section.getByRole("checkbox", {
       name: "Keep reminders pinned on Social",
     });
-    const profilePin = section.getByRole("switch", {
+    const profilePin = section.getByRole("checkbox", {
       name: "Keep reminders pinned on profiles",
     });
-    const showSocial = section.getByRole("checkbox", {
-      name: "Show on social page",
+    const showSocial = section.getByRole("button", {
+      name: "Remove Social",
     });
     await expect(pin).toBeChecked();
     await expect(profilePin).not.toBeChecked();
     await pin.uncheck();
-    await section
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await pin.check();
     await expect(pin).toBeChecked();
     await pin.uncheck();
-    await section
-      .getByRole("button", {
-        name: "Save",
-        exact: true,
-      })
-      .click();
     await expect(socialTrigger).toBeVisible();
     await socialTrigger.click();
     await expect(socialEditor.getByLabel("Notes", { exact: true })).toHaveValue(
       "Mobile Social draft",
     );
-    await showSocial.uncheck();
+    await showSocial.click();
     await expect(page.locator("#kosmore-social-trigger")).toHaveCount(0);
     await expect(socialEditor).toHaveCount(0);
-    await expect(pin).toBeDisabled();
+    await expect(pin).toHaveCount(0);
     await expect(profilePin).toBeEnabled();
-    await showSocial.check();
+    await section.getByLabel("Add location").selectOption({ label: "Social" });
     await expect(socialTrigger).toBeVisible();
     expect(
       await worker.evaluate(async (key) => (await chrome.storage.local.get(key))[key], key),
@@ -448,22 +437,16 @@ test("master and page visibility apply live and retain pin preferences and notes
     const master = section.getByRole("switch", {
       name: "Enable social reminders",
     });
-    const showSocial = section.getByRole("checkbox", {
-      name: "Show on social page",
+    const showSocial = section.getByRole("button", {
+      name: "Remove Social",
     });
-    const showProfile = section.getByRole("checkbox", {
-      name: "Show on profile page",
+    const showProfile = section.getByRole("button", {
+      name: "Remove User Profiles",
     });
-    const pin = section.getByRole("switch", {
+    const pin = section.getByRole("checkbox", {
       name: "Keep reminders pinned on profiles",
     });
     await pin.check();
-    await section
-      .getByRole("button", {
-        name: "Save",
-        exact: true,
-      })
-      .click();
     await expect(section.getByRole("status")).toContainText("Saved.");
     const socialMaster = options.getByRole("switch", { name: "Enable Social", exact: true });
     await socialMaster.uncheck();
@@ -487,24 +470,23 @@ test("master and page visibility apply live and retain pin preferences and notes
     await master.check();
     await expect(editor()).toBeVisible();
     await expect(socialTrigger).toBeVisible();
-    await showProfile.uncheck();
+    await showProfile.click();
     await expect(page.locator("#kosmore-profile-trigger")).toHaveCount(0);
     await expect(editor()).toHaveCount(0);
     await options.reload();
-    await expect(showProfile).not.toBeChecked();
-    await expect(pin).toBeChecked();
-    await expect(pin).toBeDisabled();
-    await expect(showSocial).toBeChecked();
+    await expect(showProfile).toHaveCount(0);
+    await expect(pin).toHaveCount(0);
+    await expect(showSocial).toBeVisible();
     await master.uncheck();
     await expect(socialTrigger).toHaveCount(0);
     await master.check();
     await expect(socialTrigger).toBeVisible();
-    await expect(showProfile).not.toBeChecked();
+    await expect(showProfile).toHaveCount(0);
     await expect(editor()).toHaveCount(0);
     expect(
       await worker.evaluate(async (key) => (await chrome.storage.local.get(key))[key], key),
     ).toMatchObject({ notes: "Bring a gift 🌌\nPrivate profile note" });
-    await showProfile.check();
+    await section.getByLabel("Add location").selectOption({ label: "User Profiles" });
     await expect(section.getByRole("status")).toContainText("Saved.");
     await expect(editor()).toBeVisible();
     await expect(pin).toBeEnabled();

@@ -1,4 +1,4 @@
-import { el } from "../content/ui";
+import { el, settingInput } from "../content/ui";
 
 export function appendCheckboxSetting(
   host: HTMLElement,
@@ -6,15 +6,13 @@ export function appendCheckboxSetting(
   label: string,
   hint: string,
   update: (checked: boolean) => void,
-  role: "checkbox" | "switch" = "checkbox",
+  role: "checkbox" | "switch" = "switch",
   divider = true,
 ) {
   const row = el("div", "row"),
-    input = el("input", role === "switch" ? "section-switch" : ""),
+    input = settingInput(role),
     text = el("label", "label settings-toggle", label);
-  input.type = "checkbox";
   input.id = id;
-  if (role === "switch") input.setAttribute("role", role);
   text.prepend(input);
   row.append(text);
   if (hint) row.append(el("span", "hint", hint));

@@ -27,9 +27,9 @@ Choose **New Policy** to start from scratch, or use the **Duplicate** icon besid
 
 ## Custom Highlights
 
-To try highlights on your Collection, open **Settings → Card Overlays**. Enable **Card Overlays**, **Show Custom Highlights**, and **Highlight cards in Collection**, leave **Use default policy** selected, and save the section. The first-use **Example Policy** gives shiny cards a turquoise glow (`#42EFDC`). The master highlight switch and all three location switches start off.
+To try highlights on your Collection, open **Settings → Card Overlays**. Enable **Card Overlays** and **Show Custom Highlights**. Under **Highlight In**, choose **Collection** from **Add location** and leave **Use default policy** selected. The first-use **Example Policy** gives shiny cards a turquoise glow (`#42EFDC`). Highlights start off with an empty location list.
 
-Albums and Pack Openings each have their own switch and policy selector. Pack highlights appear on recap cards and require **Pack Openings** to be enabled. **Use default policy** follows changes to the default. If you disable or delete a location’s chosen policy, that location falls back to the enabled default. A saved Collection View can choose a different policy in its **Card Overlays** override.
+You can also add Albums, Pack Openings, Fusion Preview, and Fusion Results. Each row has its own policy selector. Removing a location keeps its selection for next time. Pack highlights appear on recap cards and require **Pack Openings** to be enabled. **Use default policy** follows changes to the default. If you disable or delete a location’s chosen policy, that location falls back to the enabled default. A saved Collection View can choose a different policy in its **Card Overlays** override.
 
 Under **Highlight Policies**, duplicate the example or choose **New Policy**. Set **Default Highlight Color**, then add a rule. For example, this script highlights mythics in gold and other shiny cards in the policy color.
 

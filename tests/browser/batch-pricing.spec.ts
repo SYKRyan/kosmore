@@ -273,21 +273,20 @@ test("my last listing fills only its card, shares sale settings, and uses starti
       });
     await expect(adjust).toHaveValue("0");
     await adjust.fill("-0.123456");
-    await group.getByRole("button", { name: "Save", exact: true }).click();
+    await adjust.press("Enter");
+    await expect(group.locator(":scope > .settings-status")).toHaveText("Saved.");
     await first.getByRole("button", { name: /^My Last Listing: \$17/ }).click();
     await expect(first.locator("input")).toHaveValue("17");
     await fx.page.getByRole("button", { name: "My Last Listing", exact: true }).click();
     await expect(second.locator("input")).toHaveValue("22.876544");
-    const click = group.getByRole("switch", {
+    const click = group.getByRole("checkbox", {
       name: "Set price when My Last Listing is clicked",
       exact: true,
     });
     await click.uncheck();
     await expect(adjust).toBeDisabled();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await expect(first.locator(".price-badge.history")).toHaveAttribute("role", "img");
     await click.check();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
     await mkdir("test-results/screenshots", { recursive: true });
     await fx.page.screenshot({
       path: "test-results/screenshots/my-last-listing-batch.png",
@@ -314,10 +313,7 @@ test("my last listing fills only its card, shares sale settings, and uses starti
     );
     expect(reads).toBe(0);
     await group.getByLabel("Show My Last Listing price", { exact: true }).uncheck();
-    await group
-      .getByRole("checkbox", { name: "Show Custom Pricing button", exact: true })
-      .uncheck();
-    await group.getByRole("button", { name: "Save", exact: true }).click();
+    await group.getByRole("switch", { name: "Show Custom Pricing button", exact: true }).uncheck();
     await expect(fx.page.locator("[data-kosmore-sales-overlay]")).toHaveCount(0);
   } finally {
     await fx.page.unroute("**/api/market/listings/batch");
@@ -456,14 +452,11 @@ test("single-sale badges share settings and respect click toggles, visibility, r
   const options = await fx.context.newPage();
   try {
     await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
-    const settings = options.locator("#sales-overlay"),
-      save = settings.getByRole("button", {
-        name: "Save",
-        exact: true,
-      });
+    const settings = options.locator("#sales-overlay");
     await settings.getByLabel("Last Sale price adjustment", { exact: true }).fill("-1");
     await settings.getByLabel("Lowest Listed price adjustment", { exact: true }).fill("2");
-    await save.click();
+    await options.keyboard.press("Enter");
+    await expect(settings.locator(":scope > .settings-status")).toHaveText("Saved.");
     await fx.page.goto(`https://kosmora.io/market/sell?subject=42&instance=${COPY_A}`);
     const input = fx.page.getByTestId("sell-start"),
       widget = fx.page.locator("[data-kosmore-sales-overlay]");
@@ -493,38 +486,35 @@ test("single-sale badges share settings and respect click toggles, visibility, r
       path: "test-results/screenshots/sales-badges-single.png",
     });
     await settings.getByLabel("Last Sale price adjustment", { exact: true }).fill("-20");
-    await save.click();
+    await options.keyboard.press("Enter");
+    await expect(settings.locator(":scope > .settings-status")).toHaveText("Saved.");
     await widget.getByRole("button", { name: /^Last Sale/ }).click();
     await expect(input).toHaveValue("1");
     await expect(widget.locator("[data-kosmore-price-source]")).toContainText(
       "Starting price set to 1 Kosmo",
     );
     await settings
-      .getByRole("switch", {
+      .getByRole("checkbox", {
         name: "Set price when Last Sale is clicked",
         exact: true,
       })
       .uncheck();
     await expect(settings.getByLabel("Last Sale price adjustment", { exact: true })).toBeDisabled();
-    await save.click();
     await expect(widget.locator(".sale")).toContainText("$12");
     await expect(widget.getByRole("button", { name: /^Last Sale/ })).toHaveCount(0);
     await widget.locator(".sale").click();
     await expect(input).toHaveValue("1");
-    await settings
-      .getByRole("checkbox", { name: "Show Lowest Listed price", exact: true })
-      .uncheck();
+    await settings.getByRole("switch", { name: "Show Lowest Listed price", exact: true }).uncheck();
     await expect(
-      settings.getByRole("switch", {
+      settings.getByRole("checkbox", {
         name: "Set price when Lowest Listed is clicked",
         exact: true,
       }),
     ).toBeDisabled();
-    await save.click();
     await expect(widget.locator(".auction")).toHaveCount(0);
     await settings.getByRole("switch", { name: "Enable sales overlay", exact: true }).uncheck();
     await expect(settings).toHaveClass(/settings-group-disabled/);
-    await expect(save).toBeDisabled();
+    await expect(settings.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await expect(widget).toHaveCount(0);
     await options.reload();
     await expect(settings.getByLabel("Last Sale price adjustment", { exact: true })).toHaveValue(
@@ -564,10 +554,9 @@ test("Discount type preserves saved settings and verified sell screens omit the 
     await expect(percent).toBeChecked();
     await percent.press("ArrowLeft");
     await expect(flat).toBeChecked();
-    await sales.getByRole("button", { name: "Cancel", exact: true }).click();
+    await percent.click();
     await expect(percent).toBeChecked();
     await flat.click();
-    await sales.getByRole("button", { name: "Save", exact: true }).click();
     await expect(sales.getByRole("status")).toContainText("Saved");
     await options.reload();
     await expect(flat).toBeChecked();
@@ -591,12 +580,12 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
   try {
     await options.goto(`chrome-extension://${fx.extensionId}/options.html`);
     const settings = options.locator("#sales-overlay"),
-      quickSwitch = settings.getByRole("checkbox", {
+      quickSwitch = settings.getByRole("switch", {
         name: "Show Custom Quick Prices",
         exact: true,
       });
     await expect(quickSwitch).not.toBeChecked();
-    const discount = settings.getByRole("checkbox", {
+    const discount = settings.getByRole("switch", {
       name: "Show Discount button",
     });
     const amount = settings.getByLabel("Amount", { exact: true }),
@@ -636,6 +625,20 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
       await addPrice.click();
     }
     const firstPrice = quick.getByRole("listitem").first();
+    const secondPrice = quick.getByRole("listitem").nth(1);
+    const firstBox = (await firstPrice.boundingBox())!;
+    expect((await secondPrice.boundingBox())!.y).toBe(firstBox.y);
+    expect(firstBox.height).toBeLessThanOrEqual(48);
+    await options.setViewportSize({ width: 320, height: 820 });
+    expect((await secondPrice.boundingBox())!.y).toBeGreaterThan(
+      (await firstPrice.boundingBox())!.y,
+    );
+    expect(await quick.evaluate((group) => group.scrollWidth <= group.clientWidth)).toBe(true);
+    for (const action of await firstPrice.getByRole("button").all()) {
+      const box = (await action.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await options.setViewportSize({ width: 1440, height: 1000 });
     await expect(firstPrice.getByRole("button").first()).toHaveAccessibleName("Remove price 1");
     await expect(firstPrice.getByRole("button").first().locator("svg")).toBeVisible();
     await firstPrice.getByRole("button").first().hover();
@@ -643,7 +646,7 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     await expect(firstPrice.getByRole("button").nth(1)).toHaveAccessibleName("Move price 1 up");
     await quick.getByRole("button", { name: "Move price 2 up" }).click();
     await quick.getByRole("button", { name: "Remove price 3" }).click();
-    await settings.getByRole("checkbox", { name: "Use Custom Rarity Minimums" }).check();
+    await settings.getByRole("switch", { name: "Use Custom Rarity Minimums" }).check();
     const minimums = settings.getByRole("group", {
       name: "Use Custom Rarity Minimums",
     });
@@ -653,11 +656,10 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     const epic = minimums.getByLabel("Epic", { exact: true });
     await expect(epic).toHaveValue("20");
     await epic.fill("19");
-    const save = settings.getByRole("button", { name: "Save", exact: true });
-    await save.click();
-    await expect(settings.getByRole("status")).toContainText("Epic minimum of at least 20");
+    await epic.blur();
+    await expect(epic).toHaveAttribute("aria-invalid", "true");
     await epic.fill("40");
-    await save.click();
+    await epic.press("Enter");
     await expect(settings.getByRole("status")).toContainText("Saved");
     await fx.page.goto("https://kosmora.io/market/sell/batch?s=42.v,46.f");
     const row = fx.page.locator(".bsell-row").first(),
@@ -701,7 +703,7 @@ test("Quick Prices retain their order and nodes through refreshes, and rarity wa
     await prices.first().evaluate((node) => node.setAttribute("data-test-original", ""));
     await expect(refresh).toHaveCount(0);
     await settings.getByLabel("Last Sale price adjustment", { exact: true }).fill("-1");
-    await save.click();
+    await options.keyboard.press("Enter");
     await expect(settings.getByRole("status")).toContainText("Saved");
     await expect(prices.first()).toHaveAttribute("data-test-original", "");
     const rowWarning = overlay.locator('[data-kosmore-sales-warning="row"]');

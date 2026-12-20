@@ -1,4 +1,4 @@
-import { el } from "../content/ui";
+import { el, settingInput } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
 import { statBox } from "../content/stat-box";
 import { STAT_CATALOG, visibleStats, type StatPreference } from "../shared/stat-catalog";
@@ -32,9 +32,8 @@ export class StatSettings {
         const definition = STAT_CATALOG.find((d) => d.id === preference.id)!;
         const row = el("li", "stat-choice"),
           label = el("label", "label"),
-          check = el("input"),
+          check = settingInput(),
           info = el("span", "stat-info");
-        check.type = "checkbox";
         check.checked = preference.enabled;
         check.dataset.control = `show-${definition.id}`;
         check.setAttribute("aria-label", `Show ${definition.label}`);

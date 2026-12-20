@@ -9,12 +9,11 @@ import {
   type TooltipSwitch,
 } from "../shared/collection-tooltip-settings";
 import type { Settings } from "../shared/types";
-import { button, el } from "./ui";
+import { button, el, settingInput } from "./ui";
 
 export function collectionTooltipEditor(view: CollectionView, globals: () => Settings) {
   const panel = el("div", "kmv-overlay-panel");
-  const enabled = el("input");
-  enabled.type = "checkbox";
+  const enabled = settingInput();
   enabled.checked = view.tooltip?.enabled ?? false;
   const toggle = el("label", "", "Override hover tooltip settings for this view");
   toggle.prepend(enabled);
@@ -41,13 +40,10 @@ export function collectionTooltipEditor(view: CollectionView, globals: () => Set
     if (custom) view.tooltip = { enabled: enabled.checked, settings: custom };
   }
   for (const key of tooltipSwitchKeys) {
-    const input = el("input");
-    input.type = "checkbox";
-    const label = el(
-      "label",
-      key === "applyCloseBehaviorToPinnedTooltips" ? "kmv-overlay-child" : "",
-      tooltipSwitches[key],
-    );
+    const child =
+      key === "applyCloseBehaviorToPinnedTooltips" || key === "lockTooltipToBrowserZoom";
+    const input = settingInput(child ? "checkbox" : "switch");
+    const label = el("label", child ? "kmv-overlay-child" : "", tooltipSwitches[key]);
     label.prepend(input);
     switches.set(key, input);
     input.addEventListener("change", () => {

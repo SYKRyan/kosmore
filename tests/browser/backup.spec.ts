@@ -132,7 +132,7 @@ test("backup exports saved values and restores all accounts in a fresh browser w
     if (request.url().startsWith("https://kosmora.io/")) network++;
   };
   context.on("request", count);
-  // A draft is deliberately different from the saved backup.
+  // Export waits for the edit committed when the field loses focus.
   await options.getByLabel("Tooltip width", { exact: true }).fill("720");
   const downloading = options.waitForEvent("download");
   await options.getByRole("button", { name: "Export backup", exact: true }).click();
@@ -140,7 +140,7 @@ test("backup exports saved values and restores all accounts in a fresh browser w
   expect(download.suggestedFilename()).toMatch(/^KosMore-backup-\d{4}-\d{2}-\d{2}-\d{6}\.json$/);
   const contents = await readFile((await download.path())!, "utf8"),
     exported = JSON.parse(contents);
-  expect(exported.settings.popupWidth).toBe(560);
+  expect(exported.settings.popupWidth).toBe(720);
   expect(exported.friendReminders).toHaveLength(2);
   expect(exported.cardNotes).toHaveLength(2);
   expect(contents).toContain("Private gift ideas");
@@ -168,6 +168,7 @@ test("backup exports saved values and restores all accounts in a fresh browser w
     await expect(backup.getByRole("status")).toContainText("Backup imported");
     const data = await snapshot(target.background);
     const expected = parseSettings(sourceValues()[SETTINGS_KEY]);
+    expected.popupWidth = 720;
     // Merge retains the fresh destination's first-use example after the imported default.
     expected.salesPricingPolicies.push({ ...defaults().salesPricingPolicies[0], isDefault: false });
     expect(data).toEqual({
@@ -180,10 +181,10 @@ test("backup exports saved values and restores all accounts in a fresh browser w
         async () => (await chrome.storage.session.get("kosmore.popup.888"))["kosmore.popup.888"],
       ),
     ).toEqual({ pinned: true });
-    await expect(destination.getByLabel("Tooltip width", { exact: true })).toHaveValue("560");
+    await expect(destination.getByLabel("Tooltip width", { exact: true })).toHaveValue("720");
     await destination.reload();
     await expect(destination.getByRole("button", { name: "Edit Standard" })).toBeVisible();
-    await expect(destination.getByLabel("Tooltip width", { exact: true })).toHaveValue("560");
+    await expect(destination.getByLabel("Tooltip width", { exact: true })).toHaveValue("720");
     expect(network).toBe(0);
   } finally {
     context.off("request", count);
@@ -218,7 +219,7 @@ test("Policy Save alone persists a new policy across an extension reload and exp
       : []),
     { name: "Overnight", isDefault: true, rules: [{ name: "Floor", enabled: false }] },
   ]);
-  expect(backup.settings.salesLastSaleAdjustment).toBe(-1.25);
+  expect(backup.settings.salesLastSaleAdjustment).toBe(19);
   expect(backup.settings.salesPricingFunctions).toMatchObject([
     { name: "FloorPrice", source: "return 12;" },
   ]);
@@ -236,6 +237,83 @@ test("Policy Save alone persists a new policy across an extension reload and exp
     salesPricingFunctions: backup.settings.salesPricingFunctions,
   });
 });
+
+for (const mode of ["merge", "replace"]) {
+  test(`existing backups populate location lists and retain per-location options on ${mode}`, async () => {
+    const legacy = createBackup(sourceValues(), "2.5.23");
+    const policy = defaults().highlightPolicies[0];
+    Object.assign(legacy.settings, {
+      disableCardOverlaysInPulsar: true,
+      disableHoverTooltipInVortex: true,
+      showCustomHighlights: true,
+      collectionShowHighlights: true,
+      collectionHighlightPolicy: policy.id,
+      albumsShowPriceWarning: true,
+      albumsWarningThreshold: 17.125,
+      albumsWarningOmitMythic: true,
+      socialRemindersEnabled: false,
+      socialRemindersPinned: true,
+    });
+    const backup = options.locator("#backup-restore");
+    await choose(options, serializeBackup(legacy));
+    if (mode === "replace") {
+      await backup.getByLabel("Import mode", { exact: true }).selectOption(mode);
+      await backup
+        .getByLabel("Replace all saved KosMore settings and notes with this backup.")
+        .check();
+    }
+    await backup.getByRole("button", { name: "Import backup", exact: true }).click();
+    await expect(backup.getByRole("status")).toContainText("Backup imported");
+    const cards = options.locator("#card-overlays");
+    const exclusions = cards.getByRole("group", { name: "Disable In" });
+    const highlights = cards.getByRole("group", { name: "Highlight In" });
+    const warnings = cards.getByRole("group", { name: "Warn In" });
+    await expect(exclusions.getByRole("listitem")).toHaveCount(1);
+    await expect(exclusions.getByRole("button", { name: "Remove Pulsar" })).toBeVisible();
+    await expect(exclusions.locator("option")).toHaveText([
+      "Add location…",
+      "Vortex",
+      "Full Arts",
+      "User Profiles",
+      "Tomes",
+    ]);
+    await expect(
+      options.locator("#hover-tooltip").getByRole("button", { name: "Remove Vortex" }),
+    ).toBeVisible();
+    const selection = highlights.getByLabel("Collection policy");
+    const threshold = warnings.getByLabel("Albums threshold");
+    await expect(selection).toHaveValue(policy.id);
+    await expect(threshold).toHaveValue("17.125");
+    await expect(warnings.getByLabel("Exclude Mythics")).toBeChecked();
+    await highlights.getByRole("button", { name: "Remove Collection" }).click();
+    await expect(selection).toHaveCount(0);
+    await threshold.fill("-1");
+    await warnings.getByRole("button", { name: "Remove Albums" }).click();
+    await expect(threshold).toHaveCount(0);
+    await expect(options.locator(".settings-progress")).toBeHidden();
+    await options.reload();
+    await highlights.getByLabel("Add location").selectOption({ label: "Collection" });
+    await warnings.getByLabel("Add location").selectOption({ label: "Albums" });
+    await expect(selection).toHaveValue(policy.id);
+    await expect(threshold).toHaveValue("17.125");
+    await expect(warnings.getByLabel("Exclude Mythics")).toBeChecked();
+    const social = options.locator("#social-reminders");
+    await social.getByLabel("Add location").selectOption({ label: "Social" });
+    await expect(social.getByLabel("Keep reminders pinned on Social")).toBeChecked();
+    await expect(options.locator(".settings-progress")).toBeHidden();
+    expect((await snapshot())[SETTINGS_KEY]).toMatchObject({
+      disableCardOverlaysInPulsar: true,
+      disableHoverTooltipInVortex: true,
+      collectionShowHighlights: true,
+      collectionHighlightPolicy: policy.id,
+      albumsShowPriceWarning: true,
+      albumsWarningThreshold: 17.125,
+      albumsWarningOmitMythic: true,
+      socialRemindersEnabled: true,
+      socialRemindersPinned: true,
+    });
+  });
+}
 
 test("backup merge retains destination-only notes while replace previews removals and requires confirmation", async () => {
   const existing = {
@@ -282,13 +360,14 @@ test("backup preview and cancellation preserve unsaved settings, and invalid fil
     width = options.getByLabel("Tooltip width", { exact: true });
   const imported = createBackup(sourceValues(), "0.2.2");
   imported.settings.popupWidth = 620;
-  await width.fill("720");
+  await width.fill("100");
+  await width.blur();
   const backup = options.locator("#backup-restore");
   await choose(options, serializeBackup(imported));
   await expect(backup.getByRole("button", { name: "Import backup", exact: true })).toBeDisabled();
-  await expect(backup.getByText(/Save or cancel your unsaved settings/)).toBeVisible();
+  await expect(backup.getByText(/Finish editing or correct/)).toBeVisible();
   await backup.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(width).toHaveValue("720");
+  await expect(width).toHaveValue("100");
   expect(await snapshot()).toEqual(before);
   await backup.getByLabel("Choose a backup JSON file", { exact: true }).setInputFiles({
     name: "bad.json",
@@ -298,13 +377,7 @@ test("backup preview and cancellation preserve unsaved settings, and invalid fil
   await expect(backup.getByRole("status")).toContainText("not valid JSON");
   expect(await snapshot()).toEqual(before);
   await choose(options, serializeBackup(imported));
-  await options
-    .locator("#hover-tooltip")
-    .getByRole("button", {
-      name: "Cancel",
-      exact: true,
-    })
-    .click();
+  await width.press("Escape");
   await expect(backup.getByRole("button", { name: "Import backup", exact: true })).toBeEnabled();
   await backup.getByRole("button", { name: "Import backup", exact: true }).click();
   await expect(backup.getByRole("status")).toContainText("Backup imported");

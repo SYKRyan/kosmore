@@ -1,3 +1,4 @@
+import { numberSetting, renderNumber } from "./auto-save";
 import { el } from "../content/ui";
 import { tooltipScale } from "../shared/popup-layout";
 import type { Settings } from "../shared/types";
@@ -32,9 +33,8 @@ export function tooltipScaleControls(
   row.append(info, field);
   const lockRow = el("div", "row settings-subsetting");
   const lockLabel = el("label", "label settings-toggle", "Lock to browser zoom");
-  const lock = el("input", "section-switch");
+  const lock = el("input");
   lock.type = "checkbox";
-  lock.setAttribute("role", "switch");
   lockLabel.prepend(lock);
   const hint = el(
     "span",
@@ -72,15 +72,16 @@ export function tooltipScaleControls(
   function render() {
     const draft = settings();
     lock.checked = draft[lockKey];
-    input.value = String(sharedPercent ? sharedPercent() : draft.tooltipUiScale);
+    renderNumber(input, sharedPercent ? sharedPercent() : draft.tooltipUiScale);
     renderPreview();
     updateZoom();
   }
-  if (!sharedPercent)
-    input.addEventListener("input", () => {
-      settings().tooltipUiScale = input.valueAsNumber;
-      renderPreview();
+  if (!sharedPercent) {
+    numberSetting(input, (value) => {
+      settings().tooltipUiScale = value;
     });
+    input.addEventListener("input", renderPreview);
+  }
   lock.addEventListener("change", () => {
     settings()[lockKey] = lock.checked;
     renderPreview();
@@ -90,11 +91,5 @@ export function tooltipScaleControls(
   chrome.tabs.onActivated.addListener(updateZoom);
   chrome.tabs.onRemoved.addListener(updateZoom);
   window.addEventListener("focus", updateZoom);
-  function validate() {
-    if (!Number.isInteger(settings().tooltipUiScale) || !input.validity.valid) {
-      input.focus();
-      return "Choose a whole-number UI Scale from 20% to 200%.";
-    }
-  }
-  return { render, validate };
+  return { render };
 }

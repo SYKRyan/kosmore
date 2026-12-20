@@ -223,14 +223,13 @@ for (const [name, switches] of [
     try {
       await tab.goto(`chrome-extension://${fx.extensionId}/options.html#pack-openings`);
       const behavior = tab.locator("#pack-openings");
-      const autoSkip = behavior.getByRole("checkbox", { name: "Auto-skip on next pack" });
-      const autoDismiss = behavior.getByRole("checkbox", { name: "Auto-dismiss found pack" });
+      const autoSkip = behavior.getByRole("switch", { name: "Auto-skip on next pack" });
+      const autoDismiss = behavior.getByRole("switch", { name: "Auto-dismiss found pack" });
       await expect(
-        behavior.getByRole("checkbox", { name: "Any key dismisses found pack" }),
+        behavior.getByRole("switch", { name: "Any key dismisses found pack" }),
       ).toBeDisabled();
       await autoSkip.check();
       await autoDismiss.check();
-      await behavior.getByRole("button", { name: "Save" }).click();
       await expect(behavior.getByRole("status")).toContainText("Saved");
       await tab.reload();
       await expect(autoSkip).toBeChecked();
@@ -397,6 +396,75 @@ test("pack hotkeys dismiss found packs with an unassigned key by default", async
   await expect(fx.page.locator(".ko-drop")).toHaveCount(0);
   await expect(fx.page.locator("body")).toHaveAttribute("data-dismiss", "2");
   await expect(fx.page).toHaveURL(url);
+});
+
+test("Next Pack prefers the Packs header Spree and otherwise opens the first ready pack", async () => {
+  await fx.pulsarSettings({
+    packOpeningHotkeysEnabled: true,
+    packOpeningHotkeys: fx.shortcutBindings({ nextPack: "KeyN", nextCard: "KeyC" }),
+  });
+  const page = fx.page;
+  await page.route("https://kosmora.io/packs", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<main>
+        <input><dialog>Confirm</dialog>
+        <div class="inv-head"><button id="spree" data-testid="t3-spree">Open 10</button></div>
+        <button id="other" data-testid="t3-spree">Pack Spree</button>
+        <ul class="inv-grid">
+          <li><div class="inv-pack inv-crafting">On its way</div></li>
+          <li hidden><a class="inv-pack inv-ready" href="/packs/open?id=hidden">Open</a></li>
+          <li class="inv-x2-slot">
+            <a class="inv-pack inv-ready" aria-hidden="true" href="/packs/open?id=first">Art</a>
+            <div class="inv-acts">
+              <a id="first" class="inv-open" href="/packs/open?id=first">Open</a>
+              <a id="double" class="inv-x2" href="/packs/open?id=first&power=double_draw">x2</a>
+            </div>
+          </li>
+          <li><a id="second" class="inv-pack inv-ready" href="/packs/open?pack=second">Open</a></li>
+        </ul>
+        <output></output>
+        <script>
+          document.addEventListener("click", event => {
+            event.preventDefault();
+            document.querySelector("output").textContent += (event.target.id || "unexpected") + " ";
+          });
+        </script>
+      </main>`,
+    }),
+  );
+  await page.goto("https://kosmora.io/packs");
+  await page.unroute("https://kosmora.io/packs");
+  await expect(page.locator("#kosmore-pack-hotkeys-style")).toHaveCount(1);
+  const clicks = page.locator("output");
+  const spree = page.locator("#spree");
+  await page.keyboard.press("c");
+  await page.keyboard.down("n");
+  await page.keyboard.down("n");
+  await page.keyboard.up("n");
+  await expect(clicks).toHaveText("spree");
+
+  await spree.evaluate((button) => {
+    button.setAttribute("disabled", "");
+    button.innerHTML = '<span class="spinner"></span>';
+  });
+  await page.keyboard.press("n");
+  await spree.evaluate((button) => (button.textContent = "Open 10"));
+  await page.keyboard.press("n");
+  await expect(clicks).toHaveText("spree first");
+
+  await spree.evaluate((button) => button.remove());
+  await page.locator("input").focus();
+  await page.keyboard.press("n");
+  await page.locator("input").blur();
+  await page.evaluate(() => document.querySelector("dialog")!.showModal());
+  await page.keyboard.press("n");
+  await page.evaluate(() => document.querySelector("dialog")!.close());
+  await page.locator(".inv-x2-slot").evaluate((row) => row.remove());
+  await page.keyboard.press("n");
+  await page.locator("#second").evaluate((link) => link.remove());
+  await page.keyboard.press("n");
+  await expect(clicks).toHaveText("spree first second");
 });
 
 test("pack hotkeys use native controls and keep card inspection on keyboard focus", async () => {
@@ -948,6 +1016,9 @@ test("settings list labels have room above their actions on phones", async () =>
     const policies = options.getByRole("group", { name: "Pricing Policies", exact: true });
     const policy = policies.locator(".stat-choice").first();
     await expect(policy).toBeVisible();
+    await expect(
+      options.getByRole("switch", { name: "Show Min Price", exact: true }),
+    ).toBeVisible();
     for (const width of [320, 390, 600, 1440]) {
       await options.setViewportSize({ width, height: 844 });
       for (const row of [policy, options.locator(".stat-settings .stat-choice").first()]) {
@@ -1085,27 +1156,21 @@ test("settings groups are ordered with separate account controls and a fixed anc
     ).not.toBeChecked();
     await expect(
       options.locator(".settings-group-heading").getByRole("switch", { includeHidden: true }),
-    ).toHaveCount(16);
-    for (const [name, id] of [
-      ["Show on social page", "socialRemindersEnabled"],
-      ["Show on profile page", "profileRemindersEnabled"],
-    ]) {
-      const checkbox = options.getByRole("checkbox", { name, exact: true });
-      await expect(checkbox).toBeChecked();
-      await expect(checkbox).toHaveAttribute("id", id);
-    }
+    ).toHaveCount(17);
+    for (const name of ["Keep reminders pinned on Social", "Keep reminders pinned on profiles"])
+      await expect(options.getByRole("checkbox", { name, exact: true })).toBeVisible();
     for (const name of [
       "Show Last Sale price",
       "Show Lowest Listed price",
       "Close Unpinned Tooltips When Added to Album",
     ])
-      await expect(options.getByRole("checkbox", { name, exact: true })).toBeVisible();
+      await expect(options.getByRole("switch", { name, exact: true })).toBeVisible();
     for (const name of [
       "Set price when Last Sale is clicked",
       "Set price when Lowest Listed is clicked",
       "Also Close Pinned Tooltips",
     ])
-      await expect(options.getByRole("switch", { name, exact: true })).toBeVisible();
+      await expect(options.getByRole("checkbox", { name, exact: true })).toBeVisible();
     const checkSwitchLayout = async () => {
       for (const input of await options
         .locator(".settings-group-heading")
@@ -1142,7 +1207,6 @@ test("settings groups are ordered with separate account controls and a fixed anc
           const selector = section
             .querySelector(":scope > .settings-tabs")
             ?.getBoundingClientRect();
-          const save = section.querySelector(":scope > .savebar")?.getBoundingClientRect();
           const masterSwitch = section
             .querySelector(":scope > .settings-group-heading > input")
             ?.getBoundingClientRect();
@@ -1154,7 +1218,6 @@ test("settings groups are ordered with separate account controls and a fixed anc
               body.left - headingLeft,
               ...(selector ? [selector.left - body.left, selector.right - body.right] : []),
               body.left - panel.left - (panel.right - body.right),
-              ...(save ? [save.left - body.left, save.right - body.right] : []),
               ...(masterSwitch ? [masterSwitch.right - body.right] : []),
               ...[...controls].map((control) => control.getBoundingClientRect().left - body.left),
             ],
@@ -1166,9 +1229,8 @@ test("settings groups are ordered with separate account controls and a fixed anc
         .locator("#card-overlays > .settings-group-content")
         .boundingBox();
       const threshold = await options.locator("#fusion-warning-threshold").boundingBox();
-      expect(threshold!.x + threshold!.width).toBeCloseTo(
+      expect(threshold!.x + threshold!.width).toBeLessThanOrEqual(
         overlayContent!.x + overlayContent!.width,
-        0,
       );
       for (const { label, icon, offsets } of alignment) {
         expect(icon, label ?? undefined).toEqual({
@@ -1207,25 +1269,12 @@ test("settings groups are ordered with separate account controls and a fixed anc
       expect(salesOffsets).toHaveLength(4);
       for (const offset of salesOffsets) expect(offset).toBeLessThanOrEqual(1);
     };
-    const checkActionSizes = async () => {
-      const groups = await options.locator("#app .save-actions:visible").evaluateAll((rows) =>
-        rows.map((row) => ({
-          nested: !!row.closest(".tab-panels"),
-          sizes: [...row.children].map((button) => {
-            const { width, height } = button.getBoundingClientRect();
-            return { width, height };
-          }),
-        })),
-      );
-      const standard = groups.find(({ nested }) => !nested)!.sizes[0];
-      for (const { nested, sizes } of groups) {
-        expect(sizes[0].width).toBeLessThanOrEqual(112);
-        for (const size of sizes) expect(size).toEqual(nested ? sizes[0] : standard);
-      }
+    const checkAutoSave = async () => {
+      await expect(options.locator("#app .savebar")).toHaveCount(0);
     };
     await checkSwitchLayout();
     await checkContentAlignment();
-    await checkActionSizes();
+    await checkAutoSave();
     const packIcon = options.locator("#pack-openings h2 svg path");
     const navigationIcon = options.locator("#hotkeys h2 svg path");
     await expect(packIcon).not.toHaveAttribute("d", (await navigationIcon.getAttribute("d"))!);
@@ -1254,7 +1303,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
     await socialLink.click();
     await expect(socialLink).toHaveAttribute("aria-current", "location");
     await expect(socialIcon).toHaveCSS("color", "rgb(66, 239, 220)");
-    await options.getByRole("checkbox", { name: "Show on social page" }).focus();
+    await options.getByRole("checkbox", { name: "Keep reminders pinned on Social" }).focus();
     await options.evaluate(() => window.scrollTo(0, 0));
     await expect(socialLink).not.toHaveAttribute("aria-current", "location");
     await expect(socialIcon).toHaveCSS("color", "rgb(66, 239, 220)");
@@ -1299,7 +1348,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
         });
       await checkSwitchLayout();
       await checkContentAlignment();
-      await checkActionSizes();
+      await checkAutoSave();
       const overflowing = await options.evaluate(() =>
         [...document.querySelectorAll("#app *")]
           .filter((element) => element.getBoundingClientRect().right > innerWidth + 1)
@@ -1311,7 +1360,20 @@ test("settings groups are ordered with separate account controls and a fixed anc
       await expect(options.locator("#connected-account > h2")).toBeInViewport();
       const after = (await nav.boundingBox())!;
       expect({ x: after.x, y: after.y }).toEqual({ x: before.x, y: before.y });
+      const search = options.getByRole("searchbox", { name: "Search settings" });
+      const box = (await search.boundingBox())!;
+      if (width <= 600) {
+        await expect(search).toBeInViewport({ ratio: 1 });
+        const item = (await accountLink.boundingBox())!;
+        expect(box.y).toBeGreaterThan(after.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(item.y);
+        expect(after.y + after.height).toBe(900);
+      }
       await nav.getByRole("link", { name: "Hover Tooltip", exact: true }).click();
+      if (width <= 600) {
+        await expect(search).toBeInViewport({ ratio: 1 });
+        expect(await search.boundingBox()).toEqual(box);
+      }
       await options.screenshot({
         path: `test-results/screenshots/settings-navigation-${width}.png`,
       });

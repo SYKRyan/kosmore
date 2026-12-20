@@ -567,6 +567,7 @@ it("checks OAuth state, binds the bearer to the base URL, and clears private dat
 });
 
 it("scopes Fusion snapshots to opted-in players, shares reads and revalidates the correct UTC day", async () => {
+  database.cards.clear();
   let receive!: (
     m: unknown,
     sender: unknown,
@@ -625,6 +626,14 @@ it("scopes Fusion snapshots to opted-in players, shares reads and revalidates th
     const headers = new Headers(options?.headers);
     expect(headers.get("Authorization")).toBe("Bearer fixture");
     requests.push(url);
+    if (url.endsWith("/v1/cards/details")) {
+      const batch = JSON.parse(String(options?.body));
+      expect(batch.ids).toEqual(["42"]);
+      expect(batch.includeMyListings).toBeFalsy();
+      const row = serviceRow("42");
+      Object.assign(row.details.card, { families: [{ id: "animals.fish", name: "Fish" }] });
+      return Response.json({ cards: [row] });
+    }
     if (offline) return new Response(null, { status: 503 });
     if (headers.get("If-None-Match") === '"c1"') return new Response(null, { status: 304 });
     if (url.endsWith("/family-catalog"))
@@ -662,4 +671,38 @@ it("scopes Fusion snapshots to opted-in players, shares reads and revalidates th
   offline = true;
   expect((await send("fusionPrices")).ok).toBe(false);
   expect(requests).toHaveLength(4);
+  const chases = (account = "fixtureplayer") =>
+    new Promise<{ ok: boolean; data?: unknown }>((resolve) => {
+      expect(
+        receive(
+          { op: "fusionChases", account, ids: ["42", "42"], requestId: "chases" },
+          { id: "fixture", url: "chrome-extension://fixture/options.html#fusion" },
+          resolve,
+        ),
+      ).toBe(true);
+    });
+  expect((await chases()).ok).toBe(false);
+  storage["kosmore.settings"] = {
+    schemaVersion: 1,
+    fusionSettingsEnabled: false,
+    focusAccounts: {
+      fixtureplayer: { chase: true },
+      other: { enabled: true, chase: true },
+    },
+  };
+  expect((await chases("other")).ok).toBe(false);
+  expect(requests).toHaveLength(4);
+  const details = await chases();
+  expect(details.data).toEqual([
+    {
+      id: "42",
+      name: "Northern Lights",
+      rarity: "Legendary",
+      families: ["animals.fish"],
+      familyNames: { "animals.fish": "Fish" },
+      quests: [],
+    },
+  ]);
+  expect((await chases()).data).toEqual(details.data);
+  expect(requests.slice(4)).toEqual(["https://services.example.com/test/v1/cards/details"]);
 });

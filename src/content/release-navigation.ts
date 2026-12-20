@@ -11,6 +11,7 @@ import {
 import labelCss from "./kosmore-label.css?inline";
 import { observePage } from "./page-changes";
 import { button, el } from "./ui";
+import { mobileWidth, mobileMenu, type ExtensionItem } from "./extension-menu";
 
 // The top border of .nr-foot is the divider immediately above Help.
 const desktopAnchor = '.rail:has(a[href^="/u/"]) > .nr-foot';
@@ -18,13 +19,16 @@ const anchorSelector = [
   desktopAnchor,
   '.nv-more a[data-testid="nav-account"][href^="/u/"]',
   '.more-grid a.more-profile[href^="/u/"]',
+  ':is(.nv-more, .more-grid):not(:has([data-testid="nav-account"],.more-profile)) a[href="/invite"]',
 ].join(",");
 
 function rowSibling(anchor: Element) {
-  return anchor.matches(".nr-foot") ? anchor.previousElementSibling : anchor.nextElementSibling;
+  return anchor.matches('.nr-foot, a[href="/invite"]')
+    ? anchor.previousElementSibling
+    : anchor.nextElementSibling;
 }
 
-function navigationRow(openSettings: () => void, desktop: boolean) {
+function navigationRow(openSettings: () => void, desktop: boolean, items: ExtensionItem[]) {
   const host = el("div");
   host.dataset.kosmoreRelease = "";
   // Use the game's utility-row padding, height and icon-to-label gap.
@@ -59,14 +63,19 @@ function navigationRow(openSettings: () => void, desktop: boolean) {
   link.hidden = true;
   link.innerHTML =
     '<svg width="15" height="15" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
-  row.append(label, link);
-  root.append(style, row);
+  root.append(style);
+  const menu = desktop ? undefined : mobileMenu(root, items, label, link);
+  if (!menu) {
+    row.append(label, link);
+    root.append(row);
+  }
   return {
     host,
+    refresh: menu?.refresh,
     render(tag?: string) {
       const update =
         validReleaseTag(tag) && compareRelease(tag, chrome.runtime.getManifest().version) > 0;
-      row.classList.toggle("update", update);
+      (menu?.trigger ?? row).classList.toggle("update", update);
       link.hidden = !update;
       if (update) {
         link.href = releaseUrl(tag);
@@ -77,17 +86,18 @@ function navigationRow(openSettings: () => void, desktop: boolean) {
   };
 }
 
-export function startReleaseNavigation(openSettings: () => void) {
+export function startReleaseNavigation(openSettings: () => void, items: ExtensionItem[] = []) {
+  const mobile = matchMedia(mobileWidth);
   // The More menu starts with the profile card. Share its grid cell so the
   // controls sit inside the card visually while remaining independent links.
   const railStyle = el(
     "style",
     "",
     `
-    @media (width < 1024px) {
+    @media ${mobileWidth} {
       :is(.nv-more > a[data-testid="nav-account"], .more-grid > a.more-profile):has(+ [data-kosmore-release]) {
         grid-area:1 / 1 / 2 / -1;
-        padding-inline-end:112px;
+        padding-inline-end:64px;
       }
       :is(.nv-more > a[data-testid="nav-account"], .more-grid > a.more-profile) + [data-kosmore-release] {
         grid-area:1 / 1 / 2 / -1;
@@ -129,20 +139,29 @@ export function startReleaseNavigation(openSettings: () => void) {
   function mount() {
     const hadRows = rows.size > 0;
     for (const [anchor, row] of rows) {
-      if (anchor.isConnected && anchor.matches(anchorSelector)) continue;
+      if (
+        anchor.isConnected &&
+        anchor.matches(anchorSelector) &&
+        (mobile.matches || anchor.matches(".nr-foot"))
+      )
+        continue;
       row.host.remove();
       rows.delete(anchor);
     }
     for (const anchor of document.querySelectorAll(anchorSelector)) {
-      const desktop = anchor.matches(".nr-foot");
+      const desktop = !mobile.matches;
+      if (desktop && !anchor.matches(".nr-foot")) continue;
       let row = rows.get(anchor);
       if (!row) {
-        row = navigationRow(openSettings, desktop);
+        row = navigationRow(openSettings, desktop, items);
         row.render(state.tag);
         rows.set(anchor, row);
       }
       if (rowSibling(anchor) !== row.host)
-        anchor.insertAdjacentElement(desktop ? "beforebegin" : "afterend", row.host);
+        anchor.insertAdjacentElement(
+          anchor.matches('.nr-foot, a[href="/invite"]') ? "beforebegin" : "afterend",
+          row.host,
+        );
     }
     if (hadRows !== rows.size > 0) schedule();
   }
@@ -168,9 +187,16 @@ export function startReleaseNavigation(openSettings: () => void) {
     )
       mount();
   });
+  const resize = () => {
+    for (const row of rows.values()) row.host.remove();
+    rows.clear();
+    mount();
+  };
+  mobile.addEventListener("change", resize);
   document.addEventListener("visibilitychange", schedule);
   mount();
-  return () => {
+  const stop = () => {
+    mobile.removeEventListener("change", resize);
     railStyle.remove();
     unobserve();
     unwatch();
@@ -179,4 +205,9 @@ export function startReleaseNavigation(openSettings: () => void) {
     for (const row of rows.values()) row.host.remove();
     rows.clear();
   };
+  return Object.assign(stop, {
+    refresh: () => {
+      for (const row of rows.values()) row.refresh?.();
+    },
+  });
 }

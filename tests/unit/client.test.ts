@@ -1,13 +1,101 @@
 import { afterEach, it, expect, vi } from "vitest";
 import { GameClient } from "../../src/kosmora/client";
+import type { Candidate } from "../../src/kosmora/overlay-listings";
 import { pricingValues } from "../../src/shared/pricing-card";
 import { defaults } from "../../src/shared/settings";
 import { ALBUM_FRESH_MS, ALBUM_RETAIN_MS, membershipAge } from "../../src/shared/album-cache";
-import { ALBUM_A, COPY_A, COPY_B, OPENING, albums, card, me, opening } from "../fixtures/data";
+import {
+  ALBUM_A,
+  ALBUM_B,
+  COPY_A,
+  COPY_B,
+  OPENING,
+  albums,
+  card,
+  me,
+  opening,
+} from "../fixtures/data";
 import { serviceDetails } from "../fixtures/services";
 import { parseServicesCard } from "../../src/shared/services";
 import type { CardContext } from "../../src/shared/types";
 afterEach(() => vi.unstubAllGlobals());
+const canceledListing: Candidate = {
+  id: ALBUM_A,
+  subjectId: "42",
+  copyId: COPY_A,
+  group: "selling",
+  finish: "plain",
+  state: "open",
+  startPrice: "17000000",
+  endsAt: "2026-11-06T16:15:30.000Z",
+};
+const offer = { startPrice: "21250000", durationHours: 6, expectedFee: "2500000" };
+it.each([{ id: COPY_B }, { veil: true }, { state: "listed" }, { inAlbum: { id: ALBUM_A } }])(
+  "refuses to relist a changed or unavailable copy %o",
+  async (change) => {
+    const data = card();
+    const fetcher = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method).toBe("GET");
+      return Response.json(
+        path === "/api/me" ? me : { ...data, copies: [{ ...data.copies[0], ...change }] },
+      );
+    });
+    const client = new GameClient(fetcher);
+    await expect(
+      client.relist(canceledListing, "fixtureplayer", offer, new AbortController().signal),
+    ).rejects.toThrow("original copy");
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual(["/api/me", "/api/collection/42"]);
+  },
+);
+it.each([true, false])(
+  "checks a lost relist receipt without replaying the POST (listed = %s)",
+  async (listed) => {
+    let attempts = 0;
+    const client = new GameClient(async (path, init) => {
+      if (path === "/api/me") return Response.json(me);
+      if (path === "/api/collection/42") {
+        const data = card();
+        if (!attempts || !listed) return Response.json(data);
+        return Response.json({
+          ...data,
+          copies: [{ ...data.copies[0], state: "listed", auction_id: ALBUM_B }],
+        });
+      }
+      if (path === "/api/auctions/" + ALBUM_B)
+        return Response.json({
+          auction: { id: ALBUM_B, yours: true, startPrice: offer.startPrice },
+        });
+      expect(path).toBe("/api/auctions");
+      expect(init?.method).toBe("POST");
+      attempts++;
+      throw new Error("Response lost");
+    });
+    const capture = vi.spyOn(client, "captureListings").mockResolvedValue();
+    const result = client.relist(
+      canceledListing,
+      "fixtureplayer",
+      offer,
+      new AbortController().signal,
+    );
+    if (listed) {
+      await result;
+      expect(capture).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            auctionId: ALBUM_B,
+            copyId: COPY_A,
+            startPrice: offer.startPrice,
+          }),
+        ],
+        expect.anything(),
+      );
+    } else {
+      await expect(result).rejects.toThrow("Listing unconfirmed");
+      expect(capture).not.toHaveBeenCalled();
+    }
+    expect(attempts).toBe(1);
+  },
+);
 function serviceMessages(wait?: Promise<void>) {
   const send = vi.fn(async (message: { requestId: string; ids: string[] }) => {
     await wait;

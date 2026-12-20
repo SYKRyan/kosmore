@@ -1,4 +1,4 @@
-import { button, el } from "../content/ui";
+import { button, el, settingInput } from "../content/ui";
 import { foldFamilyName, matchFamily, type FamilyChoice } from "../kosmora/families";
 import { normalizeFamilyTokens } from "../shared/friend-reminders";
 import { messageOf, type Settings } from "../shared/types";
@@ -6,7 +6,7 @@ import { messageOf, type Settings } from "../shared/types";
 /** The same searchable tokens and keyboard interactions as friend interests. */
 export class FamilyBlacklistSettings {
   readonly host = el("fieldset", "settings-subgroup family-blacklist");
-  private enabled = el("input");
+  private enabled = settingInput();
   private fields = el("fieldset", "blacklist-fields");
   private input = el("input");
   private tokens = el("ul", "tokens");
@@ -27,7 +27,6 @@ export class FamilyBlacklistSettings {
     private change: (update: Partial<Settings>) => void,
     private loadChoices: () => Promise<FamilyChoice[]>,
   ) {
-    this.enabled.type = "checkbox";
     const toggle = el("label", "label settings-toggle", "Use Family Blacklist");
     toggle.prepend(this.enabled);
     this.host.append(

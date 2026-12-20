@@ -25,7 +25,7 @@ export function tooltipSignals(
         view.setSignals(signals);
     };
     void overlays
-      .signals(context, requestedSettings, receive, demand)
+      .signals(context, receive, demand)
       .then(receive)
       .catch(() => {});
   };

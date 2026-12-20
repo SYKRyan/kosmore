@@ -273,7 +273,10 @@ test("uses the unified Services response on a cold cache, then reuses it across 
     const activeAuctions = overlaySettings.getByLabel("Show active auctions icon on cards", {
       exact: true,
     });
-    const bidSwitch = overlaySettings.getByRole("switch", { name: "Show bid counts", exact: true });
+    const bidSwitch = overlaySettings.getByRole("checkbox", {
+      name: "Show bid counts",
+      exact: true,
+    });
     await expect(
       overlaySettings.locator(
         ".settings-subsetting:has(#lowest-listing-price-overlay) + .settings-subsetting #show-auction-bid-counts",

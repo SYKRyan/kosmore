@@ -18,6 +18,7 @@ import {
   SETTINGS_KEY,
   withSettingsLock,
 } from "./shared/settings";
+import { installPackHistory } from "./pack-history-store";
 import { installListingBackground } from "./listing-background";
 import { installServicesBackground } from "./services-background";
 import { installPolicySnapshots } from "./policy-snapshots";
@@ -25,6 +26,7 @@ import { installPricingCollection } from "./pricing-collection";
 import { ReleaseChecker } from "./release-check";
 import { installTooltipWindow } from "./tooltip-window-background";
 import { WINDOW_PAGE } from "./shared/tooltip-window";
+installPackHistory();
 installDiagnostics();
 installNativeBudget();
 installTooltipWindow();
@@ -105,7 +107,6 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   layoutWrites = layoutWrites
     .then(() =>
       chrome.storage.session.remove([
-        "kosmore.relist." + tabId,
         `${POPUP_SESSION_PREFIX}${tabId}`,
         `${FRIEND_POPUP_SESSION_PREFIX}${tabId}`,
       ]),
@@ -119,42 +120,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || !isRequest(message)) return false;
   const isOptions = sender.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("options.html");
   const isGame = !!sender.tab && sender.url?.startsWith("https://kosmora.io/");
-  if (
-    message.op === "relistTools" &&
-    isGame &&
-    sender.frameId === 0 &&
-    sender.tab?.id !== undefined
-  ) {
-    const key = "kosmore.relist." + sender.tab.id;
-    const handle = async () => {
-      if (message.path) {
-        await chrome.storage.session.set({
-          [key]: {
-            url: "https://kosmora.io" + message.path,
-            account: message.accountKey,
-            until: Date.now() + 60000,
-          },
-        });
-        return;
-      }
-      const saved = (await chrome.storage.session.get(key))[key] as
-        { url: string; until: number; account: string } | undefined;
-      if (!saved) return;
-      await chrome.storage.session.remove(key);
-      if (saved.url === sender.url && saved.until > Date.now()) return saved.account;
-    };
-    void handle().then(
-      (data) => respond({ requestId: message.requestId, ok: true, data }),
-      (e) => respond({ requestId: message.requestId, ok: false, error: messageOf(e) }),
-    );
-    return true;
-  }
   if (message.op === "focusChoice" && isGame && sender.frameId === 0) {
     void withSettingsLock(async () => {
       const settings = await readSettings(),
         f = settings.focusAccounts?.[message.accountKey];
       if (
-        !settings.fusionSettingsEnabled ||
+        !(message.collected ? settings.packOpeningsEnabled : settings.fusionSettingsEnabled) ||
         !f ||
         !allowed(f, message.collected ? "alerts" : "enabled")
       )
@@ -168,6 +139,17 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }).then(
       () => respond({ requestId: message.requestId, ok: true }),
       (err) => respond({ requestId: message.requestId, ok: false, error: messageOf(err) }),
+    );
+    return true;
+  }
+  if (message.op === "setPackHistoryHeight" && isGame && sender.frameId === 0) {
+    void withSettingsLock(async () => {
+      const settings = await readSettings();
+      settings.packHistoryHeight = message.height;
+      await saveSettings(settings);
+    }).then(
+      () => respond({ requestId: message.requestId, ok: true }),
+      (error) => respond({ requestId: message.requestId, ok: false, error: messageOf(error) }),
     );
     return true;
   }

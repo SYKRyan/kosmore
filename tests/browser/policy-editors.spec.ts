@@ -69,6 +69,10 @@ for (const kind of ["Pricing", "Highlight"] as const) {
         ).toBe("Copy of Original");
         await name.fill("Discard");
         await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+        await options
+          .getByRole("dialog", { name: "Unsaved changes" })
+          .getByRole("button", { name: "Discard" })
+          .click();
         await expect(duplicate).toBeFocused();
         await expect(group.getByRole("button", { name: "Edit Discard" })).toHaveCount(0);
         await duplicate.click();
@@ -283,7 +287,7 @@ test("renaming a compatible function from Highlights updates both policy librari
   }
 });
 
-test("Collection and Albums price warnings have separate switches and finish thresholds", async () => {
+test("Collection and Albums price warnings have separate entries and finish thresholds", async () => {
   const details = serviceDetails("42");
   details.sales.plain.lastSale.price = "10500000";
   const service = await mockServiceCard(fx.worker, parseServicesCard(details, "42"));
@@ -295,17 +299,17 @@ test("Collection and Albums price warnings have separate switches and finish thr
     const fusion = group.getByRole("group", { name: "Fusion price warning", exact: true });
     await expect(fusion.getByLabel("Fusion threshold")).toBeVisible();
     await expect(fusion.getByRole("checkbox")).toHaveCount(0);
-    const collection = group.getByRole("switch", { name: "Show in Collection" });
-    const albums = group.getByRole("switch", { name: "Show in Albums" });
-    const save = group.getByRole("button", { name: "Save", exact: true });
-    await expect(collection).not.toBeChecked();
-    await expect(albums).not.toBeChecked();
-    await expect(group.getByLabel("Collection threshold")).toBeDisabled();
-    await collection.check();
+    const list = group.getByRole("group", { name: "Warn In" });
+    const collection = list.getByRole("button", { name: "Remove Collection" });
+    const albums = list.getByRole("button", { name: "Remove Albums" });
+    await expect(collection).toHaveCount(0);
+    await expect(albums).toHaveCount(0);
+    await expect(group.getByLabel("Collection threshold")).toHaveCount(0);
+    await list.getByLabel("Add location").selectOption({ label: "Collection" });
     await group.getByLabel("Collection threshold").fill("10");
-    await albums.check();
+    await list.getByLabel("Add location").selectOption({ label: "Albums" });
     await group.getByLabel("Albums threshold").fill("10.5");
-    await save.click();
+    await group.getByLabel("Albums threshold").blur();
     await expect(group.getByRole("status")).toContainText("Saved.");
     await fx.page.goto("https://kosmora.io/collection");
     await expect(fx.page.locator("[data-kosmore-collection-price-warning]").first()).toHaveCSS(
@@ -321,21 +325,20 @@ test("Collection and Albums price warnings have separate switches and finish thr
       await fx.page.goto(url);
       const target = fx.page.locator("main .kc-article");
       await group.getByLabel("Albums threshold").fill("10.499999");
-      await save.click();
+      await group.getByLabel("Albums threshold").blur();
       await expect(target).toHaveAttribute("data-kosmore-albums-price-warning", "");
       await group.getByLabel("Albums threshold").fill("10.5");
-      await save.click();
+      await group.getByLabel("Albums threshold").blur();
       await expect(target).not.toHaveAttribute("data-kosmore-albums-price-warning");
       await fx.page.unroute(url);
     }
     await master.uncheck();
-    await save.click();
     await expect(albums).toBeDisabled();
     await fx.page.goto("https://kosmora.io/collection");
     await expect(fx.page.locator("[data-kosmore-collection-price-warning]")).toHaveCount(0);
     await options.reload();
     await expect(master).not.toBeChecked();
-    await expect(collection).toBeChecked();
+    await expect(collection).toBeVisible();
     await expect(group.getByLabel("Collection threshold")).toHaveValue("10");
   } finally {
     await service.evaluate((remove) => remove());
@@ -408,17 +411,14 @@ test("Pack Openings price warning uses its own saved threshold only on summary c
     await options.goto(`chrome-extension://${fx.extensionId}/options.html#card-overlays`);
     const pack = options.locator("#pack-openings");
     const overlays = options.locator("#card-overlays");
-    const toggle = overlays.getByRole("switch", { name: "Show in Pack Openings" });
+    const picker = overlays.getByRole("group", { name: "Warn In" }).getByLabel("Add location");
     const threshold = overlays.getByLabel("Pack Openings threshold");
-    const save = overlays.getByRole("button", { name: "Save", exact: true });
-    await expect(toggle).not.toBeChecked();
-    await expect(threshold).toBeDisabled();
-    await expect(threshold).toHaveValue("200");
+    await expect(threshold).toHaveCount(0);
     await fx.page.goto("https://kosmora.io/packs/open?packPriceWarning=1");
     const warned = fx.page.locator("[data-kosmore-pack-price-warning]");
     await expect(warned).toHaveCount(0);
-    await toggle.check();
-    await save.click();
+    await picker.selectOption({ label: "Pack Openings" });
+    await expect(threshold).toHaveValue("200");
     const first = fx.page.locator(".ko-grid > li").first();
     await expect(first.locator("[data-kosmore-pack-price-warning]")).toHaveCSS(
       "outline-color",
@@ -432,10 +432,10 @@ test("Pack Openings price warning uses its own saved threshold only on summary c
       .evaluate((node) => node.classList.add("kc-fa"));
     await expect(warned).toHaveCount(1);
     await threshold.fill("200.000001");
-    await save.click();
+    await threshold.press("Enter");
     await expect(warned).toHaveCount(0);
     await threshold.fill("7");
-    await save.click();
+    await threshold.press("Enter");
     await expect(warned).toHaveCount(1);
     await fx.pulsarSettings({ useMedianOverlayPrice: true });
     await expect(warned).toHaveCount(0);
@@ -443,7 +443,7 @@ test("Pack Openings price warning uses its own saved threshold only on summary c
     await expect(threshold).toHaveValue("7");
     await expect(options.locator("#fusion-warning-threshold")).toHaveValue("900");
     await threshold.fill("6");
-    await save.click();
+    await threshold.press("Enter");
     await expect(warned).toHaveCount(1);
     const master = pack.getByRole("switch", { name: "Enable pack openings" });
     await master.uncheck();

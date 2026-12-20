@@ -23,7 +23,7 @@ export interface CardSignals {
   activeAuctions: boolean;
   saleHistory: boolean;
   interestedFriends: number;
-  friendMatches?: string[];
+  friendMatches?: { handle: string; families: string }[];
   quest: boolean;
   lastSale?: MarketSale;
   medianPrice?: string;
@@ -73,7 +73,13 @@ export function sameOverlaySignals(a: CardSignals, b: CardSignals) {
       a.saleHistory === b.saleHistory &&
       a.quest === b.quest &&
       a.interestedFriends === b.interestedFriends &&
-      a.friendMatches?.join("\n") === b.friendMatches?.join("\n") &&
+      (a.friendMatches === b.friendMatches ||
+        (a.friendMatches?.length === b.friendMatches?.length &&
+          a.friendMatches?.every(
+            (match, index) =>
+              match.handle === b.friendMatches?.[index].handle &&
+              match.families === b.friendMatches[index].families,
+          ))) &&
       a.lastSale?.price === b.lastSale?.price &&
       a.medianPrice === b.medianPrice &&
       !!a.lastSale?.numberOne === !!b.lastSale?.numberOne &&
@@ -99,6 +105,26 @@ export type OverlaySettings = Partial<Pick<Settings, "showAuctionBidCounts">> &
     | "showFriendInterestOverlay"
     | "showQuestOverlay"
   >;
+export function signalProfile(settings: OverlaySettings) {
+  const enabled =
+    settings.cardOverlaysEnabled &&
+    (settings.showSaleHistoryOverlay ||
+      settings.showOnSaleOverlay ||
+      settings.showActiveAuctionsOverlay ||
+      settings.showFriendInterestOverlay ||
+      settings.showQuestOverlay);
+  const cacheKey = [
+    settings.showOnSaleOverlay,
+    settings.showActiveAuctionsOverlay,
+    settings.showLowestListingPriceOverlay,
+    settings.showAuctionBidCounts,
+    settings.showSaleHistoryOverlay,
+    settings.showLastSalePriceOverlay,
+    settings.showFriendInterestOverlay,
+    settings.showQuestOverlay,
+  ].join(":");
+  return { ...settings, enabled, cacheKey };
+}
 export class CardSignalProvider {
   private cache = new ReadCache(150, 60_000);
   private progress = new Map<
@@ -163,21 +189,15 @@ export class CardSignalProvider {
   }
   async get(
     id: string,
-    settings: OverlaySettings,
+    input: OverlaySettings | ReturnType<typeof signalProfile>,
     displayedFinish: Finish,
     onProgress?: (signals: CardSignals) => void,
     priority: RequestPriority = "background",
     consumer?: AbortSignal,
     onBadgesReady?: () => void,
   ): Promise<CardSignals> {
-    if (
-      !settings.cardOverlaysEnabled ||
-      (!settings.showSaleHistoryOverlay &&
-        !settings.showOnSaleOverlay &&
-        !settings.showActiveAuctionsOverlay &&
-        !settings.showFriendInterestOverlay &&
-        !settings.showQuestOverlay)
-    )
+    const settings = "cacheKey" in input ? input : signalProfile(input);
+    if (!settings.enabled)
       return {
         onSale: false,
         activeAuctions: false,
@@ -197,19 +217,7 @@ export class CardSignalProvider {
         demand,
       );
     demand.throwIfAborted();
-    const key = [
-      id,
-      displayedFinish,
-      settings.showOnSaleOverlay,
-      settings.showActiveAuctionsOverlay,
-      settings.showLowestListingPriceOverlay,
-      settings.showAuctionBidCounts,
-      settings.showSaleHistoryOverlay,
-      settings.showLastSalePriceOverlay,
-      settings.showFriendInterestOverlay,
-      settings.showQuestOverlay,
-      !!onBadgesReady,
-    ].join(":");
+    const key = [id, displayedFinish, settings.cacheKey, !!onBadgesReady].join(":");
     const empty = (): CardSignals => ({
       onSale: false,
       activeAuctions: false,
@@ -411,9 +419,10 @@ export class CardSignalProvider {
                   const matches = matchFriends(card.families, saved.friends, saved.reminders);
                   publish({
                     interestedFriends: matches.length,
-                    friendMatches: matches.map(
-                      (m) => m.friend.handle + " · " + m.families.map((f) => f.name).join(", "),
-                    ),
+                    friendMatches: matches.map((m) => ({
+                      handle: m.friend.handle,
+                      families: m.families.map((f) => f.name).join(", "),
+                    })),
                   });
                 }
               }

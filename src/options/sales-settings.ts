@@ -1,4 +1,5 @@
-import { button, el } from "../content/ui";
+import { numberSetting } from "./auto-save";
+import { button, el, settingInput } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
 import { headerIcon } from "../content/icons";
 import { segmentedControl } from "./segmented-control";
@@ -90,7 +91,7 @@ export class SalesSettings {
       el(
         "p",
         "sub",
-        "Price badges beneath the starting price on Sell Several Cards and the single sell screen. Clickable badges fill that card’s starting price. These settings apply to both screens.",
+        "Show price badges below the starting price on Sell Several Cards, Sell Single and Cancel & relist. Clickable badges fill that card’s starting price.",
       ),
     );
     for (const option of OPTIONS) {
@@ -180,26 +181,23 @@ export class SalesSettings {
     this.quickInput.type = "number";
     this.quickInput.min = "0.000001";
     this.quickInput.step = "any";
-    const add = () => {
-      const price = this.quickInput.valueAsNumber;
-      this.quickInput.setCustomValidity(
-        validSalePrice(price) ? "" : "Enter a positive price with up to six decimal places.",
-      );
-      if (!this.quickInput.reportValidity()) return;
-      this.setQuickPrices([...this.prices, price]);
-      this.quickInput.value = "";
-      this.quickInput.focus();
-    };
-    this.quickInput.addEventListener("input", () => this.quickInput.setCustomValidity(""));
-    this.quickInput.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      add();
-    });
+    numberSetting(
+      this.quickInput,
+      (price) => {
+        this.setQuickPrices([...this.prices, price]);
+        this.quickInput.value = "";
+      },
+      (price) =>
+        validSalePrice(price) ? undefined : "Enter a positive price with up to six decimal places.",
+    );
     const addRow = el("div", "quick-price-add");
     const priceLabel = el("label", "", "New Price");
     priceLabel.htmlFor = this.quickInput.id;
-    addRow.append(priceLabel, this.quickInput, button("Add price", add));
+    addRow.append(
+      priceLabel,
+      this.quickInput,
+      button("Add price", () => this.quickInput.focus()),
+    );
     quick.append(this.quickList, addRow);
   }
   private toggle(
@@ -209,11 +207,9 @@ export class SalesSettings {
     nested = false,
   ) {
     const row = el("div", `row${nested ? " settings-subsetting" : ""}`),
-      input = el("input", nested ? "section-switch price-switch" : ""),
+      input = settingInput(nested ? "checkbox" : "switch"),
       text = el("label", "label settings-toggle", label);
-    input.type = "checkbox";
     input.id = key;
-    if (nested) input.setAttribute("role", "switch");
     text.prepend(input);
     row.append(text, el("span", "hint", hint));
     input.addEventListener("change", () => {
@@ -254,13 +250,26 @@ export class SalesSettings {
     input.type = "number";
     if (min !== undefined) input.min = String(min);
     input.step = step;
-    input.addEventListener("input", () => change(input.valueAsNumber));
+    numberSetting(input, change, (value) => {
+      if (id === "salesDiscountThreshold")
+        return validDiscountThreshold(value)
+          ? undefined
+          : "Enter a whole-number discount threshold of at least 1.";
+      if (min !== undefined)
+        return validSalePrice(value, min)
+          ? undefined
+          : "Enter at least " + min + " with up to six decimal places.";
+      return validSaleAdjustment(value)
+        ? undefined
+        : "Enter a valid adjustment with up to six decimal places.";
+    });
     fields.append(this.settingRow(name, input, hint));
     return input;
   }
   private setQuickPrices(prices: number[]) {
     this.prices = prices;
     this.change({ salesQuickPrices: prices });
+    this.host.dispatchEvent(new Event("settings-change"));
     this.renderQuickPrices();
   }
   private renderQuickPrices() {
@@ -322,33 +331,5 @@ export class SalesSettings {
     this.quickInput.setCustomValidity("");
     this.renderQuickPrices();
     this.sync();
-  }
-  validate(settings: Settings) {
-    if (!settings.salesOverlaysEnabled) return;
-    for (const { option, adjustment } of this.controls)
-      if (
-        settings[option.show] &&
-        settings[option.click] &&
-        !validSaleAdjustment(settings[option.adjustment])
-      ) {
-        adjustment.focus();
-        return `Choose a valid ${option.name} adjustment with up to six decimal places.`;
-      }
-    if (settings.salesDiscountEnabled) {
-      if (!validSalePrice(settings.salesDiscountAmount, 1)) {
-        this.discountAmount.focus();
-        return "Enter a discount amount of at least 1 with up to six decimal places.";
-      }
-      if (!validDiscountThreshold(settings.salesDiscountThreshold)) {
-        this.discountThreshold.focus();
-        return "Enter a whole-number discount threshold of at least 1.";
-      }
-    }
-    if (settings.salesCustomMinimumsEnabled)
-      for (const [rarity, input] of this.minimums)
-        if (!validSalePrice(settings.salesCustomMinimums[rarity], SALE_MINIMUMS[rarity])) {
-          input.focus();
-          return `Enter a ${rarity} minimum of at least ${SALE_MINIMUMS[rarity]} with up to six decimal places.`;
-        }
   }
 }

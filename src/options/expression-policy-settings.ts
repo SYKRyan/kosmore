@@ -1,6 +1,7 @@
 import { installViewStyles } from "../content/collection-editor";
 import { editorTabs } from "../content/editor-tabs";
 import { deleteButton } from "../content/delete-confirmation";
+import { cardIcon } from "../content/icons";
 import { materialIcon } from "../content/material-icon";
 import { button, el } from "../content/ui";
 import { reorderButtons } from "./reorder-buttons";
@@ -132,6 +133,49 @@ function toggle(label: string, checked: boolean) {
   return { field, input };
 }
 
+function confirmLeave(kind: string, discard: () => void, save: () => void) {
+  const prompt = el("dialog", "settings-dialog panel policy-leave");
+  prompt.setAttribute("aria-labelledby", "leave-policy-title");
+  const title = el("h2", "", "Unsaved changes");
+  title.id = "leave-policy-title";
+  const actions = el("div", "leave-actions");
+  const stay = button("Keep editing", () => prompt.close(), "ghost");
+  const commit = button(
+    "Save changes",
+    () => {
+      prompt.close();
+      save();
+    },
+    "primary",
+  );
+  commit.prepend(cardIcon("check", 17));
+  actions.append(
+    commit,
+    stay,
+    button(
+      "Discard",
+      () => {
+        prompt.close();
+        discard();
+      },
+      "ghost discard",
+    ),
+  );
+  const message = el("p", "sub", "Save this " + kind.toLowerCase() + " before leaving?");
+  message.id = "leave-policy-message";
+  prompt.setAttribute("aria-describedby", message.id);
+  prompt.append(title, message, actions);
+  document.body.append(prompt);
+  prompt.onclose = () => prompt.remove();
+  prompt.showModal();
+  stay.focus();
+}
+
+window.addEventListener("beforeunload", (event) => {
+  if (document.querySelector(".pricing-policy-page .policy-dirty:not([hidden])"))
+    event.preventDefault();
+});
+
 function editorForm(
   kind: "Policy" | "Rule" | "Function",
   initial: Pick<NamedItem, "name" | "description"> | undefined,
@@ -181,8 +225,47 @@ function editorForm(
   if (remove) actions.append(deleteButton(kind, initial?.name ?? "", () => void commit(remove)));
   const submit = el("button", "kmv-primary", "Save");
   submit.type = "submit";
-  actions.append(button("Cancel", cancel), submit);
-  footer.append(error, actions);
+  const dirty = el("span", "policy-dirty", "Unsaved changes");
+  dirty.setAttribute("role", "status");
+  dirty.hidden = true;
+  let snapshot = () => "";
+  let initialState = "";
+  let staged = false;
+  function refresh() {
+    dirty.hidden = !staged && snapshot() === initialState;
+  }
+  function watch(read: () => unknown, pending = false) {
+    snapshot = () => JSON.stringify([name.value, description.value, read()]);
+    initialState = snapshot();
+    staged = pending;
+    refresh();
+    for (const event of ["input", "change", "click", "keyup"])
+      form.addEventListener(event, refresh);
+    form.closest("dialog")?.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      leave();
+    });
+  }
+  let afterSave: (() => void) | undefined;
+  function leave(proceed?: () => void) {
+    if (form.inert || document.querySelector(".policy-leave[open]")) return;
+    refresh();
+    const discard = () => {
+      cancel();
+      proceed?.();
+    };
+    if (dirty.hidden) return discard();
+    confirmLeave(kind, discard, () => {
+      afterSave = proceed;
+      form.requestSubmit();
+      afterSave = undefined;
+    });
+  }
+  actions.append(
+    button("Cancel", () => leave()),
+    submit,
+  );
+  footer.append(dirty, error, actions);
   form.append(body, footer);
   name.oninput = () => name.setCustomValidity("");
   form.onsubmit = (event) => {
@@ -192,9 +275,13 @@ function editorForm(
       name.reportValidity();
       return;
     }
-    void commit(() => save(name.value.trim(), description.value.trim()));
+    const proceed = afterSave;
+    void commit(async () => {
+      await save(name.value.trim(), description.value.trim());
+      proceed?.();
+    });
   };
-  return { heading, form, body, details, name, description, commit };
+  return { heading, form, body, details, name, description, commit, watch, refresh, leave, dirty };
 }
 
 function functionWorkspace(
@@ -364,6 +451,7 @@ function functionWorkspace(
       ),
     );
     dialog.append(heading, form.form);
+    form.watch(() => [type.value, expr.raw()]);
     page.append(dialog);
     dialog.addEventListener(
       "close",
@@ -435,6 +523,7 @@ function editRule(
   );
   editor.body.append(tabs.tabSection);
   dialog.append(editor.heading, editor.form);
+  editor.watch(() => [enabled.input.checked, stop.input.checked, expression.raw()]);
   page.append(dialog);
   dialog.addEventListener(
     "close",
@@ -671,6 +760,7 @@ export class ExpressionPolicySettings {
     );
     function setRules(next: PricingRule[]) {
       rules = next;
+      editor.refresh();
       ruleList.render(rules, (rule) => {
         const enabled = toggle(rule.name, rule.enabled);
         appendStopProcessingIcon(enabled.field, rule);
@@ -793,28 +883,68 @@ export class ExpressionPolicySettings {
       },
       "small ghost",
     );
-    heading.append(editor.heading, share);
+    const title = el("div", "policy-title");
+    title.append(editor.heading, editor.dirty);
+    heading.append(title, share);
     page.append(heading, editor.form);
     app.append(page);
     app.dataset.editingGroup = this.host.closest("section[id]")!.id;
+    editor.watch(
+      () => [
+        current(),
+        isDefault.input.checked,
+        [...floors.querySelectorAll("input")].map((input) => [
+          input.value,
+          input.validity.badInput,
+        ]),
+      ],
+      !!draft,
+    );
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.isComposing ||
+          document.querySelector("dialog[open]")
+        )
+          return;
+        event.preventDefault();
+        editor.leave();
+      },
+      { signal: navigation.signal },
+    );
+    const originalUrl = location.href;
     // Reveal the target group before Settings follows its link.
     document.addEventListener(
       "click",
       (event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        if (
+        const link =
           event.target instanceof Element &&
-          event.target.closest(".settings-nav-link, .header .account-badge")
-        )
-          close();
+          event.target.closest<HTMLElement>(".settings-nav-link, .header .account-badge");
+        if (!link) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        editor.leave(() => link.click());
       },
       { capture: true, signal: navigation.signal },
     );
     window.addEventListener(
       "hashchange",
       () => {
-        close();
-        document.getElementById(location.hash.slice(1))?.scrollIntoView();
+        const target = location.href;
+        history.replaceState(history.state, "", originalUrl);
+        const nested = [...page.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+        if (nested) {
+          nested.dispatchEvent(new Event("cancel", { cancelable: true }));
+          return;
+        }
+        editor.leave(() => {
+          history.replaceState(history.state, "", target);
+          document.getElementById(location.hash.slice(1))?.scrollIntoView();
+        });
       },
       { signal: navigation.signal },
     );

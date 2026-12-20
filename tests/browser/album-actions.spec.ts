@@ -758,13 +758,8 @@ test("the opt-in album setting saves, cancels and closes a pinned tooltip only a
     await toggle.check();
     await expect(pinnedToggle).toBeEnabled();
     await pinnedToggle.check();
-    await options
-      .locator("#hover-tooltip")
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await pinnedToggle.uncheck();
+    await toggle.uncheck();
     await expect(toggle).not.toBeChecked();
     await expect(pinnedToggle).not.toBeChecked();
     await expect(pinnedToggle).toBeDisabled();
@@ -780,10 +775,6 @@ test("the opt-in album setting saves, cancels and closes a pinned tooltip only a
     await expect(pinnedToggle).toBeChecked();
     await toggle.check();
     await expect(pinnedToggle).toBeEnabled();
-    await options
-      .locator("#hover-tooltip")
-      .getByRole("button", { name: "Save", exact: true })
-      .click();
     await expect(
       options.getByRole("region", { name: "tooltip settings", exact: true }).getByRole("status"),
     ).toContainText("Saved.");
@@ -1064,22 +1055,18 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
       exact: true,
     });
     const hotkeys = options.locator("#hotkeys");
-    const save = hotkeys.getByRole("button", {
-      name: "Save",
-      exact: true,
-    });
     const toggle = pack.getByRole("switch", {
       name: "Enable pack opening hotkeys",
     });
     await expect(hotkeys.locator(".tab-panels .savebar")).toHaveCount(0);
-    await expect(hotkeys.locator(".savebar")).toHaveCount(1);
-    const anyKey = behavior.getByRole("checkbox", {
+    await expect(hotkeys.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    const anyKey = behavior.getByRole("switch", {
       name: "Any key dismisses found pack",
     });
-    const autoSkip = behavior.getByRole("checkbox", {
+    const autoSkip = behavior.getByRole("switch", {
       name: "Auto-skip on next pack",
     });
-    const autoDismiss = behavior.getByRole("checkbox", {
+    const autoDismiss = behavior.getByRole("switch", {
       name: "Auto-dismiss found pack",
     });
     await expect(toggle).not.toBeChecked();
@@ -1093,30 +1080,21 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     await options.getByRole("radio", { name: "Navigation" }).click();
     const navSwitch = nav.getByRole("switch", { name: "Enable navigation hotkey" });
     await navSwitch.uncheck();
-    await hotkeys.getByRole("button", { name: "Cancel" }).click();
+    await navSwitch.check();
     await expect(navSwitch).toBeChecked();
     await options.getByRole("radio", { name: "Pack Opening" }).click();
-    await expect(toggle).not.toBeChecked();
-    await expect(record).toHaveText("Not set");
-    await toggle.check();
-    await expect(anyKey).toBeDisabled();
-    await save.click();
+    await expect(toggle).toBeChecked();
+    await expect(record).toHaveText("Arrow Right");
+    await pack.getByRole("button", { name: "Clear shortcut for Next Card" }).click();
     await expect(anyKey).toBeEnabled();
     await anyKey.uncheck();
     await autoSkip.check();
     await autoDismiss.check();
-    await hotkeys.getByRole("button", { name: "Cancel" }).click();
-    await behavior.getByRole("button", { name: "Cancel" }).click();
-    await expect(anyKey).toBeChecked();
-    await expect(autoSkip).not.toBeChecked();
-    await expect(autoDismiss).not.toBeChecked();
-    await anyKey.uncheck();
-    await autoSkip.check();
-    await autoDismiss.check();
-    await save.click();
-    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
-    await behavior.getByRole("button", { name: "Save" }).click();
-    await expect(behavior.locator(".savebar .status")).toContainText("Saved");
+    await expect(anyKey).not.toBeChecked();
+    await expect(autoSkip).toBeChecked();
+    await expect(autoDismiss).toBeChecked();
+    await expect(hotkeys.locator(".settings-status")).toContainText("Saved");
+    await expect(behavior.locator(".settings-status")).toContainText("Saved");
     await options.reload();
     await expect(toggle).toBeChecked();
     await expect(anyKey).not.toBeChecked();
@@ -1135,7 +1113,7 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     await record.click();
     await record.press("ArrowRight");
     await expect(record).toHaveText("Arrow Right");
-    await hotkeys.getByRole("button", { name: "Cancel" }).click();
+    await pack.getByRole("button", { name: "Clear shortcut for Next Card" }).click();
     await expect(record).toHaveText("Not set");
     await options.getByRole("radio", { name: "Navigation" }).click();
     const home = nav.getByRole("button", {
@@ -1144,28 +1122,23 @@ test("pack hotkeys record, cancel, clear and validate like navigation hotkeys", 
     });
     await home.click();
     await home.press("h");
-    // Both bindings are drafts until the single Hotkeys save.
     await options.getByRole("radio", { name: "Pack Opening" }).click();
     await record.click();
     await record.press("h");
-    await save.click();
-    await expect(hotkeys.locator(".savebar .status")).toContainText("both use H");
+    await expect(hotkeys.locator(".settings-status")).toContainText("both use H");
     await record.click();
     await record.press("ArrowRight");
-    await save.click();
-    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
+    await expect(hotkeys.locator(".settings-status")).toContainText("Saved");
     await toggle.uncheck();
-    await save.click();
     await expect(record).toBeDisabled();
-    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
+    await expect(hotkeys.locator(".settings-status")).toContainText("Saved");
     await options.reload();
     await expect(toggle).not.toBeChecked();
     await toggle.check();
     await expect(record).toBeEnabled();
     await expect(record).toHaveText("Arrow Right");
     await pack.getByRole("button", { name: "Clear shortcut for Next Card" }).click();
-    await save.click();
-    await expect(hotkeys.locator(".savebar .status")).toContainText("Saved");
+    await expect(hotkeys.locator(".settings-status")).toContainText("Saved");
     await options.reload();
     await expect(record).toHaveText("Not set");
   } finally {
@@ -1183,7 +1156,6 @@ test("tooltip hotkeys record independently and Escape cancels the recorder", asy
       name: "Set shortcut for Close Tooltip",
     });
     const hotkeys = options.locator("#hotkeys");
-    const save = hotkeys.getByRole("button", { name: "Save", exact: true });
     await expect(
       group.getByText("Escape always closes the tooltip, even when this shortcut is unset."),
     ).toBeVisible();
@@ -1193,16 +1165,13 @@ test("tooltip hotkeys record independently and Escape cancels the recorder", asy
     await expect(record).toHaveText("Not set");
     await record.click();
     await record.press("h");
-    await save.click();
     await expect(hotkeys.getByRole("status")).toContainText("both use H");
     await record.click();
     await record.press("x");
-    await save.click();
     await expect(hotkeys.getByRole("status")).toContainText("Saved");
     await options.reload();
     await expect(record).toHaveText("X");
     await group.getByRole("button", { name: "Clear shortcut for Close Tooltip" }).click();
-    await save.click();
     await expect(hotkeys.getByRole("status")).toContainText("Saved");
     await options.reload();
     await expect(record).toHaveText("Not set");
@@ -1234,7 +1203,7 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
     const navigation = options.locator("#navigation-hotkeys");
     const anyKey = options
       .locator("#pack-openings")
-      .getByRole("checkbox", { name: "Any key dismisses found pack" });
+      .getByRole("switch", { name: "Any key dismisses found pack" });
     await expect(
       navigation.getByRole("heading", { name: "Navigation", exact: true }),
     ).toBeVisible();
@@ -1251,7 +1220,6 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
     await expect(hover).toBeVisible();
     await expect(navigation).toBeHidden();
     await tooltipSwitch.uncheck();
-    await hotkeys.getByRole("button", { name: "Save", exact: true }).click();
     await expect(hotkeys.getByRole("status")).toContainText("Saved.");
     await expect(hover.getByRole("button", { name: "Set shortcut for Pin/Unpin" })).toBeDisabled();
     await master.uncheck();
@@ -1260,7 +1228,7 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
     await navigationTab.click();
     await expect(navigation.getByRole("switch")).toBeDisabled();
     await expect(anyKey).toBeDisabled();
-    await expect(options.getByRole("checkbox", { name: "Auto-skip on next pack" })).toBeEnabled();
+    await expect(options.getByRole("switch", { name: "Auto-skip on next pack" })).toBeEnabled();
 
     const collection = "https://kosmora.io/collection";
     const popup = fx.page.locator("#kosmore-root");
@@ -1317,7 +1285,6 @@ test("Hotkeys switches pause live shortcuts and preserve individual settings", a
 
     await options.bringToFront();
     await tooltipSwitch.check();
-    await hotkeys.getByRole("button", { name: "Save", exact: true }).click();
     await expect(hotkeys.getByRole("status")).toContainText("Saved.");
     await openCard();
     await fx.page.keyboard.press("p");

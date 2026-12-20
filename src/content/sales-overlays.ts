@@ -131,6 +131,7 @@ export class SalesOverlays {
   private provider: CardSignalProvider;
   private settings?: Settings;
   private entries = new Map<HTMLInputElement, Entry>();
+  private relist?: SalesTarget;
   private queue = new Set<Entry>();
   private intersection: IntersectionObserver;
   private batchHosts = new WeakMap<Element, Entry>();
@@ -239,8 +240,9 @@ export class SalesOverlays {
       document.addEventListener(event, updateWarnings, true);
     document.addEventListener("click", (event) => this.watchNativePriceClick(event), true);
     document.addEventListener("input", (event) => {
-      if (!event.isTrusted || !(event.target instanceof HTMLInputElement)) return;
-      const entry = this.entries.get(event.target);
+      const input = event.composedPath()[0];
+      if (!event.isTrusted || !(input instanceof HTMLInputElement)) return;
+      const entry = this.entries.get(input);
       if (!entry) return;
       entry.priceRevision = ++this.priceSequence;
       this.clearPriceSuccess(entry);
@@ -363,9 +365,29 @@ export class SalesOverlays {
     if (quickChanged) for (const entry of this.entries.values()) this.mountQuickPrices(entry);
     this.invalidate(false);
   }
+  // The relist dialog has one verified copy, independent of the underlying game route.
+  mountRelist(target: SalesTarget, signal: AbortSignal) {
+    this.relist = target;
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (this.relist !== target) return;
+        this.relist = undefined;
+        const entry = this.entries.get(target.input);
+        if (entry) this.remove(entry);
+        this.schedule();
+      },
+      { once: true },
+    );
+    this.schedule();
+  }
+  private targetFor(input: HTMLInputElement) {
+    if (this.relist?.input === input && input.isConnected) return this.relist;
+    return salesTarget(input);
+  }
   enabled() {
     return (
-      /^\/market\/sell(?:\/batch)?$/.test(location.pathname) &&
+      (this.relist?.input.isConnected || /^\/market\/sell(?:\/batch)?$/.test(location.pathname)) &&
       this.settings?.salesOverlaysEnabled &&
       (location.pathname === "/market/sell/batch" ||
         this.showsMarketPrices() ||
@@ -512,9 +534,11 @@ export class SalesOverlays {
     const targets = new Map<HTMLInputElement, SalesTarget>();
     const replaced = new Map<Element, Entry>();
     const removedByKey = new Map<string, Entry | null>();
-    if (this.enabled())
+    if (this.enabled()) {
+      if (this.relist?.input.isConnected) targets.set(this.relist.input, this.relist);
       for (const scope of !changes || changes.full ? [document] : changes.roots)
         for (const [input, target] of salesTargets(document, scope)) targets.set(input, target);
+    }
     for (const [input, entry] of this.entries) {
       if (
         changes &&
@@ -522,7 +546,7 @@ export class SalesOverlays {
         !affected(input.closest(".bsell-row,.deal") ?? input, changes)
       )
         continue;
-      const target = this.enabled() ? salesTarget(input) : undefined;
+      const target = this.enabled() ? this.targetFor(input) : undefined;
       if (!target || target.key !== entry.target.key) {
         if (entry.batchRow?.isConnected) replaced.set(entry.batchRow, entry);
         else if (entry.batchRow)
@@ -691,7 +715,7 @@ export class SalesOverlays {
     return (
       generation === this.generation &&
       this.entries.get(entry.target.input) === entry &&
-      salesTarget(entry.target.input)?.key === entry.target.key &&
+      this.targetFor(entry.target.input)?.key === entry.target.key &&
       !!this.enabled()
     );
   }
@@ -1135,7 +1159,7 @@ export class SalesOverlays {
       return false;
     if (
       source === "Discount" &&
-      this.selectedCopy(salesTarget(entry.target.input)!) !== entry.copyId
+      this.selectedCopy(this.targetFor(entry.target.input)!) !== entry.copyId
     )
       return false;
     const set = entry.actions.get(source);
@@ -1220,7 +1244,7 @@ export class SalesOverlays {
       generation = this.generation;
     const settings = this.settings!;
     const valid = () => {
-      const current = salesTarget(entry.target.input);
+      const current = this.targetFor(entry.target.input);
       return (
         !!current &&
         !signal.aborted &&
@@ -1460,7 +1484,7 @@ export class SalesOverlays {
         const parent = input.closest("label") ?? after;
         if (warning.parentElement !== parent) parent.append(warning);
       }
-      below = true;
+      if (entry.target !== this.relist) below = true;
     }
     const submit = below && salesSubmitButton();
     if (submit) {

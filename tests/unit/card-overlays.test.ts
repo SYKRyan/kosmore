@@ -1,10 +1,29 @@
 import { expect, it, vi } from "vitest";
-import { CardOverlays } from "../../src/content/card-overlays";
+import { CardOverlays, overlaySnapshot } from "../../src/content/card-overlays";
 import { CardSignalProvider, type CardSignals } from "../../src/content/card-signals";
 import { OVERLAY_ATTR } from "../../src/kosmora/dom";
 import { defaults } from "../../src/shared/settings";
 import type { KosmoraClient } from "../../src/shared/types";
 import { face } from "../fixtures/data";
+
+it("snapshots visible, offscreen and badge settings together", () => {
+  const input = {
+    ...defaults(),
+    cardOverlaysEnabled: true,
+    showOnSaleOverlay: true,
+    showFriendInterestOverlay: true,
+  };
+  const snapshot = overlaySnapshot(input, "/collection");
+  input.showFriendInterestOverlay = false;
+  expect(snapshot.reads.visible.showFriendInterestOverlay).toBe(true);
+  expect(snapshot.reads.offscreen.showFriendInterestOverlay).toBe(false);
+  expect(snapshot.reads.offscreen.showOnSaleOverlay).toBe(false);
+  expect(snapshot.reads.offscreen.cacheKey).not.toBe(snapshot.reads.visible.cacheKey);
+  expect(snapshot.header.showFriendInterestOverlay).toBe(true);
+  expect(overlaySnapshot(input, "/collection").reads.visible.cacheKey).not.toBe(
+    snapshot.reads.visible.cacheKey,
+  );
+});
 
 it("continues the recap queue immediately, yields to interactive reads, and gives the next recap its own pause", async () => {
   vi.useFakeTimers();

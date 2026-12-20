@@ -8,6 +8,7 @@ export const RELAY_READY = "kosmore.relayReady";
 export interface RelayPreferences {
   focusOperations?: boolean;
   chaseGains?: boolean;
+  packHistory?: boolean;
   diagnostics?: boolean;
   servicesCards?: boolean;
   pricingCollection?: boolean;

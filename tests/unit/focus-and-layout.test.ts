@@ -49,6 +49,66 @@ const catalog: Catalog = {
   ),
 };
 describe("Family Recommendations", () => {
+  it("compares drawn quest matches without treating those cards as the entire pool", () => {
+    const drawn: Catalog = {
+      ...catalog,
+      scope: "drawn-quests",
+      complete: false,
+      coverage: { Epic: 6 },
+      subjects: catalog.subjects.filter((s) => s.quests.length),
+    };
+    const plan = rank(validateCatalog(drawn), "Epic", "mine", [], new Set(["1", "2", "999"]));
+    expect(plan.picks[0].id).toBe("a");
+    expect(plan.picks[0].score).toBe(2);
+    expect(plan.complete).toBe(false);
+    expect(rank(drawn, "Epic", "mine", ["a", "b", "c"], new Set(["5"])).proposed).toEqual(["d"]);
+    expect(rank(drawn, "Epic", "mine", ["a", "b", "c"], new Set()).proposed).toEqual([]);
+    expect(() => validateCatalog({ ...drawn, complete: true })).toThrow();
+    expect(() => validateCatalog({ ...catalog, complete: false, scope: "drawn-quests" })).toThrow();
+    expect(() => validateCatalog({ ...drawn, coverage: { Epic: 5 } })).toThrow();
+  });
+  it("weights yesterday's per-card averages by unique quest cards and cached rarity totals", () => {
+    const drawn: Catalog = { ...catalog, scope: "drawn-quests", complete: false };
+    const day = yesterday();
+    const rare = { familyId: "a", rarity: "Rare", total: 20, questIds: ["1", "2", "3", "4", "5"] };
+    const prices: Prices = {
+      schemaVersion: 1,
+      reportDate: day,
+      revision: "p",
+      plainSalesOnly: true,
+      familyPools: [
+        rare,
+        { familyId: "b", rarity: "Rare", total: 100, questIds: ["6"] },
+        { familyId: "c", rarity: "Rare", total: 4, questIds: ["3"] },
+        { familyId: "a", rarity: "Epic", total: 1, questIds: ["7"] },
+      ],
+      prices: {
+        "1": { volume: 20, sales: 2, estimated: true, sourceDate: day },
+        "2": { volume: 30, sales: 1, estimated: false, sourceDate: day },
+        "6": { volume: 100, sales: 1, estimated: false, sourceDate: day },
+        "7": { volume: 5000, sales: 1, estimated: false, sourceDate: day },
+        ...Object.fromEntries(
+          ["3", "4", "5"].map((id) => [
+            id,
+            { volume: 0, sales: 0, estimated: false, sourceDate: day },
+          ]),
+        ),
+      },
+    };
+    const plan = rank(drawn, "Rare", "profit", [], undefined, validatePrices(prices));
+    expect(plan.proposed).toEqual(["a", "b"]);
+    expect(plan.picks[0]).toMatchObject({ total: 20, priced: 2, estimates: 1 });
+    expect(plan.picks[0].score).toBeCloseTo(20 * 1.118033988749895);
+    expect(plan.picks[1].score).toBe(10);
+    const pack = rank(drawn, null, "profit", [], undefined, prices);
+    expect(pack.picks[0]).toMatchObject({ id: "a", total: 21, priced: 3 });
+    expect(pack.picks[0].score).toBeCloseTo((1680 * 6) / Math.sqrt(21));
+    for (const invalid of [{ total: 4 }, { questIds: ["1", "1"] }, { questIds: ["99"] }])
+      expect(() => validatePrices({ ...prices, familyPools: [{ ...rare, ...invalid }] })).toThrow();
+    expect(() => validatePrices({ ...prices, familyPools: [rare, rare] })).toThrow();
+    delete prices.familyPools;
+    expect(rank(drawn, "Epic", "profit", [], undefined, prices).proposed).toEqual([]);
+  });
   it("maximizes ordered coverage without greedily using the first family", () => {
     const list = catalog.subjects.slice(0, 5).map((c) => target(c.id));
     expect(coverage(catalog, list).best).toEqual(["b", "c", "d"]);
@@ -67,10 +127,17 @@ describe("Family Recommendations", () => {
       revision: "p",
       plainSalesOnly: true,
       prices: Object.fromEntries(
-        catalog.subjects.map((s) => [
-          s.id,
-          { volume: s.id === "5" ? 100 : 10, sales: 2, estimated: false, sourceDate: yesterday() },
-        ]),
+        catalog.subjects
+          .filter((s) => s.quests.length)
+          .map((s) => [
+            s.id,
+            {
+              volume: s.id === "5" ? 100 : 10,
+              sales: 2,
+              estimated: false,
+              sourceDate: yesterday(),
+            },
+          ]),
       ),
     };
     expect(
@@ -176,7 +243,7 @@ it("previews and applies only necessary dependencies, keeps local off and append
             allowOverlayCancelAndRelist: true,
             focusAccounts: {
               player: { alerts: true, chases: [target("2")] },
-              another: { restore: true },
+              another: { warn: true, restore: true },
             },
           },
         },
@@ -187,7 +254,7 @@ it("previews and applies only necessary dependencies, keeps local off and append
   let current: Record<string, unknown> = {
     [SETTINGS_KEY]: {
       ...defaults(),
-      focusAccounts: { player: { enabled: false, chases: [target("1")] } },
+      focusAccounts: { player: { chase: false, chases: [target("1")] } },
     },
   };
   for (const mode of ["merge", "merge", "replace"] as const) {
@@ -205,7 +272,8 @@ it("previews and applies only necessary dependencies, keeps local off and append
     expect(s.overlayClickMode).toBe("contextual");
     expect(s.allowOverlayCancel).toBeUndefined();
     const f = s.focusAccounts!;
-    expect(allowed(f.another, "restore")).toBe(true);
+    expect(allowed(f.another, "warn")).toBe(true);
+    expect(f.another).not.toHaveProperty("restore");
     expect(allowed(f.another, "alerts")).toBe(false);
     expect(allowed(f.player, "alerts")).toBe(mode === "replace");
     expect(f.player.chases?.map((c) => c.subjectId)).toEqual(
@@ -230,7 +298,7 @@ it("shows conflict repairs independently and keeps dormant seller actions off", 
       ...defaults(),
       overlayClickMode: "direct",
       allowOverlayCancel: true,
-      focusAccounts: { player: { enabled: false } },
+      focusAccounts: { player: { chase: false } },
     },
   };
   const preview = prepareImport(backup, "merge", current).preview;
@@ -256,7 +324,7 @@ it("shows conflict repairs independently and keeps dormant seller actions off", 
     expect(allowed(result.focusAccounts!.player, "alerts")).toBe(
       approved.includes("player/alerts"),
     );
-    expect(allowed(result.focusAccounts!.player, "restore")).toBe(false);
+    expect(allowed(result.focusAccounts!.player, "warn")).toBe(false);
   }
 });
 it("matches exhaustive ordered coverage for intersecting interests and equivalent families", () => {

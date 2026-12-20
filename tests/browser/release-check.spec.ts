@@ -65,6 +65,8 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     await game.goto("https://kosmora.io/home");
     const host = game.locator("[data-kosmore-release]");
     const label = host.getByRole("button", { name: "Open KosMore Settings" });
+    await expect(label).toHaveText("✦KosMore");
+    await expect(label).toHaveCSS("text-transform", "uppercase");
     const beforeHelp = game.locator(".rail > [data-kosmore-release] + .nr-foot");
     await expect(beforeHelp).toHaveCount(1);
     await game.locator(".nr-foot").evaluate((node) => node.replaceWith(node.cloneNode(true)));
@@ -93,9 +95,11 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     const footerStatus = settings.locator("footer [role=status]");
     await expect(status).toBeEmpty();
     await expect(footerStatus).toBeEmpty();
-    const draft = settings.locator("#disableHoverTooltipInVortex");
-    const wasChecked = await draft.isChecked();
-    await draft.setChecked(!wasChecked);
+    const draft = settings.locator("#hover-tooltip").getByRole("button", { name: "Remove Vortex" });
+    await settings
+      .locator("#hover-tooltip")
+      .getByLabel("Add location")
+      .selectOption({ label: "Vortex" });
     const header = settings.locator("header.header");
     const footer = settings.locator("footer.bottom");
     const action = { name: "Check for updates" };
@@ -174,7 +178,7 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     }
     await openRelease(() => settingsLink.click(), settings);
     await openRelease(() => icon.press("Enter"), game);
-    expect(await draft.isChecked()).toBe(!wasChecked);
+    await expect(draft).toBeVisible();
     await game.setViewportSize({ width: 380, height: 760 });
     await game.evaluate((markup) => {
       history.pushState({}, "", "/collection");
@@ -184,18 +188,22 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
         '<a href="/invite">Invite friends</a></nav>';
     }, account);
     await expect(game.locator(".nv-more [data-kosmore-release]")).toHaveCount(1);
+    const trigger = host.getByRole("button", { name: "KosMore menu" });
+    await trigger.click();
     await expect(icon).toHaveAttribute("href", url);
     const phoneProfile = game.locator('.nv-more [data-testid="nav-account"]');
-    await expect(label).toHaveCSS("column-gap", "5px");
+    await expect(host.locator("footer:last-child .km-settings")).toHaveText(/KosMore Settings/);
     const profileBox = (await phoneProfile.boundingBox())!;
     const rowBox = (await host.boundingBox())!;
     expect(profileBox.x + profileBox.width - rowBox.x - rowBox.width).toBeCloseTo(10, 1);
     expect(profileBox.y + profileBox.height - rowBox.y - rowBox.height).toBeCloseTo(4, 1);
+    await expect(host.getByRole("button", { name: "Pack History" })).toBeVisible();
     expect((await game.getByRole("link", { name: "Invite friends" }).boundingBox())!.y).toBeCloseTo(
       profileBox.y + profileBox.height + 18,
       1,
     );
     await openRelease(() => icon.click(), game);
+    await trigger.click();
     await label.click();
     await expect(game).toHaveURL("https://kosmora.io/collection");
     expect(await calls()).toBe(3);
@@ -204,12 +212,14 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     await expect(footerCheck).toHaveAttribute("title", /Try again/);
     await expect(footerStatus).toBeEmpty();
     await expect(status).toBeEmpty();
+    await trigger.click();
     await expect(icon).toHaveAttribute("href", url);
     await setTag("v1.0.0");
     await check.click();
     await expect(status).toHaveText("Up to date");
     await expect(icon).toHaveCount(0);
-    expect(await rightEdge(label)).toBeCloseTo((await rightEdge(phoneProfile)) - 10, 1);
+    await game.keyboard.press("Escape");
+    expect(await rightEdge(trigger)).toBeCloseTo((await rightEdge(phoneProfile)) - 10, 1);
     await phoneProfile.click({ position: { x: 16, y: 20 } });
     await expect(game).toHaveURL("https://kosmora.io/u/player");
     await settings.setViewportSize({ width: 380, height: 760 });

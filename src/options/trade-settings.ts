@@ -1,4 +1,5 @@
-import { el } from "../content/ui";
+import { numberSetting, renderNumber } from "./auto-save";
+import { el, settingInput } from "../content/ui";
 import type { Settings } from "../shared/types";
 
 export const TRADE_NOTES_NUMBERS = [
@@ -94,15 +95,10 @@ export class TradeSettings {
       ],
     ] as const) {
       const nested = field === "tradeRaritySymbols" || field === "tradeNotesPinned";
-      const input = el("input"),
+      const input = settingInput(nested ? "checkbox" : "switch"),
         label = el("label", "label settings-toggle", title),
         row = el("div", `row${nested ? " settings-subsetting" : ""}`);
       input.id = field;
-      input.type = "checkbox";
-      if (nested) {
-        input.classList.add("section-switch");
-        input.setAttribute("role", "switch");
-      }
       label.prepend(input);
       row.append(label, el("span", "hint", help));
       if (!nested) this.host.append(el("div", "rule"));
@@ -127,9 +123,7 @@ export class TradeSettings {
       info.append(label, el("p", "sub", help));
       row.append(info, input);
       this.host.append(el("div", "rule"), row);
-      input.addEventListener("input", () =>
-        change({ [field]: input.value === "" ? NaN : Number(input.value) }),
-      );
+      numberSetting(input, (value) => change({ [field]: value }));
       this.numberInputs.push({ field, input });
     }
   }
@@ -143,14 +137,7 @@ export class TradeSettings {
   }
   render(settings: Settings) {
     for (const { field, input } of this.inputs) input.checked = settings[field];
-    for (const { field, input } of this.numberInputs) input.value = String(settings[field]);
+    for (const { field, input } of this.numberInputs) renderNumber(input, settings[field]);
     this.dependencies();
-  }
-  validate(settings: Settings) {
-    for (const [field, title, , min, max] of TRADE_NOTES_NUMBERS)
-      if (!Number.isInteger(settings[field]) || settings[field] < min || settings[field] > max) {
-        this.numberInputs.find((item) => item.field === field)!.input.focus();
-        return `Choose a ${title.toLowerCase()} from ${min.toLocaleString()} to ${max.toLocaleString()}.`;
-      }
   }
 }

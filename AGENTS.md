@@ -1,4 +1,12 @@
-# Handoff instructions
+# Project conventions
+
+Follow all existing patterns, conventions, UX, and user expectations at all times. Do not re-invent the wheel and never introduce a new way of doing things without asking for human guidance first.
+
+## Concurrent work
+
+When you discover a blocker, check for other running sessions working in this repository or on the affected dependency. Coordinate with the relevant sessions before changing their work. Identify the affected files and agree on who will handle shared edits, version bumps, builds, and tests. Continue independent checks and verify that the blocker is resolved.
+
+## Handoff instructions
 
 Before handing off extension changes for manual testing:
 

@@ -214,7 +214,6 @@ test("shortcut recording detects conflicts and group saves preserve other drafts
     await record("Home").press("Alt+Shift+H");
     await record("Collection").click();
     await record("Collection").press("Alt+Shift+H");
-    await hotkeys.getByRole("button", { name: "Save", exact: true }).click();
     await expect(hotkeys.getByRole("status")).toContainText("Home and Collection both use");
     await hotkeys
       .getByRole("button", {
@@ -225,7 +224,6 @@ test("shortcut recording detects conflicts and group saves preserve other drafts
     await record("Atlas").click();
     await record("Atlas").press("Escape");
     await expect(record("Atlas")).toHaveText("Not set");
-    await hotkeys.getByRole("button", { name: "Save", exact: true }).click();
     await expect(hotkeys.getByRole("status")).toContainText("Saved.");
     const stored = await fx.worker.evaluate(
       async () =>
@@ -234,31 +232,19 @@ test("shortcut recording detects conflicts and group saves preserve other drafts
           hotkeys: object;
         },
     );
-    expect(stored.popupWidth).toBe(440);
+    expect(stored.popupWidth).toBe(600);
     expect(Object.keys(stored.hotkeys)).toEqual(["home"]);
     await record("Atlas").click();
     await record("Atlas").press("Alt+Shift+X");
-    await options
-      .locator("#hover-tooltip")
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
-    await expect(options.getByLabel("Tooltip width", { exact: true })).toHaveValue("440");
+    await expect(options.getByLabel("Tooltip width", { exact: true })).toHaveValue("600");
     await expect(record("Atlas")).toHaveText("Alt + Shift + X");
     await options.getByLabel("Show sale history icon on cards", { exact: true }).check();
-    await options
-      .locator("#card-overlays")
-      .getByRole("button", { name: "Save", exact: true })
-      .click();
     await expect(
       options.getByRole("region", { name: "overlay settings", exact: true }).getByRole("status"),
     ).toContainText("Saved.");
-    await hotkeys.getByRole("button", { name: "Cancel", exact: true }).click();
+    await hotkeys.getByRole("button", { name: "Clear shortcut for Atlas" }).click();
     await expect(record("Atlas")).toHaveText("Not set");
     await options.getByLabel("Show Min Price", { exact: true }).uncheck();
-    await options.locator("#stat-boxes").getByRole("button", { name: "Save", exact: true }).click();
     await expect(
       options.getByRole("region", { name: "stat layout", exact: true }).getByRole("status"),
     ).toContainText("Saved.");
@@ -272,7 +258,6 @@ test("shortcut recording detects conflicts and group saves preserve other drafts
     await fx.page.keyboard.press("Alt+Shift+H");
     await expect(fx.page).toHaveURL("https://kosmora.io/home");
     await hotkeys.getByRole("button", { name: "Clear shortcut for Home", exact: true }).click();
-    await hotkeys.getByRole("button", { name: "Save", exact: true }).click();
     await expect(hotkeys.getByRole("status")).toContainText("Saved.");
     await options.reload();
     await expect(record("Home")).toHaveText("Not set");
@@ -620,13 +605,7 @@ test("all popup edges resize and autosave dimensions while preserving dirty sett
     await fx.page.keyboard.press("ArrowRight");
     await expect(options.getByLabel("Tooltip width", { exact: true })).toHaveValue("555");
     const size = (await popup.boundingBox())!;
-    await options
-      .locator("#hover-tooltip")
-      .getByRole("button", {
-        name: "Cancel",
-        exact: true,
-      })
-      .click();
+    await options.getByLabel("Tooltip width", { exact: true }).press("Escape");
     await expect(options.getByLabel("Tooltip width", { exact: true })).toHaveValue(
       String(size.width),
     );

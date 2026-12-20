@@ -1,4 +1,5 @@
 import { CardActions } from "./card-actions";
+import type { RelistOptions } from "./relist";
 import { effectiveLayout, layoutReads, positions, type Badge } from "../shared/card-layout";
 import { markPrice, measureRecovery, nextPriceCheck, PriceDeadline } from "./price-status";
 import { measure } from "../shared/diagnostics";
@@ -22,6 +23,8 @@ import type { CardContext, KosmoraClient, Settings } from "../shared/types";
 import { settingsForPage } from "../shared/page-settings";
 import {
   CardSignalProvider,
+  signalProfile,
+  type OverlaySettings,
   timedSignals,
   cachedSaleSignals,
   overlaySalePrice,
@@ -121,6 +124,79 @@ export function priceWarningForPage(settings?: Settings, pathname = location.pat
   if (/^\/albums(?:\/[^/]+)?\/?$/.test(pathname) && settings.albumsShowPriceWarning)
     return ALBUMS_WARNING;
 }
+// Rebuild derived preferences only when the page, active view or settings change.
+// Card work only supplies signals and picks the appropriate read profile.
+export function overlaySnapshot(input: Settings, path: string) {
+  const settings = layoutReads(input);
+  const page = settingsForPage(settings, path);
+  const layout = effectiveLayout(settings);
+  const kinds = positions.flatMap((c) => layout.corners[c]);
+  const attachedBids = settings.showAuctionBidCounts && !kinds.includes("bidCount");
+  const badgeSettings = new Map<Badge, Parameters<typeof signalBadges>[1]>();
+  for (const b of kinds) {
+    badgeSettings.set(b, {
+      cardOverlaysEnabled: settings.cardOverlaysEnabled,
+      showOnSaleOverlay: false,
+      showAuctionBidCounts: attachedBids,
+      showActiveAuctionsOverlay: b === "lowestListed" || b === "auctionIcon",
+      showLowestListingPriceOverlay: b === "lowestListed",
+      showSaleHistoryOverlay: b === "lastSale" || b === "median" || b === "historyIcon",
+      showLastSalePriceOverlay: b !== "historyIcon",
+      useMedianOverlayPrice: b === "median",
+      showQuestOverlay: b === "quest",
+      showFriendInterestOverlay: b === "friends",
+    });
+  }
+  const warningReads = (preview: boolean) => ({
+    cardOverlaysEnabled: true,
+    showSaleHistoryOverlay: true,
+    showLastSalePriceOverlay: true,
+    showLowestListingPriceOverlay: settings.showLowestListingPriceOverlay,
+    showAuctionBidCounts: settings.showAuctionBidCounts,
+    showOnSaleOverlay: !preview && settings.cardOverlaysEnabled && settings.showOnSaleOverlay,
+    showActiveAuctionsOverlay:
+      !preview && settings.cardOverlaysEnabled && settings.showActiveAuctionsOverlay,
+    showFriendInterestOverlay:
+      !preview && settings.cardOverlaysEnabled && settings.showFriendInterestOverlay,
+    showQuestOverlay: !preview && settings.cardOverlaysEnabled && settings.showQuestOverlay,
+  });
+  const profiles = (input: OverlaySettings) => ({
+    visible: signalProfile(input),
+    offscreen: signalProfile({
+      ...input,
+      showOnSaleOverlay: false,
+      showFriendInterestOverlay: false,
+    }),
+  });
+  const header = {
+    cardOverlaysEnabled: page.cardOverlaysEnabled,
+    showOnSaleOverlay: false,
+    showSaleHistoryOverlay: false,
+    showLastSalePriceOverlay: false,
+    showActiveAuctionsOverlay: false,
+    showLowestListingPriceOverlay: false,
+    showFriendInterestOverlay: input.showFriendInterestOverlay,
+    showQuestOverlay: input.showQuestOverlay,
+  };
+  return {
+    settings,
+    layout,
+    badgeSettings,
+    reads: profiles(settings),
+    header: signalProfile(header),
+    fullArtHeader: page.disableCardOverlaysOnFullArts
+      ? signalProfile({ ...header, cardOverlaysEnabled: false })
+      : signalProfile(header),
+    indicators: page.cardOverlaysEnabled && kinds.length > 0,
+    warning: priceWarningForPage(settings, path),
+    highlight: highlightLocation(settings, path),
+    warningReads: profiles(warningReads(false)),
+    previewReads: profiles(warningReads(true)),
+    stagedPrices:
+      (settings.showSaleHistoryOverlay && settings.showLastSalePriceOverlay) ||
+      (settings.showActiveAuctionsOverlay && settings.showLowestListingPriceOverlay),
+  } as const;
+}
 const OFFSCREEN_PAUSE_MS = 50;
 const HOST_STYLE = `
 :host{all:initial;position:absolute;inset:6px;container-type:inline-size;z-index:20;pointer-events:none;user-select:none;font:600 10px/1 system-ui,sans-serif}
@@ -183,7 +259,10 @@ function restorePosition(previous?: OverlayPosition) {
 }
 export class CardOverlays {
   private provider: CardSignalProvider;
-  private settings?: Settings;
+  private snapshot?: ReturnType<typeof overlaySnapshot>;
+  private get settings() {
+    return this.snapshot?.settings;
+  }
   private highlights = new Map<HighlightLocation, Highlight>();
   private highlightRevision = "";
   private warningThresholds = {
@@ -400,8 +479,15 @@ export class CardOverlays {
     entry.reviewObserver = observer;
     observer.observe(entry.root);
   }
-  constructor(private client: KosmoraClient) {
-    this.actions = new CardActions(client);
+  get showingActions() {
+    return this.actions.active;
+  }
+  constructor(
+    private client: KosmoraClient,
+    private openHistory?: () => void,
+    relist?: (options: RelistOptions) => void,
+  ) {
+    this.actions = new CardActions(client, relist);
     this.provider = new CardSignalProvider(client, () => {
       if (this.friendCardsNeeded) return;
       const alreadyBatching = this.collectionNeedsDetails();
@@ -689,7 +775,7 @@ export class CardOverlays {
     if (
       !settings ||
       !highlight ||
-      (highlightLocation(settings) === "pack" && !this.isSummaryEntry(entry))
+      (this.snapshot?.highlight === "pack" && !this.isSummaryEntry(entry))
     )
       return;
     entry.dirtyHighlight = false;
@@ -729,7 +815,7 @@ export class CardOverlays {
     }
   }
   private updateHighlight(settings?: Settings) {
-    const location = highlightLocation(settings);
+    const location = this.snapshot?.highlight;
     const locations: HighlightLocation[] =
       location === "fusion" ? ["fusionPreview", "fusionResults"] : location ? [location] : [];
     const policies = locations.flatMap((key) => {
@@ -766,8 +852,20 @@ export class CardOverlays {
     return true;
   }
   private actions: CardActions;
-  setSettings(settings: Settings) {
-    settings = layoutReads(settings);
+  // A Collection View can override the layout for its own grid. History is shared
+  // with the pack screen and always uses the player's main layout.
+  private historyLayout?: ReturnType<typeof overlaySnapshot>;
+  private layoutFor(entry: Entry) {
+    return (entry.context.fromPackHistory && this.historyLayout) || this.snapshot!;
+  }
+  setSettings(settings: Settings, global = settings) {
+    const snapshot = overlaySnapshot(settings, location.pathname);
+    const previous = this.historyLayout;
+    this.historyLayout = global === settings ? undefined : overlaySnapshot(global, "/packs/open");
+    const historyChanged =
+      previous?.settings !== this.historyLayout?.settings &&
+      [...this.entries.values()].some((entry) => entry.context.fromPackHistory);
+    settings = snapshot.settings;
     const changed =
       this.settings?.overlayClickMode !== settings.overlayClickMode ||
       this.settings?.allowOverlayCancel !== settings.allowOverlayCancel ||
@@ -793,8 +891,8 @@ export class CardOverlays {
       this.settings?.warnUndercutListings !== settings.warnUndercutListings;
     const priceModeChanged =
       this.settings?.useMedianOverlayPrice !== settings.useMedianOverlayPrice;
-    const warning = priceWarningForPage(settings);
-    const warningChanged = priceWarningForPage(this.settings) !== warning;
+    const warning = snapshot.warning;
+    const warningChanged = this.snapshot?.warning !== warning;
     const thresholds = {
       [FUSION_WARNING]: settingMicros(settings.fusionWarningThreshold)!,
       [PACK_WARNING]: settingMicros(settings.packWarningThreshold)!,
@@ -807,8 +905,8 @@ export class CardOverlays {
       (this.warningThresholds[warning] !== thresholds[warning] ||
         (omitKey && this.settings?.[omitKey] !== settings[omitKey]));
     this.warningThresholds = thresholds;
-    this.settings = settings;
-    if (this.updateHighlight(settings) || changed || warningChanged) {
+    this.snapshot = snapshot;
+    if (this.updateHighlight(settings) || changed || warningChanged || historyChanged) {
       this.invalidate();
       return;
     }
@@ -876,10 +974,16 @@ export class CardOverlays {
     this.pump();
   }
   refreshSaleStatus(ids: ReadonlySet<string>) {
-    if (!this.enabled() || !this.settings?.cardOverlaysEnabled || !this.settings.showOnSaleOverlay)
-      return;
-    for (const entry of this.entries.values())
-      if (ids.has(entry.context.subjectId)) this.renderSaleStatus(entry);
+    if (!this.enabled()) return;
+    for (const entry of this.entries.values()) {
+      const { settings } = this.layoutFor(entry);
+      if (
+        settings.cardOverlaysEnabled &&
+        settings.showOnSaleOverlay &&
+        ids.has(entry.context.subjectId)
+      )
+        this.renderSaleStatus(entry);
+    }
   }
   private renderSaleStatus(entry: Entry) {
     const onSale =
@@ -898,22 +1002,10 @@ export class CardOverlays {
       onSale,
     });
   }
-  signals(
-    context: CardContext,
-    settings: Settings,
-    onProgress?: (signals: CardSignals) => void,
-    signal?: AbortSignal,
-  ) {
+  signals(context: CardContext, onProgress?: (signals: CardSignals) => void, signal?: AbortSignal) {
     return this.provider.get(
       context.subjectId,
-      {
-        ...settingsForPage(settings, location.pathname, context),
-        showOnSaleOverlay: false,
-        showSaleHistoryOverlay: false,
-        showLastSalePriceOverlay: false,
-        showActiveAuctionsOverlay: false,
-        showLowestListingPriceOverlay: false,
-      },
+      context.variant.fullArt ? this.snapshot!.fullArtHeader : this.snapshot!.header,
       context.variant.fullArt ? "fullart" : context.variant.veil ? "veil" : "plain",
       onProgress,
       "interactive",
@@ -921,15 +1013,7 @@ export class CardOverlays {
     );
   }
   private cardIndicatorsEnabled() {
-    return (
-      this.settings &&
-      settingsForPage(this.settings, location.pathname).cardOverlaysEnabled &&
-      (this.settings?.showSaleHistoryOverlay ||
-        this.settings?.showOnSaleOverlay ||
-        this.settings?.showActiveAuctionsOverlay ||
-        this.settings?.showFriendInterestOverlay ||
-        this.settings?.showQuestOverlay)
-    );
+    return !!this.snapshot?.indicators;
   }
   private collectionNeedsDetails() {
     const s = this.settings;
@@ -942,22 +1026,24 @@ export class CardOverlays {
         s.showQuestOverlay ||
         s.showOnSaleOverlay ||
         (s.showFriendInterestOverlay && this.friendCardsNeeded) ||
-        !!priceWarningForPage(s))
+        !!this.snapshot?.warning)
     );
   }
   enabled() {
-    const warning = priceWarningForPage(this.settings);
+    const warning = this.snapshot?.warning;
     const highlightsEnabled = this.highlights.has("pack")
       ? !!this.summaryStatus
       : this.highlights.size > 0;
     return (
       this.cardIndicatorsEnabled() ||
+      (!!this.historyLayout?.indicators && !!document.querySelector("[data-kosmore-history]")) ||
       highlightsEnabled ||
       (warning === PACK_WARNING ? !!this.summaryStatus : !!warning)
     );
   }
   private warningForEntry(entry: Entry) {
-    const warning = priceWarningForPage(this.settings);
+    if (entry.context.fromPackHistory) return;
+    const warning = this.snapshot?.warning;
     return warning === PACK_WARNING && !this.isSummaryEntry(entry) ? undefined : warning;
   }
   private schedule() {
@@ -979,13 +1065,14 @@ export class CardOverlays {
       this.updateSummaryStatus();
       return;
     }
-    const location = this.highlights.size ? highlightLocation(this.settings) : undefined;
-    const warning = priceWarningForPage(this.settings);
+    const location = this.highlights.size ? this.snapshot?.highlight : undefined;
+    const warning = this.snapshot?.warning;
     const summaryOnly =
       (warning === PACK_WARNING || location === "pack") && !this.cardIndicatorsEnabled();
     const albumWarnings = warning === ALBUMS_WARNING || location === "albums";
     const fusionHighlightsOnly = location === "fusion" && !warning && !this.cardIndicatorsEnabled();
     const highlightFor = (root: HTMLElement) => {
+      if (root.hasAttribute("data-kosmore-history-row")) return;
       const key = location === "fusion" ? fusionHighlightLocation(root) : location;
       return key && this.highlights.get(key);
     };
@@ -997,7 +1084,16 @@ export class CardOverlays {
         const highlight = highlightFor(root);
         if (fusionHighlightsOnly && !highlight) continue;
         const context = overlayContext(root, document, albumWarnings);
-        if (context?.variant.fullArt && this.settings?.disableCardOverlaysOnFullArts) continue;
+        if (context?.fromPackHistory) {
+          const layout = this.historyLayout ?? this.snapshot;
+          if (
+            !layout?.indicators ||
+            (context.variant.fullArt && layout.settings.disableCardOverlaysOnFullArts)
+          )
+            continue;
+        } else if (context?.variant.fullArt && this.settings?.disableCardOverlaysOnFullArts)
+          continue;
+        else if (!this.cardIndicatorsEnabled() && !warning && !location) continue;
         if (
           context &&
           (!summaryOnly ||
@@ -1005,6 +1101,7 @@ export class CardOverlays {
         ) {
           if (
             !isCollectionPage() &&
+            !context.fromPackHistory &&
             this.entries.get(root)?.context.subjectId !== context.subjectId
           )
             discovered.add(context.subjectId);
@@ -1032,7 +1129,7 @@ export class CardOverlays {
       }
     if (
       discovered.size &&
-      (this.highlights.size || this.cardIndicatorsEnabled() || priceWarningForPage(this.settings))
+      (this.highlights.size || this.cardIndicatorsEnabled() || this.snapshot?.warning)
     )
       this.client.observeCardIds?.([...discovered], this.highlights.size > 0 || isCardGridPage());
     for (const [root, entry] of this.entries) {
@@ -1146,7 +1243,7 @@ export class CardOverlays {
       clearTimeout(this.offscreenTimer);
       this.offscreenTimer = undefined;
       this.summaryStatus?.host.remove();
-      this.summaryStatus = grid ? packSummaryStatus(grid) : undefined;
+      this.summaryStatus = grid ? packSummaryStatus(grid, this.openHistory) : undefined;
     }
     if (this.summaryStatus && grid?.previousElementSibling !== this.summaryStatus.host)
       grid?.before(this.summaryStatus.host);
@@ -1239,27 +1336,12 @@ export class CardOverlays {
       return;
     }
     const generation = this.generation,
-      settings = this.settings!;
+      snapshot = this.layoutFor(entry);
     const reads = this.warningForEntry(entry)
-      ? {
-          ...settings,
-          cardOverlaysEnabled: true,
-          showSaleHistoryOverlay: true,
-          showLastSalePriceOverlay: true,
-          showOnSaleOverlay:
-            !entry.previewOnly && settings.cardOverlaysEnabled && settings.showOnSaleOverlay,
-          showActiveAuctionsOverlay:
-            !entry.previewOnly &&
-            settings.cardOverlaysEnabled &&
-            settings.showActiveAuctionsOverlay,
-          showFriendInterestOverlay:
-            !entry.previewOnly &&
-            settings.cardOverlaysEnabled &&
-            settings.showFriendInterestOverlay,
-          showQuestOverlay:
-            !entry.previewOnly && settings.cardOverlaysEnabled && settings.showQuestOverlay,
-        }
-      : settings;
+      ? entry.previewOnly
+        ? snapshot.previewReads
+        : snapshot.warningReads
+      : snapshot.reads;
     this.running++;
     const request = new AbortController();
     entry.request = request;
@@ -1278,10 +1360,7 @@ export class CardOverlays {
       offscreenGrid.contains(entry.root) &&
       generation === this.generation &&
       !request.signal.aborted;
-    const stagedRecap =
-      this.isSummaryEntry(entry) &&
-      ((settings.showSaleHistoryOverlay && settings.showLastSalePriceOverlay) ||
-        (settings.showActiveAuctionsOverlay && settings.showLowestListingPriceOverlay));
+    const stagedRecap = this.isSummaryEntry(entry) && snapshot.stagedPrices;
     const finish = entry.context.variant.fullArt
       ? "fullart"
       : entry.context.variant.veil
@@ -1301,13 +1380,7 @@ export class CardOverlays {
     const started = performance.now();
     const badges = this.provider.get(
       entry.context.subjectId,
-      entry.visible
-        ? reads
-        : {
-            ...reads,
-            showOnSaleOverlay: false,
-            showFriendInterestOverlay: false,
-          },
+      entry.visible ? reads.visible : reads.offscreen,
       finish,
       (signals) => {
         if (!progressive || entry.reviewPrepainted) return;
@@ -1431,7 +1504,8 @@ export class CardOverlays {
       entry.signals = signals;
       return;
     }
-    if (this.settings?.cardOverlaysEnabled && this.settings.showOnSaleOverlay) {
+    const { settings, layout: l, badgeSettings } = this.layoutFor(entry);
+    if (settings.cardOverlaysEnabled && settings.showOnSaleOverlay) {
       const finish = finishOf(entry.context.variant);
       const onSale = this.client.saleStatus
         ? this.client.saleStatus(entry.context.subjectId, finish) === true
@@ -1456,10 +1530,10 @@ export class CardOverlays {
     if (!force && sameSignals && entry.host?.isConnected) return;
     entry.saleLabel = undefined;
     if (
-      !this.settings!.cardOverlaysEnabled ||
+      !settings.cardOverlaysEnabled ||
       (!signals.onSale &&
         !signals.activeAuctions &&
-        !(signals.saleHistory && this.settings!.showSaleHistoryOverlay) &&
+        !(signals.saleHistory && settings.showSaleHistoryOverlay) &&
         !signals.interestedFriends &&
         !signals.quest)
     ) {
@@ -1479,12 +1553,20 @@ export class CardOverlays {
       shadow.replaceChildren();
     } else {
       const style = el("style");
-      style.textContent = STYLE;
+      style.textContent =
+        STYLE +
+        (entry.context.fromPackHistory
+          ? `
+        :host{position:static;display:flex;flex-direction:column;gap:3px;grid-column:2;min-width:0}
+        .top-row,.bottom-row{position:static;flex-wrap:wrap;justify-content:flex-start}
+        .corner.right,.icons{margin-left:0;justify-content:flex-start}
+      `
+          : "");
       shadow.replaceChildren(style);
     }
     const top = el("div", "top-row"),
       bottom = el("div", "bottom-row");
-    if (this.settings!.showOnSaleOverlay && signals.onSale) {
+    if (settings.showOnSaleOverlay && signals.onSale) {
       const label = el("button", "on-sale", "For Sale");
       label.type = "button";
       isolateMarketControl(label);
@@ -1495,9 +1577,7 @@ export class CardOverlays {
       });
       const state = signals.saleHighlight;
       const enabled =
-        state === "undercut"
-          ? this.settings!.warnUndercutListings
-          : this.settings!.highlightLowestListings;
+        state === "undercut" ? settings.warnUndercutListings : settings.highlightLowestListings;
       let description = "You have this finish for sale on the market";
       if (state && enabled) {
         label.dataset.state = state;
@@ -1509,7 +1589,7 @@ export class CardOverlays {
       }
       const bids = signals.ownListing?.bids;
       if (bids) {
-        if (this.settings!.showAuctionBidCounts) {
+        if (settings.showAuctionBidCounts) {
           const icon = auctionIcon(bids);
           if (/^\/albums(?:\/|$)/.test(location.pathname)) {
             icon.setAttribute("width", "24");
@@ -1526,10 +1606,8 @@ export class CardOverlays {
       entry.saleLabel = label;
       this.updatePulse(entry);
     }
-    const settings = this.settings!,
-      l = effectiveLayout(settings),
-      name = signals.marketName ?? entry.context.name;
-    const detached = Object.values(l.corners).some((items) => items.includes("bidCount"));
+
+    const name = signals.marketName ?? entry.context.name;
     function make(b: Badge) {
       if (b === "forSale") return entry.saleLabel;
       if (b === "bidCount") {
@@ -1555,22 +1633,7 @@ export class CardOverlays {
           (b === "lowestListed" && !signals.lowestListing))
       )
         return;
-      return signalBadges(
-        signals,
-        {
-          ...settings,
-          showAuctionBidCounts: !detached && settings.showAuctionBidCounts,
-          showActiveAuctionsOverlay: b === "lowestListed" || b === "auctionIcon",
-          showLowestListingPriceOverlay: b === "lowestListed",
-          showSaleHistoryOverlay: b === "lastSale" || b === "median" || b === "historyIcon",
-          showLastSalePriceOverlay: b !== "historyIcon",
-          useMedianOverlayPrice: b === "median",
-          showQuestOverlay: b === "quest",
-          showFriendInterestOverlay: b === "friends",
-        },
-        true,
-        name,
-      )[0];
+      return signalBadges(signals, badgeSettings.get(b)!, true, name)[0];
     }
     for (const c of positions) {
       const row = c.startsWith("top") ? top : bottom;
@@ -1584,7 +1647,6 @@ export class CardOverlays {
       for (const kind of l.corners[c]) {
         const badge = make(kind);
         if (!badge) continue;
-        if (settings.overlayLayout && kind === "median") badge.prepend(el("span", "", "Med "));
         this.actions.bind(badge, kind, entry.root, entry.context, signals, settings, () =>
           this.current(entry, this.generation),
         );
