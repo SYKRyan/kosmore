@@ -132,6 +132,38 @@ test("two tabs share a pending album list and serialize competing adds for the s
   }
 });
 
+test("the Full Art face corrects only the matching owned copy in the selector", async () => {
+  const page = fx.page;
+  const source = card();
+  const copies = [
+    { ...source.copies[0], inAlbum: true },
+    { ...source.copies[0], id: COPY_B },
+  ];
+  await page.route("**/api/collection/42", (route) =>
+    route.fulfill({ json: { ...source, copies } }),
+  );
+  await page.goto("https://kosmora.io/collection");
+  await page.locator("main a").evaluate((link, id) => {
+    link.setAttribute("href", "/card/42?copy=" + id);
+    link.querySelector(".kc")!.classList.add("kc-fa");
+  }, COPY_A);
+  await page.locator(".kc-article").hover();
+  const popup = page.locator("#kosmore-root");
+  const picker = popup.getByRole("combobox", { name: "Owned copy" });
+  await picker.click();
+  await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+  await expect(picker).toContainText("Full Art");
+  const full = popup.locator('[role="option"][data-copy-id="' + COPY_A + '"]');
+  const standard = popup.locator('[role="option"][data-copy-id="' + COPY_B + '"]');
+  await expect(full).toContainText("Full Art");
+  await expect(standard).toContainText("Standard");
+  await standard.click();
+  await expect(picker).toContainText("Standard");
+  await picker.click();
+  await full.click();
+  await expect(picker).toContainText("Full Art");
+});
+
 test("album picker orders copies by acquisition and uses the newest available copy on first Add", async () => {
   await fx.pulsarSettings({ hoverTooltipHotkeys: fx.shortcutBindings({ refresh: "KeyR" }) });
   const escrow = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -164,8 +196,25 @@ test("album picker orders copies by acquisition and uses the newest available co
   };
   fx.page.on("request", count);
   try {
+    const firstAlbum = popup.locator(".album-add").first();
+    const beforeOpen = await firstAlbum.boundingBox();
     await picker.press("ArrowDown");
     const rows = popup.getByRole("option");
+    await expect(rows.first()).toBeVisible();
+    expect(await firstAlbum.boundingBox()).toEqual(beforeOpen);
+    const selected = popup.getByRole("option", { selected: true });
+    for (const selector of [
+      ".copy-symbol:first-child svg",
+      ".copy-id",
+      ".copy-symbol:last-child svg",
+    ]) {
+      const current = (await picker.locator(selector).boundingBox())!;
+      const option = (await selected.locator(selector).boundingBox())!;
+      expect(Math.abs(current.x - option.x)).toBeLessThan(1);
+    }
+    await popup
+      .locator(".pinned-albums")
+      .screenshot({ path: "test-results/screenshots/owned-copy-open.png" });
     expect(
       await rows.evaluateAll((items) => items.map((el) => el.getAttribute("data-copy-id"))),
     ).toEqual([escrow, COPY_B, COPY_A, undated]);
@@ -173,7 +222,15 @@ test("album picker orders copies by acquisition and uses the newest available co
     await expect(rows.nth(0).getByText("Standard", { exact: true })).toBeVisible();
     await expect(rows.nth(1).getByText("Shiny", { exact: true })).toBeVisible();
     await expect(rows.nth(1)).toContainText("#1");
-    await expect(rows.nth(2).getByText("Full art", { exact: true })).toBeVisible();
+    await expect(rows.nth(2).getByText("Full Art", { exact: true })).toBeVisible();
+    await expect(rows.nth(1).getByTitle("Shiny").locator("svg")).toHaveCSS(
+      "color",
+      "rgb(66, 239, 220)",
+    );
+    await expect(rows.nth(2).getByTitle("Full Art").locator("svg")).toHaveCSS(
+      "color",
+      "rgb(241, 198, 107)",
+    );
     await expect(rows.nth(3).getByTitle("Locked in an album or tome")).toHaveText("Locked");
     for (const control of [picker, ...(await rows.all())]) {
       const layout = await control.evaluate((element) => {
@@ -226,6 +283,10 @@ test("album picker orders copies by acquisition and uses the newest available co
     await picker.press("ArrowDown");
     await picker.press("Enter");
     await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
+    await expect(picker.getByTitle("Full Art")).toHaveText("Full Art");
+    await popup
+      .locator(".pinned-albums")
+      .screenshot({ path: "test-results/screenshots/owned-copy-selected.png" });
     expect(requests).toEqual([]);
     await fx.refreshTooltip(popup);
     await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
@@ -236,6 +297,51 @@ test("album picker orders copies by acquisition and uses the newest available co
     await expect(picker).toHaveAttribute("data-copy-id", COPY_A);
   } finally {
     fx.page.off("request", count);
+    await fx.page.unroute("**/api/collection/42");
+  }
+});
+
+test("the copy menu scrolls over albums without moving the tooltip on narrow screens", async () => {
+  const viewport = fx.page.viewportSize()!;
+  await fx.page.setViewportSize({ width: 360, height: 620 });
+  await fx.pulsarSettings({ popupWidth: 320, popupHeight: 340 });
+  const copies = Array.from({ length: 18 }, (_, i) => ({
+    ...card().copies[0],
+    id: COPY_A.slice(0, -2) + String(i).padStart(2, "0"),
+  }));
+  await fx.page.route("**/api/collection/42", (route) =>
+    route.fulfill({ json: { ...card(), copies } }),
+  );
+  try {
+    await fx.page.goto("https://kosmora.io/collection");
+    await fx.page.locator(".kc-article").hover();
+    const popup = fx.page.locator("#kosmore-root");
+    const picker = popup.getByRole("combobox", { name: "Owned copy" });
+    await picker.click();
+    const options = popup.getByRole("option");
+    await expect(options).toHaveCount(18);
+    await options.first().click();
+    await expect(picker.locator(".copy-id")).toBeVisible();
+    const album = popup.locator(".album-add").first();
+    const before = await album.boundingBox();
+    await picker.click();
+    await expect(options).toHaveCount(18);
+    await picker.press("End");
+    await expect(options.last()).toBeInViewport({ ratio: 0.95 });
+    expect(await album.boundingBox()).toEqual(before);
+    for (const selector of [".copy-id", ".copy-symbol:last-child svg"]) {
+      const current = (await picker.locator(selector).boundingBox())!;
+      const option = (await options.last().locator(selector).boundingBox())!;
+      expect(Math.abs(current.x - option.x)).toBeLessThan(1);
+    }
+    await popup.screenshot({ path: "test-results/screenshots/owned-copy-menu-narrow.png" });
+    await picker.press("Home");
+    await expect(options.first()).toBeInViewport({ ratio: 0.95 });
+    await picker.press("Escape");
+    await expect(popup.getByRole("listbox")).toBeHidden();
+    expect(await album.boundingBox()).toEqual(before);
+  } finally {
+    await fx.page.setViewportSize(viewport);
     await fx.page.unroute("**/api/collection/42");
   }
 });

@@ -349,7 +349,8 @@ listenForGameObservations({
     if (!observed || (observedHandle !== undefined && observedHandle !== observed))
       counts.reset(true);
     observedHandle = observed;
-    if (settings.focusAccounts) syncRelayPreferences();
+    if (settings.focusAccounts || /^\/(packs|families)\/?$/.test(location.pathname))
+      syncRelayPreferences();
     const revision = ++identityRevision;
     void chrome.storage.local.get("kosmore.pricingAccount").then((saved) => {
       if (revision !== identityRevision) return;
@@ -1361,7 +1362,8 @@ function applySaleChanges(next?: SaleStatusCache, before?: SaleStatusCache) {
 }
 client.onUnauthenticated = () => {
   observedHandle = "";
-  if (settings.focusAccounts) syncRelayPreferences();
+  if (settings.focusAccounts || /^\/(packs|families)\/?$/.test(location.pathname))
+    syncRelayPreferences();
   identityRevision++;
   void chrome.storage.local.set({ "kosmore.pricingAccount": "", "kosmore.gameAccountHint": "" });
 };

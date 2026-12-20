@@ -18,11 +18,11 @@ export function hits(c: Chase, g: Gain) {
   );
 }
 export const gates = {
-  enabled: "Family Recommendations",
+  enabled: "Show Focus recommendations during Fusion",
   chase: "Chase tools",
   requests: "Show requested Full Art cards",
   alerts: "Prompt when a chase card is acquired",
-  warn: "Warn before buying packs with temporary focuses",
+  warn: "Warn before buying packs with Fusion focuses",
 };
 export type Gate = keyof typeof gates;
 export const parents: Partial<Record<Gate, Gate>> = {

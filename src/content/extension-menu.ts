@@ -61,7 +61,22 @@ export function mobileMenu(
   const entries = items.map((item) => {
     const entry = button("", () => {
       menu.hidePopover();
-      if (item.enabled()) item.open();
+      if (!item.enabled()) return;
+      const sheet = root.host
+        .closest(".nv-more, .more-grid")
+        ?.closest<HTMLDialogElement>("dialog[open]");
+      if (!sheet) return item.open();
+
+      // More handles cancel itself. Wait for it to release the page before opening a panel.
+      sheet.addEventListener(
+        "close",
+        () => {
+          if (item.enabled()) item.open();
+        },
+        { once: true },
+      );
+      if (typeof sheet.requestClose === "function") sheet.requestClose();
+      else sheet.close();
     });
     entry.append(kosmoreIcon(), el("span", "", item.label));
     return { item, entry };

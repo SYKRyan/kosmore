@@ -794,6 +794,8 @@ h3 {
   border-color: #b54d61;
 }
 .copy-picker {
+  position: relative;
+  --copy-inset: 16px;
   margin: 4px 0 8px;
 }
 .pinned-albums .section-heading[hidden] {
@@ -803,41 +805,50 @@ h3 {
 .copy-option {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px;
+  padding: 6px var(--copy-inset);
   text-align: left;
 }
 .copy-trigger {
   display: flex;
   position: relative;
   align-items: center;
+  line-height: inherit;
 }
 .copy-trigger::after {
   content: "";
   position: absolute;
-  right: 8px;
-  width: 6px;
-  height: 6px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
-}
-.copy-trigger .copy-symbol:last-child {
-  padding-right: 13px;
+  transform: translateY(-1px) rotate(45deg);
 }
 .copy-trigger[aria-expanded="true"]::after {
-  transform: rotate(225deg);
+  transform: translateY(1px) rotate(225deg);
 }
 .copy-options {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 3;
+  box-sizing: border-box;
   overflow-y: auto;
   max-height: 160px;
+  scrollbar-width: thin;
   overscroll-behavior: contain;
   border: 1px solid #514363;
   border-radius: 5px;
   background: #211a2c;
+  box-shadow: 0 6px 16px #0006;
+}
+.copy-options[data-above] {
+  inset-block: auto 100%;
 }
 .copy-option {
   cursor: pointer;
   border-inline: 3px solid transparent;
+  padding-inline: calc(var(--copy-inset) - 3px)
+    calc(var(--copy-inset) - 3px - var(--scrollbar, 0px));
 }
 .copy-option + .copy-option {
   border-top: 1px solid #ffffff16;

@@ -8,6 +8,29 @@ import {
 } from "../../src/kosmora/contracts";
 import { albums, card, opening, prices } from "../fixtures/data";
 describe("observed game contracts", () => {
+  it("reads Full Art per copy while preserving both finish flags and unknowns", () => {
+    const source = card();
+    const copy = source.copies[0];
+    const { copies } = parseInsights({
+      ...source,
+      copies: [
+        { ...copy, card: { fullArt: true }, veil: true },
+        { ...copy, full_art: true, veil: undefined },
+        { ...copy, fullArt: "art" },
+        copy,
+        { ...copy, veil: undefined },
+      ],
+    });
+    expect(copies.map((c) => [c.variant.fullArt, c.variant.veil, c.finishKnown !== false])).toEqual(
+      [
+        [true, true, true],
+        [true, false, true],
+        [true, false, true],
+        [false, false, true],
+        [false, false, false],
+      ],
+    );
+  });
   it("preserves auction identifiers only on the signed-in account's listed copies", () => {
     const listed = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     const source = card();

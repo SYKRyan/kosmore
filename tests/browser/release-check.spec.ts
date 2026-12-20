@@ -194,9 +194,10 @@ test("release controls share GitHub checks, survive navigation and preserve unsa
     const phoneProfile = game.locator('.nv-more [data-testid="nav-account"]');
     await expect(host.locator("footer:last-child .km-settings")).toHaveText(/KosMore Settings/);
     const profileBox = (await phoneProfile.boundingBox())!;
-    const rowBox = (await host.boundingBox())!;
+    const rowBox = (await trigger.boundingBox())!;
+    expect(rowBox).toMatchObject({ width: 44, height: 44 });
     expect(profileBox.x + profileBox.width - rowBox.x - rowBox.width).toBeCloseTo(10, 1);
-    expect(profileBox.y + profileBox.height - rowBox.y - rowBox.height).toBeCloseTo(4, 1);
+    expect(rowBox.y + rowBox.height / 2).toBeCloseTo(profileBox.y + profileBox.height / 2, 1);
     await expect(host.getByRole("button", { name: "Pack History" })).toBeVisible();
     expect((await game.getByRole("link", { name: "Invite friends" }).boundingBox())!.y).toBeCloseTo(
       profileBox.y + profileBox.height + 18,

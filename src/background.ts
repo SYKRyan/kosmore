@@ -284,7 +284,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.op === "openOptions" && isGame) {
     const opened = message.section
       ? chrome.tabs.create({
-          url: chrome.runtime.getURL("options.html#stat-boxes"),
+          url: chrome.runtime.getURL("options.html#" + message.section),
         })
       : chrome.runtime.openOptionsPage();
     void opened.then(

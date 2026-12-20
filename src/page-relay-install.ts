@@ -209,6 +209,12 @@ export function installPageRelay(win: Window = window) {
       if (url.origin !== win.location.origin || !url.pathname.startsWith("/api/")) return;
       // Observe the complete native response once, independently of the chunked price feed.
       const fusion = method === "POST" && /^\/api\/fusion(?:\/mass)?$/.test(url.pathname);
+      if (method === "PUT" && url.pathname === "/api/preferences/focus")
+        void response
+          .then((res) => {
+            if (usable(res)) win.postMessage({ type: "kosmore.focusChanged" }, win.location.origin);
+          })
+          .catch(() => {});
       const opening =
         method === "POST" &&
         (/^\/api\/openings\/[a-f0-9-]{36}\/open$/i.test(url.pathname) ||

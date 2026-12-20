@@ -7,11 +7,14 @@ import { SocialReminders } from "./social";
 import type { FriendReminders } from "./friend-reminders";
 import { button, el } from "./ui";
 import { headerIcon } from "./icons";
-import labelCss from "./kosmore-label.css?inline";
+import { kosmoreIcon } from "./extension-menu";
+import cornerButtonCss from "./corner-button.css?inline";
+import socialTriggerCss from "./social-trigger.css?inline";
 
 export class ProfileReminders {
   private profile?: ProfilePlayer & { anchor: HTMLElement };
   private trigger?: HTMLElement;
+  private bannerObserver?: ResizeObserver;
   private toggle?: HTMLButtonElement;
   private view?: FriendReminders;
   private activated = false;
@@ -62,6 +65,7 @@ export class ProfileReminders {
   }
   start() {
     observePage(() => this.scan());
+    if (this.kind === "profile") window.addEventListener("resize", () => this.alignButton());
     for (const name of ["popstate", "hashchange"]) window.addEventListener(name, () => this.scan());
     (window as Window & { navigation?: EventTarget }).navigation?.addEventListener(
       "navigatesuccess",
@@ -128,6 +132,7 @@ export class ProfileReminders {
       next.key === this.profile.key &&
       next.accountHint === this.profile.accountHint;
     if (!same) {
+      this.bannerObserver?.disconnect();
       this.trigger?.remove();
       this.trigger = undefined;
       this.toggle = undefined;
@@ -136,60 +141,65 @@ export class ProfileReminders {
       this.opened = false;
     }
     this.profile = next ?? undefined;
-    if (next && (!same || !this.trigger?.isConnected)) this.addTrigger(next);
+    if (next && !this.trigger) this.addTrigger(next);
     if (this.pinned && next) this.activated = true;
     this.editor.refresh();
     this.layout();
   }
   private addTrigger(profile: ProfilePlayer & { anchor: HTMLElement }) {
-    this.trigger?.remove();
-    const host = el("span");
+    const social = this.kind === "social";
+    const host = el(social ? "li" : "span");
     host.id = `kosmore-${this.kind}-trigger`;
     host.dataset.kosmoreProfile = "trigger";
-    const shadow = host.attachShadow({ mode: "open" }),
-      style = el("style");
-    style.textContent =
-      labelCss +
-      ":host{display:block;margin:0;grid-column:1 / -1}:host([hidden]){display:none}button{border:0;background:none;cursor:pointer}button:hover{color:#fff0b5}button:focus-visible{outline:2px solid #f1ce81;outline-offset:4px;border-radius:3px}";
     const toggle = button("", () => {
-      if (this.pinned) {
-        this.view?.host.scrollIntoView({
-          behavior: "smooth",
-          block: "nearest",
-        });
-        this.view?.host.shadowRoot
-          ?.querySelector<HTMLTextAreaElement>("textarea")
-          ?.focus({ preventScroll: true });
-        return;
-      }
       this.opened = !this.opened;
       this.activated = true;
       this.editor.refresh();
       this.layout();
       if (this.opened) this.pin.focus({ preventScroll: true });
     });
-    toggle.classList.add("kosmore-label");
-    const icon = el("span", "kosmore-star", "✦");
-    icon.setAttribute("aria-hidden", "true");
-    toggle.append(icon, document.createTextNode("KosMore"));
     toggle.setAttribute("aria-label", `KosMore private reminders for ${profile.handle}`);
     toggle.setAttribute("aria-haspopup", "dialog");
     toggle.setAttribute("aria-controls", this.editorId);
     toggle.setAttribute("aria-expanded", String(this.opened || this.pinned));
-    shadow.append(style, toggle);
+    if (social) {
+      // Use the site's link layout, with a real button for the local dialog.
+      toggle.className = "sb-link";
+      toggle.append(kosmoreIcon(), "KosMore");
+      const chevron = profile.anchor.querySelector('a[href*="/u/"]')?.lastElementChild;
+      if (chevron?.matches("svg, span")) toggle.append(chevron.cloneNode(true));
+      host.append(el("style", "", socialTriggerCss), toggle);
+    } else {
+      const disc = el("span");
+      disc.append(kosmoreIcon());
+      toggle.append(disc);
+      host.attachShadow({ mode: "open" }).append(el("style", "", cornerButtonCss), toggle);
+      this.bannerObserver = new ResizeObserver(() => this.alignButton());
+      this.bannerObserver.observe(profile.anchor, { box: "border-box" });
+    }
     host.addEventListener("click", (event) => event.stopPropagation());
-    profile.anchor.after(host);
     this.trigger = host;
     this.toggle = toggle;
   }
+  private alignButton() {
+    // A sibling shares the banner's offset parent and escapes its rounded clipping.
+    const banner = this.profile?.anchor;
+    if (!banner || !this.trigger?.isConnected) return;
+    this.trigger.style.left = `${banner.offsetLeft - 14}px`;
+    this.trigger.style.top = `${banner.offsetTop + banner.offsetHeight + 14 - this.trigger.offsetHeight}px`;
+    this.position();
+  }
   private layout() {
-    if (
-      this.trigger &&
-      this.profile?.anchor.isConnected &&
-      this.profile.anchor.nextElementSibling !== this.trigger
-    )
-      this.profile.anchor.after(this.trigger);
-    if (this.trigger) this.trigger.hidden = this.pinned;
+    const anchor = this.profile?.anchor;
+    if (this.trigger && anchor?.isConnected) {
+      if (this.pinned) this.trigger.remove();
+      else if (this.kind === "social") {
+        if (anchor.lastElementChild !== this.trigger) anchor.append(this.trigger);
+      } else if (anchor.nextElementSibling !== this.trigger) {
+        anchor.after(this.trigger);
+        this.alignButton();
+      }
+    }
     this.toggle?.setAttribute("aria-expanded", String(this.opened || this.pinned));
     const host = this.view?.host,
       profile = this.profile;
@@ -213,8 +223,7 @@ export class ProfileReminders {
       host.style.removeProperty("left");
       host.style.removeProperty("top");
       host.hidden = false;
-      const anchor = this.trigger ?? profile.anchor;
-      if (anchor.nextElementSibling !== host) anchor.after(host);
+      if (profile.anchor.nextElementSibling !== host) profile.anchor.after(host);
     } else {
       host.popover = "manual";
       host.setAttribute("role", "dialog");

@@ -21,11 +21,11 @@ var r = {
 	e.finish,
 	e.requireNumberOne
 ].join(":"), a = {
-	enabled: "Family Recommendations",
+	enabled: "Show Focus recommendations during Fusion",
 	chase: "Chase tools",
 	requests: "Show requested Full Art cards",
 	alerts: "Prompt when a chase card is acquired",
-	warn: "Warn before buying packs with temporary focuses"
+	warn: "Warn before buying packs with Fusion focuses"
 }, o = {
 	requests: "chase",
 	alerts: "chase"
@@ -1148,9 +1148,10 @@ function qe(e) {
 	return t;
 }
 function Je(e) {
+	let t = e.card && typeof e.card == "object" ? V(e.card) : void 0;
 	return {
 		veil: e.veil === !0,
-		fullArt: !!e.fullArt
+		fullArt: !!(e.fullArt ?? e.full_art ?? t?.fullArt)
 	};
 }
 function Ye(e) {
@@ -1169,7 +1170,7 @@ function Ye(e) {
 		readership: i && typeof i.medianDailyViews == "number" && Number.isFinite(i.medianDailyViews) && i.medianDailyViews >= 0 ? i.medianDailyViews : null,
 		readershipSource: i && typeof i.source == "string" ? i.source : void 0,
 		copies: t.copies.map((e) => {
-			let r = V(e);
+			let r = V(e), i = Je(r);
 			return {
 				id: U(r.id),
 				subjectId: n,
@@ -1178,8 +1179,8 @@ function Ye(e) {
 				...Object.hasOwn(r, "inAlbum") ? { lockedInAlbum: !!r.inAlbum } : {},
 				...typeof r.exclusive == "boolean" ? { exclusive: r.exclusive } : {},
 				...Array.isArray(t.trades) && typeof r.id == "string" ? { inTrade: a.has(r.id.toLowerCase()) } : {},
-				variant: Je(r),
-				...typeof r.veil != "boolean" && !r.fullArt && { finishKnown: !1 },
+				variant: i,
+				...typeof r.veil != "boolean" && !i.fullArt && { finishKnown: !1 },
 				serial: typeof r.serial == "number" ? r.serial : void 0,
 				...typeof r.numberOne == "boolean" && { numberOne: r.numberOne },
 				acquiredAt: typeof r.acquired_at == "string" ? r.acquired_at : void 0
@@ -1215,7 +1216,7 @@ function Xe(e, t) {
 function Ze(e) {
 	let t = V(e), n = U(t.id);
 	return Array.isArray(t.cards) ? t.cards.map((e) => {
-		let t = V(e), r = t.card ? V(t.card) : {};
+		let t = V(e), r = Je(t);
 		return {
 			openingId: n,
 			...typeof t.veil != "boolean" && !r.fullArt && { finishKnown: !1 },
@@ -1224,10 +1225,7 @@ function Ze(e) {
 			subjectId: Ke(t.subjectId),
 			instanceId: U(t.instanceId),
 			rarity: H(t.rarity),
-			variant: {
-				veil: t.veil === !0,
-				fullArt: !!r.fullArt
-			}
+			variant: r
 		};
 	}) : [];
 }
@@ -1527,7 +1525,7 @@ function Dt(e) {
 		"listingHistory",
 		"listingRecord",
 		"listingMetadata"
-	].includes(t.op) && "accountKey" in t && "subjectId" in t && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && typeof t.subjectId == "string" && /^\d+$/.test(t.subjectId) && (t.op !== "listingRecord" || Array.isArray(t.records) && t.records.length <= 500 && t.records.every(vt) && (t.changes === void 0 || Array.isArray(t.changes) && t.changes.length <= 500 && t.changes.every(St)) && (t.receipts === void 0 || Array.isArray(t.receipts) && t.receipts.length <= 500 && t.receipts.every(_t))) && (t.op !== "listingMetadata" || Array.isArray(t.metadata) && t.metadata.length <= 100 && t.metadata.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] == "string" && J(e[0]) === e[0] && ut(e[1]))) && (t.op !== "listingHistory" || ["more", "refresh"].includes(t.mode) && (t.limits === void 0 || mt(t.limits))) || t.op === "listingCancel" && Et(t.target) || t.op === "openOptions" && (t.section === void 0 || t.section === "stat-boxes") || [
+	].includes(t.op) && "accountKey" in t && "subjectId" in t && /^[a-z0-9_]{1,24}$/.test(t.accountKey) && typeof t.subjectId == "string" && /^\d+$/.test(t.subjectId) && (t.op !== "listingRecord" || Array.isArray(t.records) && t.records.length <= 500 && t.records.every(vt) && (t.changes === void 0 || Array.isArray(t.changes) && t.changes.length <= 500 && t.changes.every(St)) && (t.receipts === void 0 || Array.isArray(t.receipts) && t.receipts.length <= 500 && t.receipts.every(_t))) && (t.op !== "listingMetadata" || Array.isArray(t.metadata) && t.metadata.length <= 100 && t.metadata.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] == "string" && J(e[0]) === e[0] && ut(e[1]))) && (t.op !== "listingHistory" || ["more", "refresh"].includes(t.mode) && (t.limits === void 0 || mt(t.limits))) || t.op === "listingCancel" && Et(t.target) || t.op === "openOptions" && (t.section === void 0 || t.section === "stat-boxes" || t.section === "focus-tools") || [
 		"sessions",
 		"popupState",
 		"popupActive",
@@ -4651,7 +4649,7 @@ function Mr() {
 		let a = o, c = s.signal, l = await sn(), u = l.focusAccounts?.[e];
 		if (n || i !== void 0) {
 			if (!l.packOpeningsEnabled || i !== void 0 && !u?.chase) throw Error("Enable Pack Openings and the requested tools for this player.");
-		} else if (!l.fusionSettingsEnabled || !u?.enabled) throw Error("Enable Family Recommendations for the linked player.");
+		} else if (!l.fusionSettingsEnabled || !u?.enabled) throw Error("Enable Focus recommendations during Fusion for the linked player.");
 		if (!a || a.expiresAt <= Date.now() || a.handle?.toLowerCase() !== e) throw Error("Connect this player to KosMore Services for recommendations.");
 		if (a.blocked) throw Error("KosMore Services access is blocked. Check Settings.");
 		if (c.throwIfAborted(), i !== void 0) {
@@ -4725,7 +4723,7 @@ function Mr() {
 					if (!Array.isArray(e.ids)) throw Error("Invalid chase cards.");
 					return ge(e.account, !1, d, e.ids);
 				case "fusionCatalog":
-				case "fusionPrices": return ge(e.account, e.op === "fusionPrices", d);
+				case "fusionPrices": return ge(e.account, e.op === "fusionPrices", d || /^\/(packs|families)\/?$/.test(new URL(c.url).pathname));
 				case "servicesBatchUsage": return e.reset && (S = new Tr()), S.snapshot();
 				case "servicesStatus": return o && o.expiresAt <= Date.now() && await O(async () => {
 					o && o.expiresAt <= Date.now() && await M(r);
@@ -5287,7 +5285,7 @@ chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tra
 			error: n(t)
 		})), !0;
 	}
-	return e.op === "openOptions" && o ? ((e.section ? chrome.tabs.create({ url: chrome.runtime.getURL("options.html#stat-boxes") }) : chrome.runtime.openOptionsPage()).then(() => r({
+	return e.op === "openOptions" && o ? ((e.section ? chrome.tabs.create({ url: chrome.runtime.getURL("options.html#" + e.section) }) : chrome.runtime.openOptionsPage()).then(() => r({
 		requestId: e.requestId,
 		ok: !0,
 		data: null

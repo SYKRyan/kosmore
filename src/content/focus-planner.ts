@@ -8,6 +8,7 @@ import {
   familyId,
   hits,
   rank,
+  type Catalog,
   type FocusOptions,
   type Goal,
   type Gain,
@@ -29,6 +30,8 @@ import {
 } from "./focus-session";
 import { button, el } from "./ui";
 import { observePage } from "./page-changes";
+import { familyFocus } from "./family-focus";
+import { guardPackPurchase } from "./focus-purchase";
 import { kosmoreIcon } from "./extension-menu";
 import { headerIcon } from "./icons";
 import triggerCss from "./focus-trigger.css?inline";
@@ -78,8 +81,34 @@ function recipe() {
   return { submit, rarity, conflict, key: [mass, input, rarity, conflict].join("|") };
 }
 const onFusion = () => /^\/fusion\/?$/.test(location.pathname);
+function buyPacksBox() {
+  const root = document.querySelector("main") ?? document.body;
+  const labels = root.querySelectorAll<HTMLElement>(
+    'h1,h2,h3,h4,[role="heading"],header,legend,strong,b,div,span,p',
+  );
+  for (const label of labels) {
+    if (
+      label.firstChild?.nodeType !== Node.TEXT_NODE ||
+      !/^buy\s+packs$/i.test(label.firstChild.textContent?.trim() ?? "")
+    )
+      continue;
+    for (let box = label.parentElement; box && box !== root; box = box.parentElement) {
+      if (box.matches("button,a")) break;
+      if (
+        box.querySelector("button.btn-gold") ||
+        [...box.querySelectorAll("button")].some((b) => /^buy\b/i.test(b.textContent?.trim() ?? ""))
+      )
+        return box;
+    }
+  }
+}
 function recommendationContext() {
   if (onFusion()) return recipe();
+  if (location.pathname === "/packs") {
+    const submit = buyPacksBox();
+    if (submit) return { submit, rarity: null, conflict: false, key: "packs" };
+    return;
+  }
   if (!/^\/families\/?$/.test(location.pathname)) return;
   // Native headings can be plain labels or nested inside section headers.
   const root = document.querySelector("main") ?? document.body;
@@ -117,10 +146,12 @@ const resultHeader = () =>
   );
 export class FocusPlanner {
   private key = "";
+  private packs = false;
   private scope = new AbortController();
   private f: FocusOptions = {};
   private session?: FocusSession;
   private pending?: Pending;
+  private pendingLoaded = false;
   private active = new Set<string>();
   private releases = new Map<string, () => void>();
   private lastGoal: Goal = "mine";
@@ -128,6 +159,11 @@ export class FocusPlanner {
   private trigger?: HTMLButtonElement;
   private get mount() {
     return this.trigger?.closest<HTMLElement>("[data-kosmore-focus-row]") ?? this.trigger;
+  }
+  private mountedAt(ctx: NonNullable<ReturnType<typeof recommendationContext>>) {
+    return ctx.key === "packs"
+      ? this.mount?.parentElement === ctx.submit
+      : this.mount?.nextElementSibling === ctx.submit;
   }
   private returnPanel?: HTMLElement;
   private popup?: HTMLElement;
@@ -199,8 +235,16 @@ export class FocusPlanner {
     if (action === "requests" && allowed(f, "requests"))
       return requestedCards(await this.client.focusData("/full-art-requests", this.scope.signal));
     if (action === "families") return this.client.families(signal);
-    if (action === "apply" && m.ids)
-      return session.change("settings", await session.current(signal), m.ids, this.scope.signal);
+    if (action === "apply" && m.ids) {
+      const actual = await session.change(
+        "settings",
+        await session.current(signal),
+        m.ids,
+        this.scope.signal,
+      );
+      if (account === this.key) this.updateBadges(actual);
+      return actual;
+    }
     throw Error("Unsupported focus action.");
   }
   sync(s: Settings, observed?: string) {
@@ -212,7 +256,8 @@ export class FocusPlanner {
       chase: s.packOpeningsEnabled && !!saved?.chase,
       warn: s.packOpeningsEnabled && !!saved?.warn,
     };
-    const key = f.enabled || f.warn || allowed(f, "alerts") ? account : "";
+    const packs = s.packOpeningsEnabled && /^\/(packs|families)\/?$/.test(location.pathname);
+    const key = packs || f.enabled || f.warn || allowed(f, "alerts") ? account : "";
     const changed =
       key !== this.key ||
       this.f.enabled !== f.enabled ||
@@ -220,9 +265,14 @@ export class FocusPlanner {
       this.f.alerts !== f?.alerts ||
       this.f.requests !== f?.requests ||
       this.f.warn !== f?.warn;
+    this.packs = packs;
     if (!key && !this.key) return;
     if (!changed) {
-      if (JSON.stringify(this.f.chases) !== JSON.stringify(f?.chases)) {
+      if (
+        JSON.stringify(this.f.chases) !== JSON.stringify(f?.chases) ||
+        JSON.stringify(this.f.defaults) !== JSON.stringify(f.defaults)
+      ) {
+        this.familyPanel?.row.remove();
         this.returnPanel?.remove();
         this.returnPanel = undefined;
       }
@@ -234,12 +284,14 @@ export class FocusPlanner {
     this.scope.abort();
     this.scope = new AbortController();
     this.mount?.remove();
+    this.familyPanel = undefined;
     this.returnPanel?.remove();
     this.alerts?.remove();
     this.close();
     this.key = key;
     this.f = f ?? {};
     this.pending = undefined;
+    this.pendingLoaded = false;
     this.session = undefined;
     this.status = "";
     this.queued = [];
@@ -254,11 +306,23 @@ export class FocusPlanner {
     const styles = el("style", "", triggerCss);
     document.head.append(styles);
     this.session = new FocusSession(this.client, key, () => !!this.active.size);
+    if (f.warn)
+      guardPackPurchase(
+        this.session,
+        this.client,
+        signal,
+        buyPacksBox,
+        () => !this.pendingLoaded || !!this.pending?.expected.length,
+      );
     const off = observePage(() => this.scan());
     const onStorage = (changes: Record<string, chrome.storage.StorageChange>) => {
       if (changes[pendingKey(key)]) {
+        this.pendingLoaded = false;
         this.previewRead = undefined;
-        if (!this.writing) this.close();
+        if (!this.writing) {
+          this.close();
+          this.updateBadges();
+        }
         void this.refresh();
       }
     };
@@ -269,6 +333,13 @@ export class FocusPlanner {
       chrome.storage.onChanged.removeListener(onStorage);
     });
     window.addEventListener("message", this.operationEvent, { signal });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (!document.hidden && !this.writing) this.updateBadges();
+      },
+      { signal },
+    );
     window.addEventListener("resize", () => this.position(), { signal });
     window.addEventListener("scroll", () => this.position(), {
       signal,
@@ -300,74 +371,145 @@ export class FocusPlanner {
     void this.refresh();
   }
   get gates() {
-    return this.key ? { focusOperations: true, chaseGains: allowed(this.f, "alerts") } : {};
+    return this.f.enabled || this.f.warn || allowed(this.f, "alerts")
+      ? { focusOperations: true, chaseGains: allowed(this.f, "alerts") }
+      : {};
   }
   private async refresh() {
     const key = this.key;
     const p = await pendingSession(key);
     if (key !== this.key) return;
     this.pending = p;
+    this.pendingLoaded = true;
+    this.familyPanel?.update();
     this.returnPanel?.remove();
     this.returnPanel = undefined;
     this.scan();
     this.showHits();
   }
-  private familyRow(trigger: HTMLButtonElement) {
-    const row = el("div");
-    row.dataset.kosmoreFocusRow = "";
-    const status = el("div");
-    status.setAttribute("role", "status");
-    const pack = button("Set Pack Focuses", () => void apply(false));
-    const chase = button("Set Chase Focuses", () => void apply(true));
-    const apply = async (useChases: boolean) => {
-      const session = this.session,
-        signal = this.scope.signal;
-      if (!session || this.writing || this.active.size) return;
-      this.close();
-      const selection = () => JSON.stringify(useChases ? this.f.chases : this.f.defaults);
-      const original = selection();
-      const valid = () =>
-        !signal.aborted &&
-        row.isConnected &&
-        original === selection() &&
-        recommendationContext()?.submit === row.nextElementSibling;
-      this.writing = true;
-      trigger.disabled = pack.disabled = chase.disabled = true;
-      status.textContent = useChases ? "Checking chase families…" : "Checking pack focuses…";
-      try {
-        const pending = await pendingSession(session.account);
-        const target = useChases ? await this.chaseFamilies(valid) : this.f.defaults;
-        if (!target?.length) throw Error("Save pack focuses in Pack Openings settings first.");
-        if (!valid()) throw Error("Focus settings changed. Try again.");
-        this.previewRead = undefined;
-        const actual = await session.change(
-          useChases ? "packChase" : "pack",
-          await session.current(signal),
-          target,
-          signal,
-          pending?.token,
-          valid,
-        );
-        if (signal.aborted) return;
-        this.status = "";
-        status.textContent =
-          (useChases ? "Chase focuses set · " : "Pack focuses set · ") +
-          (await this.focusNames(actual, signal));
-      } catch (error) {
-        status.textContent = messageOf(error);
-      } finally {
-        this.writing = false;
-        trigger.disabled = pack.disabled = chase.disabled = false;
-      }
+  private packSelection(
+    target: string[] | "pack" | "chase",
+    valid: () => boolean,
+    catalog?: Catalog,
+  ) {
+    const selection = () =>
+      target === "chase" ? this.f.chases : target === "pack" ? this.f.defaults : undefined;
+    const original = JSON.stringify(selection());
+    const current = () => valid() && original === JSON.stringify(selection());
+    const resolve = async () => {
+      if (Array.isArray(target)) return target;
+      if (target === "chase") return this.chaseFamilies(current, catalog);
+      if (!this.f.defaults?.length)
+        throw Error("Save pack focuses in Pack Openings settings first.");
+      return this.f.defaults;
     };
-    row.append(trigger, pack, chase, status);
+    return { current, resolve };
+  }
+  private familyPanel?: ReturnType<typeof familyFocus>;
+  private familyRow(trigger: HTMLButtonElement) {
+    const session = this.session!,
+      signal = this.scope.signal;
+    const hasChases = allowed(this.f, "chase") && this.f.chases?.some((c) => !c.collected);
+    const names = this.client.families(signal).then(
+      (families) => new Map(families.map((f) => [f.id, f.name])),
+      () => new Map<string, string>(),
+    );
+    const valid = () =>
+      !signal.aborted &&
+      panel.row.isConnected &&
+      recommendationContext()?.submit === panel.row.nextElementSibling;
+    const panel: ReturnType<typeof familyFocus> = familyFocus(
+      trigger,
+      this.f.defaults ?? [],
+      hasChases ? () => this.chaseFamilies(valid) : undefined,
+      names,
+      () => !!this.pending,
+      async (useChases, ids) => {
+        if (!valid() || this.writing || this.active.size)
+          throw Error("Wait for the current operation to finish.");
+        this.close();
+        this.writing = true;
+        try {
+          const pending = await pendingSession(session.account);
+          this.previewRead = undefined;
+          const actual = await session.change(
+            useChases ? "packChase" : "pack",
+            await session.current(signal),
+            ids,
+            signal,
+            pending?.token,
+            valid,
+          );
+          if (!signal.aborted) this.status = "";
+          return actual;
+        } finally {
+          this.writing = false;
+        }
+      },
+    );
+    return panel;
+  }
+  private packRow(trigger: HTMLButtonElement) {
+    const row = el("div");
+    row.dataset.kosmoreFocusRow = "packs";
+    row.dataset.kosmoreFocus = "packs";
+    const badges = el("div", "", "Loading…");
+    badges.setAttribute("role", "status");
+    badges.setAttribute("aria-label", "Active focuses");
+    trigger.ariaLabel = "KosMore · Change focuses";
+    trigger.append(kosmoreIcon());
+    row.append(el("strong", "", "Active focuses"), badges, trigger);
     return row;
+  }
+  private badgeRead = 0;
+  private updateBadges(verified?: string[]) {
+    const panel = this.familyPanel;
+    if (panel?.row.isConnected && this.session) {
+      const read = ++this.badgeRead;
+      if (verified) panel.setActive(verified);
+      else
+        void this.session.current(this.scope.signal).then(
+          (ids) => {
+            if (read === this.badgeRead) panel.setActive(ids);
+          },
+          () => {
+            if (read === this.badgeRead) panel.setActive();
+          },
+        );
+      return;
+    }
+    const badges = this.mount?.querySelector<HTMLElement>(
+      '[data-kosmore-focus="packs"] > [role="status"]',
+    );
+    const session = this.session,
+      signal = this.scope.signal;
+    if (!badges || !session) return;
+    const read = ++this.badgeRead;
+    const current = () => read === this.badgeRead && badges.isConnected && !signal.aborted;
+    const render = async () => {
+      const ids = verified ?? (await session.current(signal));
+      if (!current()) return;
+      if (!ids.length) {
+        badges.textContent = "None selected";
+        return;
+      }
+      const families = await this.client.families(signal).catch(() => []);
+      if (!current()) return;
+      badges.replaceChildren(
+        ...ids.map((id) => el("span", "", families.find((f) => f.id === id)?.name ?? id)),
+      );
+    };
+    void render().catch(() => {
+      if (current()) badges.textContent = "Focuses unavailable";
+    });
   }
   private scan() {
     if (!this.key) return;
-    const context = this.f.enabled ? recommendationContext() : undefined;
-    if (this.mount?.nextElementSibling !== context?.submit || !context) {
+    const enabled = onFusion() ? this.f.enabled : this.packs;
+    const context = enabled ? recommendationContext() : undefined;
+    if (!context || !this.mountedAt(context)) {
       this.mount?.remove();
+      this.familyPanel = undefined;
       this.trigger = undefined;
       this.close();
       if (context) {
@@ -380,18 +522,25 @@ export class FocusPlanner {
             );
           }
         });
-        const label = el("span", "", "Focus");
-        if (context.rarity === null) {
-          label.append(el("span", "", " recommendations"));
-          this.trigger.setAttribute("aria-label", "Focus recommendations");
-        }
-        this.trigger.append(kosmoreIcon(), label);
         this.trigger.dataset.kosmoreFocus = "button";
         this.trigger.setAttribute("aria-haspopup", "dialog");
         this.trigger.ariaExpanded = "false";
-        context.submit.before(
-          context.rarity === null ? this.familyRow(this.trigger) : this.trigger,
-        );
+        if (context.key === "packs") {
+          context.submit.append(this.packRow(this.trigger));
+          this.updateBadges();
+        } else {
+          const label = el("span", "", "Focus");
+          if (context.rarity === null) {
+            label.append(el("span", "", " recommendations"));
+            this.trigger.setAttribute("aria-label", "Focus recommendations");
+          }
+          this.trigger.append(kosmoreIcon(), label);
+          if (context.key === "families") {
+            this.familyPanel = this.familyRow(this.trigger);
+            context.submit.before(this.familyPanel.row);
+            this.updateBadges();
+          } else context.submit.before(this.trigger);
+        }
       }
     }
     if (context && this.context !== context.key) {
@@ -401,22 +550,17 @@ export class FocusPlanner {
     if (this.trigger)
       this.trigger.title =
         this.status ||
-        (context?.rarity === null
-          ? "KosMore · Review all rarities"
-          : "KosMore · Review family recommendations before fusing");
+        (context?.key === "packs"
+          ? "KosMore · Change focuses"
+          : context?.rarity === null
+            ? "KosMore · Review all rarities"
+            : "KosMore · Review family recommendations before fusing");
     const results = this.f.enabled && onFusion() ? resultHeader() : null;
-    const warning =
-      !onFusion() &&
-      this.pending &&
-      this.f.warn &&
-      /^\/(?:packs|shop)(?:\/|$)/.test(location.pathname);
     const anchor =
       results ??
       (this.pending && onFusion()
         ? (context?.submit.closest(".action-bar") ?? context?.submit.parentElement)
-        : warning
-          ? document.querySelector("main h1,main h2")
-          : null);
+        : null);
     if (!anchor || (!this.pending && !this.status)) {
       this.returnPanel?.remove();
       this.returnPanel = undefined;
@@ -427,7 +571,6 @@ export class FocusPlanner {
     const { host, body } = surface("restore");
     this.returnPanel = host;
     body.setAttribute("role", "status");
-    if (warning) body.append(el("h3", "", "Temporary focuses are active before pack purchase."));
     if (this.status) body.append(el("p", "", this.status));
     const p = this.pending;
     if (p) {
@@ -512,6 +655,7 @@ export class FocusPlanner {
       key = this.key,
       signal = this.scope.signal;
     if (!session || !ctx) return;
+    const packs = ctx.key === "packs";
     const version = ++this.serial;
     this.popup?.remove();
     const { host, body } = surface("pop");
@@ -531,7 +675,8 @@ export class FocusPlanner {
       const tab = button(goals[g], () => {
         this.alternatives.delete(ctx.rarity ?? "");
         this.lastGoal = g;
-        void request({ op: "focusChoice", accountKey: key, goal: g }).catch(() => {});
+        if (this.f.enabled)
+          void request({ op: "focusChoice", accountKey: key, goal: g }).catch(() => {});
         void this.preview(g);
       });
       tab.setAttribute("aria-pressed", String(goal === g));
@@ -572,7 +717,7 @@ export class FocusPlanner {
       version === this.serial &&
       !signal.aborted &&
       ctx.key === recommendationContext()?.key &&
-      this.mount?.nextElementSibling === ctx.submit;
+      this.mountedAt(ctx);
     try {
       const [active, snapshot] = await Promise.all([
         this.activeFocuses(session, signal),
@@ -582,6 +727,7 @@ export class FocusPlanner {
         ),
       ]);
       if (!valid()) return;
+      if (ctx.rarity === null) this.updateBadges(active);
       const familyList =
         "catalog" in snapshot
           ? eligible(snapshot.catalog)
@@ -589,28 +735,48 @@ export class FocusPlanner {
       if (!valid()) return;
       const names = new Map(familyList.map((x) => [x.id, x.name]));
       const label = (ids: string[]) => ids.map((id) => names.get(id) ?? id).join(", ") || "none";
-      const apply = async (ids: string[]) => {
+      const mode = packs ? "pack" : ctx.rarity === null ? "families" : "temporary";
+      const apply = async (target: string[] | "pack" | "chase") => {
         if (!valid() || this.writing) return;
         this.writing = true;
+        const { current, resolve } = this.packSelection(
+          target,
+          valid,
+          "catalog" in snapshot ? snapshot.catalog : undefined,
+        );
+        const token = this.pending?.token;
         try {
+          if (target === "chase") status.textContent = "Checking chase families…";
+          const ids = await resolve();
+          if (!current()) throw Error("Focus settings changed. Try again.");
           this.previewRead = undefined;
           status.textContent = "Verifying focuses…";
           const actual = await session.change(
-            ctx.rarity === null ? "families" : "temporary",
+            target === "chase" ? "packChase" : mode,
             active,
             ids,
             signal,
-            ctx.rarity === null ? this.pending?.token : undefined,
-            valid,
+            ctx.rarity === null ? token : undefined,
+            current,
+            ctx.rarity ?? undefined,
           );
           if (signal.aborted) return;
           this.close();
+          if (ctx.key === "families") this.updateBadges(actual);
+          if (packs) {
+            this.status = "";
+            this.updateBadges(actual);
+            this.trigger?.focus({ preventScroll: true });
+            return;
+          }
           const verified = "Verified · " + label(actual);
           const rowStatus = this.mount?.querySelector('[role="status"]');
           if (ctx.rarity === null && rowStatus) rowStatus.textContent = verified;
           else this.notify(verified);
         } catch (e) {
-          if (!signal.aborted) this.notify(messageOf(e));
+          if (signal.aborted) return;
+          if (!packs) this.notify(messageOf(e));
+          else if (!this.previewRead) this.updateBadges();
           if (valid() && messageOf(e).startsWith("Focuses changed")) void this.preview(goal);
           else if (valid()) status.textContent = messageOf(e);
         } finally {
@@ -619,6 +785,14 @@ export class FocusPlanner {
         }
       };
       status.textContent = "";
+      if (packs) {
+        const shortcuts = el("div", "restore-actions");
+        shortcuts.append(
+          button("Set Pack Focuses", () => void apply("pack")),
+          button("Set Chase Focuses", () => void apply("chase")),
+        );
+        status.after(shortcuts);
+      }
       summary.textContent = "Loading recommendations…";
       const activeTitle = el("div", "line");
       activeTitle.append(
@@ -775,7 +949,7 @@ export class FocusPlanner {
       if (plan.overlap) summary.append(el("small", "", "Some cards appear in multiple families."));
       const ready = drawn || plan.complete;
       if (!ready) summary.append(el("p", "", "Incomplete coverage. Apply is paused."));
-      const unchanged = sameSet(active, plan.proposed);
+      const unchanged = sameSet(active, plan.proposed) && !(ctx.rarity === null && this.pending);
       const action = button(
         unchanged
           ? "Already focused"
@@ -811,12 +985,12 @@ export class FocusPlanner {
       if (this.session === session) await this.refresh();
     }
   }
-  private async chaseFamilies(valid: () => boolean) {
+  private async chaseFamilies(valid: () => boolean, snapshot?: Catalog) {
     const account = this.key;
     const targets = this.f.chases?.filter((c) => !c.collected) ?? [];
     if (!allowed(this.f, "chase") || !targets.length)
       throw Error("Save an active chase in Settings first.");
-    const catalog = await loadCatalog(account);
+    const catalog = snapshot ?? (await loadCatalog(account));
     const ids = new Set(targets.map((t) => t.subjectId));
     const subjects = catalog.subjects.filter((card) => ids.has(card.id));
     for (const card of subjects) ids.delete(card.id);
@@ -855,6 +1029,7 @@ export class FocusPlanner {
         p.token,
         valid,
       );
+      if (!signal.aborted) this.updateBadges(final);
       const names = await this.focusNames(final, signal);
       if (!signal.aborted) this.status = "Restored · " + names;
     } catch (e) {
@@ -865,6 +1040,18 @@ export class FocusPlanner {
     }
   }
   private operationEvent = (event: MessageEvent) => {
+    if (
+      event.origin === location.origin &&
+      event.source === window &&
+      event.data?.type === "kosmore.focusChanged" &&
+      this.packs &&
+      !this.writing
+    ) {
+      this.previewRead = undefined;
+      this.close();
+      this.updateBadges();
+      return;
+    }
     if (
       event.origin !== location.origin ||
       event.source !== window ||

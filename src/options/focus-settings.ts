@@ -210,10 +210,12 @@ export function focusSettings(sync: (key: string, f: FocusOptions) => void) {
       "focus-" + k,
       gates[k],
       k === "enabled"
-        ? "Review the selected rarity beside Fuse or all rarities on the Families page."
-        : k === "chase"
-          ? "Prioritize cards and find families that cover your chase list."
-          : "",
+        ? "Add a Focus button beside Fuse or Check. Use the tooltip to review and apply families for your quest goal and output rarity."
+        : k === "warn"
+          ? "Ask before buying if your focuses are still set for a specific Fusion rarity. Pack, chase and all-rarity quest focuses skip this warning."
+          : k === "chase"
+            ? "Prioritize cards and find families that cover your chase list."
+            : "",
       (on) => {
         input.disabled = true;
         void run(async () => {
@@ -803,6 +805,19 @@ export function focusSettings(sync: (key: string, f: FocusOptions) => void) {
       : "Connect a Kosmora player to manage family recommendations.";
     report(key ? "" : "Connect a Kosmora player to manage pack focuses.");
     void refreshRecovery();
+    if (key && location.hash === "#focus-tools") {
+      requestAnimationFrame(() => {
+        if (key !== account || location.hash !== "#focus-tools" || !tools.hidden) return;
+        if (launch.matches(":disabled")) return;
+        void run(open).then(() => {
+          requestAnimationFrame(() => {
+            if (key !== account || location.hash !== "#focus-tools" || tools.hidden) return;
+            launch.focus({ preventScroll: true });
+            launch.scrollIntoView({ block: "start", behavior: "instant" });
+          });
+        });
+      });
+    }
   }
   setAccount("");
   return { host, fusion, recovery, setAccount };

@@ -88,6 +88,95 @@ test("one action per POST, hidden until recap, duplicate copies remain inspectab
   await expect(page.locator(panel)).toBeVisible();
 });
 
+test("Pack History anchors tooltip buttons to the thumbnail as rows grow and scroll", async () => {
+  const page = fx.page;
+  await navigate("id=" + OPENING + "&recap=1");
+  await fx.pulsarSettings({ useOverlayButtonInsteadOfHover: true });
+  await post(singlePath, opening);
+  await page.locator(launch).click();
+  const row = page.locator(rows).last();
+  const button = row.getByRole("button", { name: /Open card tooltip/ });
+  await expect(button).toBeVisible();
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    if (width === 360) {
+      await page.addStyleTag({ content: ".kmh-row {min-height: 270px}" });
+      await row.locator(".kmh-thumb > img").evaluate((img) => img.remove());
+      await row.scrollIntoViewIfNeeded();
+    }
+    const thumb = (await row.locator(".kmh-thumb").boundingBox())!;
+    const target = (await button.boundingBox())!;
+    expect(target.x).toBeCloseTo(thumb.x - 14, 0);
+    expect(target.y + target.height).toBeCloseTo(thumb.y + thumb.height + 14, 0);
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await expect(button.locator("img")).toBeVisible();
+    await page
+      .locator(panel)
+      .screenshot({ path: `test-results/screenshots/history-button-${width}.png` });
+  }
+  await button.click();
+  await expect(page.locator("#kosmore-root")).toBeVisible();
+});
+
+test("Pack History shows rarity and finish icons and only badges the first copy", async () => {
+  const page = fx.page;
+  const name = "Sea of Tranquility and the very long title of a rare lunar landscape";
+  await navigate("id=" + OPENING + "&recap=1");
+  await post(singlePath, {
+    ...opening,
+    cards: [
+      { ...opening.cards[0], serial: 1, card: { name } },
+      {
+        ...opening.cards[1],
+        serial: 12,
+        rarity: "Common",
+        veil: true,
+        card: { name: "Nine Inches" },
+      },
+      {
+        ...opening.cards[0],
+        slot: 2,
+        instanceId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        rarity: "Mythic",
+        veil: true,
+        card: { name: "Oppenheimer", fullArt: true },
+      },
+    ],
+  });
+  await page.locator(launch).click();
+  const items = page.locator(rows);
+  await expect(items).toHaveCount(3);
+  await expect(items.locator(".kmh-name")).toHaveText([name + "#1", "Nine Inches", "Oppenheimer"]);
+  for (const [index, rarity, finish, color] of [
+    [0, "Rare", "Standard", "rgb(214, 204, 232)"],
+    [1, "Common", "Shiny", "rgb(66, 239, 220)"],
+    [2, "Mythic", "Full Art", "rgb(241, 198, 107)"],
+  ] as const) {
+    const item = items.nth(index);
+    const labels = item.locator(".kmh-icons > span");
+    await expect(labels).toHaveText([rarity, finish]);
+    await expect(labels.first().locator(".rarity-symbol")).toBeVisible();
+    await expect(labels.last().locator("svg")).toHaveCSS("color", color);
+  }
+  const badge = items.locator(".number-one");
+  await expect(badge).toHaveCSS("background-color", "rgb(245, 205, 104)");
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(badge).toBeInViewport();
+    const title = (await items.first().locator(".kmh-name strong").boundingBox())!;
+    const rect = (await badge.boundingBox())!;
+    expect(rect.x - title.x - title.width).toBeCloseTo(6, 0);
+    expect(rect.y + rect.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+    for (const pair of await items.locator(".kmh-icons").all()) {
+      const labels = pair.locator(":scope > span");
+      const rarity = (await labels.first().boundingBox())!;
+      const finish = (await labels.last().boundingBox())!;
+      expect(finish.y).toBeCloseTo(rarity.y, 0);
+      expect(finish.x).toBeGreaterThan(rarity.x + rarity.width);
+    }
+  }
+});
+
 test("batches, navigation, replay, mobile and menu-only mode", async () => {
   const page = fx.page;
   const one = pack(1),
@@ -105,7 +194,7 @@ test("batches, navigation, replay, mobile and menu-only mode", async () => {
   }, ids);
   await expect(page.locator(".kmh-count")).toHaveText("1 / 2");
   await expect(page.locator(rows)).toHaveCount(4);
-  await expect(page.locator(rows).first()).toContainText("#10");
+  await expect(page.locator(rows).first().locator(".kmh-name")).toHaveText("Lights 1");
   await page.getByRole("button", { name: "Older opening" }).click();
   await expect(page.locator(".kmh-count")).toHaveText("2 / 2");
   await expect(page.locator(rows)).toHaveCount(2);
@@ -148,6 +237,62 @@ test("batches, navigation, replay, mobile and menu-only mode", async () => {
   await expect(trigger).toHaveCount(0);
   await page.locator("[data-kosmore-history-nav]").click();
   await expect(page.locator(".kmh-count")).toHaveText("1 / 2");
+});
+
+test("mobile Pack History dismisses the native More dialog and returns to Families", async () => {
+  const page = fx.page;
+  await page.setViewportSize({ width: 390, height: 780 });
+  await navigate("id=" + OPENING + "&recap=1");
+  await post(singlePath, opening);
+  await page.locator(launch).click();
+  await expect(page.locator(".kmh-count")).toHaveText("1 / 1");
+  const next = pack(2);
+  await navigate("batch=" + next.opening.id + "&recap=1");
+  await post(batchPath, { packs: [next] });
+  await page.locator(launch).click();
+  await expect(page.locator(".kmh-count")).toHaveText("1 / 2");
+  await page.goto("https://kosmora.io/families");
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "afterbegin",
+      `<button id="more">More</button>
+       <dialog class="dialog nv-more-sheet" aria-label="More">
+         <nav class="nv-more" style="display:grid;width:280px">
+           <a data-testid="nav-account" href="/u/fixture" style="height:64px">Your profile</a>
+           <a href="/invite">Invite friends</a>
+         </nav>
+       </dialog>`,
+    );
+    const sheet = document.querySelector<HTMLDialogElement>(".nv-more-sheet")!;
+    document.getElementById("more")!.onclick = () => {
+      document.body.style.overflow = "hidden";
+      sheet.showModal();
+    };
+    // Kosmora handles cancellation and closes the sheet when its state updates.
+    sheet.oncancel = (event) => {
+      event.preventDefault();
+      requestAnimationFrame(() => {
+        document.body.style.overflow = "";
+        sheet.close();
+      });
+    };
+  });
+  const more = page.getByRole("button", { name: "More", exact: true });
+  const sheet = page.locator(".nv-more-sheet");
+  await more.click();
+  await sheet.getByRole("button", { name: "KosMore menu" }).click();
+  await sheet.getByRole("button", { name: "Pack History" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(panel)).toBeVisible();
+  await page.getByRole("button", { name: "Older opening" }).click();
+  await expect(page.locator(".kmh-count")).toHaveText("2 / 2");
+  await page.getByRole("button", { name: "Close Pack History" }).click();
+  await expect(page.locator(panel)).toHaveCount(0);
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL("https://kosmora.io/families");
+  await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+  await more.click();
+  await expect(sheet.getByRole("link", { name: "Your profile" })).toBeVisible();
 });
 
 test("scrolling Pack History keeps the tooltip beside the list and follows the hovered row", async () => {

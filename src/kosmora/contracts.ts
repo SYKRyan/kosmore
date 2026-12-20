@@ -45,7 +45,8 @@ export function date(v: unknown): string {
   return s;
 }
 export function variantOf(v: Obj): Variant {
-  return { veil: v.veil === true, fullArt: !!v.fullArt };
+  const face = v.card && typeof v.card === "object" ? object(v.card) : undefined;
+  return { veil: v.veil === true, fullArt: !!(v.fullArt ?? v.full_art ?? face?.fullArt) };
 }
 export function parseAccount(v: unknown): Account {
   const d = object(v),
@@ -94,6 +95,7 @@ export function parseInsights(v: unknown): CardInsights {
     readershipSource: pop && typeof pop.source === "string" ? pop.source : undefined,
     copies: d.copies.map((v) => {
       const c = object(v);
+      const variant = variantOf(c);
       return {
         id: uuid(c.id),
         subjectId: id,
@@ -104,8 +106,8 @@ export function parseInsights(v: unknown): CardInsights {
         ...(Array.isArray(d.trades) && typeof c.id === "string"
           ? { inTrade: offeredCopies.has(c.id.toLowerCase()) }
           : {}),
-        variant: variantOf(c),
-        ...(typeof c.veil !== "boolean" && !c.fullArt && { finishKnown: false as const }),
+        variant,
+        ...(typeof c.veil !== "boolean" && !variant.fullArt && { finishKnown: false as const }),
         serial: typeof c.serial === "number" ? c.serial : undefined,
         ...(typeof c.numberOne === "boolean" && { numberOne: c.numberOne }),
         acquiredAt: typeof c.acquired_at === "string" ? c.acquired_at : undefined,
@@ -177,16 +179,16 @@ export function parseOpening(v: unknown): OpeningCard[] {
   if (!Array.isArray(d.cards)) return [];
   return d.cards.map((v) => {
     const c = object(v),
-      face = c.card ? object(c.card) : {};
+      variant = variantOf(c);
     return {
       openingId: id,
-      ...(typeof c.veil !== "boolean" && !face.fullArt && { finishKnown: false as const }),
+      ...(typeof c.veil !== "boolean" && !variant.fullArt && { finishKnown: false as const }),
       ...(typeof c.serial === "number" && Number.isSafeInteger(c.serial) && { serial: c.serial }),
       slot: count(c.slot),
       subjectId: subjectId(c.subjectId),
       instanceId: uuid(c.instanceId),
       rarity: text(c.rarity),
-      variant: { veil: c.veil === true, fullArt: !!face.fullArt },
+      variant,
     };
   });
 }

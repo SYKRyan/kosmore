@@ -40,12 +40,17 @@ test("Settings search focuses, filters across tabs and preserves edits at every 
     await expect(page.locator(".settings-nav .nav-heading + .settings-search")).toBeVisible();
     const delay = page.getByLabel("Hover delay", { exact: true });
     await delay.fill("450");
-    await search.fill("family recommendations");
+    await search.fill("focus recommendations");
     await expect(page.locator("#fusion")).toBeVisible();
     await expect(page.locator("#card-overlays")).toBeHidden();
     await expect(page.locator(".settings-nav-link:visible")).toHaveCount(1);
-    await expect(page.getByLabel("Family Recommendations", { exact: true })).not.toBeChecked();
-    const family = page.getByRole("switch", { name: "Family Recommendations", exact: true });
+    await expect(
+      page.getByLabel("Show Focus recommendations during Fusion", { exact: true }),
+    ).not.toBeChecked();
+    const family = page.getByRole("switch", {
+      name: "Show Focus recommendations during Fusion",
+      exact: true,
+    });
     const chase = page.getByRole("switch", { name: "Chase tools", exact: true });
     const requests = page.getByRole("checkbox", {
       name: "Show requested Full Art cards",
@@ -433,9 +438,9 @@ test("Quest opens every matching roster, highlights the current card and uses a 
             name: "The Wanderers",
             stars: [
               { subjectId: "43", lit: true },
-              { subjectId: "44", name: "Andromeda" },
+              { subjectId: "44", name: "Andromeda", rarity: "Mythic" },
               { subjectId: "00042", lit: false },
-              { subjectId: "45", name: "Halley’s Comet" },
+              { subjectId: "45", name: "Halley’s Comet", card: { rarity: "Legendary" } },
             ],
           },
           {
@@ -443,7 +448,7 @@ test("Quest opens every matching roster, highlights the current card and uses a 
             title: "Night Sky",
             stars: [
               { subjectId: "42", lit: true },
-              { subjectId: "46", name: "Lunar Eclipse" },
+              { subjectId: "46", name: "Lunar Eclipse", rarity: "Epic" },
             ],
           },
           { id: "other", name: "Unrelated", stars: [{ subjectId: "47", name: "Other" }] },
@@ -460,9 +465,20 @@ test("Quest opens every matching roster, highlights the current card and uses a 
     await page.setViewportSize({ width, height: 780 });
     await badge.click();
     await expect(panel.getByRole("list")).toHaveCount(2);
-    await expect(
-      panel.getByRole("list", { name: "The Wanderers" }).getByRole("listitem"),
-    ).toHaveCount(4);
+    const rows = panel.getByRole("list", { name: "The Wanderers" }).getByRole("listitem");
+    await expect(rows).toHaveText([
+      "Andromeda",
+      "Halley’s Comet",
+      "Voyager 1",
+      "Northern LightsThis card",
+    ]);
+    await expect(panel.locator(".quest-rarity svg.rarity-symbol")).toHaveCount(6);
+    expect(
+      await panel
+        .locator(".quest-rarity")
+        .evaluateAll((gems) => gems.map((gem) => gem.getAttribute("aria-label"))),
+    ).toEqual(["Mythic", "Legendary", "Rare", "Rare", "Epic", "Rare"]);
+    await expect(panel.locator(".index")).toHaveCount(0);
     await expect(panel.locator("[aria-current]")).toHaveCount(2);
     await checkCardWidth(panel);
     await expect(panel.locator("[aria-current]").first()).toContainText("Northern Lights");
@@ -613,7 +629,7 @@ test("Fusion stays native until enabled and offers a verified return after an in
   await fx.mockLinkedAccount(page);
   try {
     await page.goto("chrome-extension://" + fx.extensionId + "/options.html#fusion");
-    await page.getByLabel("Family Recommendations", { exact: true }).check();
+    await page.getByLabel("Show Focus recommendations during Fusion", { exact: true }).check();
     await fx.page.bringToFront();
     await trigger.click();
     await expect(fx.page.getByText("Focus · Rare")).toBeVisible();
@@ -1238,7 +1254,21 @@ async function openFamilies() {
   await page.route("https://kosmora.io/families", (r) =>
     r.fulfill({
       contentType: "text/html",
-      body: '<main><section id="focus"><h2>Focus</h2></section><section id="yours"><h2>Your families</h2></section></main>',
+      body: `<!doctype html><style>
+      body{margin:16px auto;padding:0 10px;background:#070719;color:#ffefbc;font:14px system-ui;max-width:1116px}
+      h2{font:700 20px Georgia;text-transform:uppercase}
+      .screen{display:grid;gap:34px}
+      @media(min-width:1024px){.screen{gap:44px}}
+      .sec{display:grid;gap:14px;min-width:0}
+      .ft-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+      @media(min-width:900px){.ft-list{grid-template-columns:1fr 1fr}}
+      #focus button{background:#12112e;color:inherit;border:1px solid #322d60;padding:20px;border-radius:14px;text-align:left}
+      </style><main class="screen">
+        <section id="focus" class="sec"><div class="sec-head"><h2>Focus</h2></div>
+          <ul class="ft-list"><li><button>Films</button></li><li><button>Fish</button></li></ul>
+        </section>
+        <section id="yours" class="sec"><div class="sec-head"><h2>Your families</h2></div></section>
+      </main>`,
     }),
   );
   await page.goto("https://kosmora.io/families");
@@ -1268,7 +1298,7 @@ for (const [action, subjectId, expected, label] of [
       expect(await pendingFocus()).toMatchObject({ phase: "active" });
       await page.setViewportSize({ width: 375, height: 800 });
       await openFamilies();
-      await page.getByRole("button", { name: "Set " + action + " Focuses" }).click();
+      await page.getByRole("button", { name: "Apply " + action + " Focuses" }).click();
       await expect(page.getByText(action + " focuses set · " + label)).toBeVisible();
       const temporary = [...before, "animals.fish"];
       expect(writes).toEqual(before.length ? [temporary, [expected]] : [temporary]);
@@ -1309,7 +1339,7 @@ test("An unverified Families change keeps Fusion recovery without retrying", asy
     await page.route("**/api/preferences", (r) =>
       r.fulfill({ json: { focusFamilies: ["arts.cinema", "animals.fish"] } }),
     );
-    await page.getByRole("button", { name: "Set Pack Focuses" }).click();
+    await page.getByRole("button", { name: "Apply Pack Focuses" }).click();
     await expect(page.getByText(/Change unconfirmed/)).toBeVisible();
     expect(writes).toEqual([["arts.cinema", "animals.fish"], ["objects.ships"]]);
     expect(await pendingFocus()).toMatchObject({
@@ -1330,24 +1360,30 @@ test("Families recommendations sit between Focus and Your families and combine r
   try {
     await expect(dialog.locator(".pick strong")).toHaveText(["Fish"]);
     await openFamilies();
-    const buttons = page.locator("[data-kosmore-focus-row] > button");
-    await expect(buttons).toHaveText([
-      "Focus recommendations",
-      "Set Pack Focuses",
-      "Set Chase Focuses",
-    ]);
-    for (const width of [320, 1280]) {
+    const buttons = page.locator(".km-focus-set > button");
+    await expect(buttons).toHaveText(["Apply Pack Focuses", "Apply Chase Focuses"]);
+    await expect(page.locator(".km-focus-set li")).toHaveText(["Ships and Boats", "Fish"]);
+    const sideBySide = (items: Locator) =>
+      items.evaluateAll(
+        ([a, b]) => a.getBoundingClientRect().top === b.getBoundingClientRect().top,
+      );
+    for (const width of [1280, 899, 320, 390, 900]) {
       await page.setViewportSize({ width, height: 800 });
+      expect(await sideBySide(buttons)).toBe(await sideBySide(page.locator("#focus li")));
+      const focus = (await page.locator("#focus").boundingBox())!;
+      const row = (await page.locator('[data-kosmore-focus-row="families"]').boundingBox())!;
+      expect(row.y - (focus.y + focus.height)).toBe(width >= 1024 ? 44 : 34);
       expect(
-        await buttons.evaluateAll((nodes) =>
-          nodes.every(
-            (node) =>
-              node.clientWidth === nodes[0].clientWidth &&
-              node.getBoundingClientRect().top === nodes[0].getBoundingClientRect().top &&
-              node.scrollWidth <= node.clientWidth,
-          ),
-        ),
+        await page.locator(".km-focus-head").evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
+      if (width < 660) {
+        await expect(trigger.locator("span").first()).toBeHidden();
+        await expect(trigger).toHaveCSS("border-radius", "50%");
+        await expect(trigger).toHaveCSS("width", "44px");
+        const box = (await trigger.boundingBox())!;
+        expect(box.x + box.width).toBe(width - 10);
+        expect(box.y).toBe((await page.locator(".km-focus-settings").boundingBox())!.y);
+      }
     }
     await trigger.click();
     await expect(dialog).toContainText("All rarities");
@@ -1363,12 +1399,250 @@ test("Families recommendations sit between Focus and Your families and combine r
     await dialog.getByRole("button", { name: "Apply Profitable Quests" }).click();
     await expect(dialog).toHaveCount(0);
     expect(writes).toEqual([["objects.ships", "arts.cinema", "animals.fish"]]);
-    await buttons.nth(1).click();
+    await buttons.nth(0).click();
     await expect(page.getByText("Pack focuses set · Ships and Boats")).toBeVisible();
-    await buttons.nth(2).click();
+    await expect(page.locator(".km-applied h3")).toContainText("Pack Focuses");
+    await buttons.nth(1).click();
     await expect(page.getByText("Chase focuses set · Fish")).toBeVisible();
+    await expect(page.locator(".km-applied h3")).toContainText("Chase Focuses");
     expect(writes.slice(1)).toEqual([["objects.ships"], ["animals.fish"]]);
     expect(await pendingFocus()).toBeUndefined();
+  } finally {
+    await mock.evaluate((remove) => remove());
+  }
+});
+test("Families stays available with Fusion off and its gear opens the focus editor", async () => {
+  const { page, dialog, mock } = await drawnPreview([], { defaults: ["objects.ships"] });
+  try {
+    await fx.pulsarSettings({
+      focusAccounts: { fixtureplayer: { enabled: false, defaults: ["objects.ships"] } },
+    });
+    await expect(page.locator('[data-kosmore-focus="button"]')).toHaveCount(0);
+    await openFamilies();
+    await page.getByRole("button", { name: "Focus recommendations" }).click();
+    await dialog.getByRole("button", { name: "Apply My Quests" }).click();
+    await expect(page.getByText("Verified · Fish, Ships")).toBeVisible();
+    const newTab = fx.context.waitForEvent("page");
+    await page.getByRole("button", { name: "Manage pack focuses and chase cards" }).click();
+    const options = await newTab;
+    try {
+      await expect(options).toHaveURL(
+        "chrome-extension://" + fx.extensionId + "/options.html#focus-tools",
+      );
+      await fx.mockLinkedAccount(options);
+      await options.reload();
+      await expect(options.locator("#focus-tools")).toBeVisible();
+      await expect(options.getByLabel("Add pack family")).toBeInViewport();
+    } finally {
+      await options.close();
+    }
+  } finally {
+    await mock.evaluate((remove) => remove());
+  }
+});
+
+test("Buy Packs holds a rarity-specific purchase until Continue and skips permanent focuses", async () => {
+  const { page, dialog, mock, writes } = await drawnPreview(["animals.waterfowl"], {
+    warn: true,
+    defaults: ["objects.ships"],
+  });
+  const posts: string[] = [];
+  try {
+    await dialog.getByRole("button", { name: "Focus Fish", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Restore default focuses" })).toBeVisible();
+    await page.route("**/api/packs", (route) => {
+      posts.push(route.request().postData()!);
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.route("https://kosmora.io/packs", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><meta charset="utf-8"><main><h1>Packs</h1><form onsubmit="event.preventDefault();fetch('/api/packs',{method:'POST',body:this.elements.quantity.value})"><h2>Buy Packs</h2><input name="quantity" value="10"><button type="button">Max</button><button class="btn-gold"><span>Buy · 900</span></button></form></main>`,
+      }),
+    );
+    await page.goto("https://kosmora.io/packs");
+    await fx.verifyGameAccount(page);
+    const box = page.locator("form"),
+      buy = box.getByText("Buy · 900");
+    const warning = page.getByRole("dialog", { name: "Buy packs with Fusion focuses?" });
+    await expect(box.getByText("Fish", { exact: true })).toBeVisible();
+    await box.getByText("Max").click();
+    await expect(warning).toHaveCount(0);
+    await buy.click();
+    await expect(warning.locator("li")).toHaveText(["Ducks, Geese and Swans", "Fish"]);
+    await expect(warning).toContainText("Epic Fusion");
+    await warning.getByText("Back to Packs").click();
+    await expect(warning).toHaveCount(0);
+    await expect(page).toHaveURL("https://kosmora.io/packs");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await box.locator("input").press("Enter");
+    await expect(warning).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(warning).toHaveCount(0);
+    expect(posts).toEqual([]);
+    await buy.click();
+    await expect(warning).toBeVisible();
+    await box.locator("input").evaluate((input: HTMLInputElement) => {
+      input.value = "20";
+    });
+    await warning.getByText("Continue").click();
+    await expect(warning).toHaveCount(0);
+    await box.locator("input").fill("10");
+    expect(posts).toEqual([]);
+    await buy.click();
+    await warning.getByText("Continue").click();
+    await expect.poll(() => posts).toEqual(["10"]);
+    await box.getByRole("button", { name: "KosMore · Change focuses" }).click();
+    await dialog.getByRole("button", { name: "Set Pack Focuses" }).click();
+    await expect(box.getByText("Ships and Boats")).toBeVisible();
+    await buy.click();
+    await expect.poll(() => posts).toEqual(["10", "10"]);
+    await expect(warning).toHaveCount(0);
+    expect(writes).toEqual([["animals.waterfowl", "animals.fish"], ["objects.ships"]]);
+  } finally {
+    await mock.evaluate((remove) => remove());
+  }
+});
+test("Buy Packs ignores stale recovery and a disabled purchase warning", async () => {
+  const { page, dialog, mock } = await drawnPreview([], { warn: true });
+  let purchases = 0;
+  try {
+    await dialog.getByRole("button", { name: "Focus Fish", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Restore previous focuses" })).toBeVisible();
+    await page.route("https://kosmora.io/packs", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<main><aside><h2>Buy Packs</h2><button onclick=\"fetch('/api/packs',{method:'POST'})\">Buy</button></aside></main>",
+      }),
+    );
+    await page.route("**/api/packs", (route) => {
+      purchases++;
+      return route.fulfill({ json: {} });
+    });
+    let active = ["objects.ships"];
+    await page.route("**/api/preferences", (route) =>
+      route.fulfill({ json: { focusFamilies: active } }),
+    );
+    await page.goto("https://kosmora.io/packs");
+    await fx.verifyGameAccount(page);
+    await expect(page.getByText("Ships and Boats")).toBeVisible();
+    const buy = page.getByRole("button", { name: "Buy", exact: true });
+    await buy.click();
+    await expect.poll(() => purchases).toBe(1);
+    active = ["animals.fish"];
+    await fx.pulsarSettings({ focusAccounts: { fixtureplayer: { enabled: true, warn: false } } });
+    await expect(page.getByText("Fish", { exact: true })).toBeVisible();
+    await buy.click();
+    await expect.poll(() => purchases).toBe(2);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await mock.evaluate((remove) => remove());
+  }
+});
+test("Buy Packs shows active families and applies pack, chase and quest focuses without buying", async () => {
+  const { page, dialog, writes, mock } = await drawnPreview([
+    "animals.waterfowl",
+    "arts.animated-films",
+    "objects.ships",
+  ]);
+  try {
+    await fx.pulsarSettings({
+      fusionSettingsEnabled: false,
+      focusAccounts: {
+        fixtureplayer: {
+          defaults: ["objects.ships"],
+          chase: true,
+          chases: [{ subjectId: "42", finish: "any", requireNumberOne: false, collected: false }],
+        },
+      },
+    });
+    await page.route("https://kosmora.io/packs", (r) =>
+      r.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><meta charset="utf-8"><style>
+        body{background:#09071b;color:#fff0bd;font:14px system-ui;margin:16px}
+        form{box-sizing:border-box;max-width:360px;padding:20px;border:1px solid #483958;border-radius:24px;background:linear-gradient(#221c3e,#0e0c27)}
+        h2{font:700 18px Georgia;text-transform:uppercase;margin:0 0 20px}
+        .btn-gold{width:100%;border:0;border-radius:12px;background:linear-gradient(#fff0bd,#d69c39);height:56px;font-weight:bold}
+        p{text-align:center;color:#aba2be;margin-bottom:0}
+      </style><main><h1>Packs</h1><form onsubmit="event.preventDefault();this.dataset.bought='yes'">
+        <header><h2>Buy Packs</h2></header><button class="btn-gold">Buy · 90</button><p>You have 500 Kosmo.</p>
+      </form></main>`,
+      }),
+    );
+    await page.goto("https://kosmora.io/packs");
+    await fx.verifyGameAccount(page);
+    const row = page.locator("form > [data-kosmore-focus-row]:last-child");
+    const badges = row.locator('[role="status"] > span');
+    const trigger = row.getByRole("button", { name: "KosMore · Change focuses" });
+    await expect(badges).toHaveText([
+      "Ducks, Geese and Swans",
+      "Animated Films",
+      "Ships and Boats",
+    ]);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(trigger).toBeVisible();
+      expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    }
+    await trigger.click();
+    await expect(dialog.locator(".pick strong")).toHaveText(["Fish", "Ships"]);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    expect(writes).toEqual([]);
+    await trigger.click();
+    await dialog.getByRole("button", { name: "Set Pack Focuses" }).click();
+    await expect(badges).toHaveText(["Ships and Boats"]);
+    await trigger.click();
+    await dialog.getByRole("button", { name: "Set Chase Focuses" }).click();
+    await expect(badges).toHaveText(["Fish"]);
+    await trigger.click();
+    await dialog.getByRole("button", { name: "Quest Volume" }).click();
+    await expect(dialog.locator(".pick strong")).toHaveCount(3);
+    await dialog.getByRole("button", { name: "Profitable Quests" }).click();
+    await dialog.getByRole("button", { name: "Replace focuses · Profitable Quests" }).click();
+    await expect(badges).toHaveText(["Ships and Boats", "Cinéma", "Fish"]);
+    expect(writes).toEqual([
+      ["objects.ships"],
+      ["animals.fish"],
+      ["objects.ships", "arts.cinema", "animals.fish"],
+    ]);
+    expect(await pendingFocus()).toBeUndefined();
+    await expect(page.locator("form")).not.toHaveAttribute("data-bought", "yes");
+    await fx.pulsarSettings({
+      packOpeningsEnabled: false,
+      focusAccounts: { fixtureplayer: { enabled: true } },
+    });
+    await expect(row).toHaveCount(0);
+  } finally {
+    await mock.evaluate((remove) => remove());
+  }
+});
+test("Buy Packs distinguishes empty from unavailable focuses", async () => {
+  const { page, dialog, writes, mock } = await drawnPreview([]);
+  try {
+    await page.route("https://kosmora.io/packs", (r) =>
+      r.fulfill({
+        contentType: "text/html",
+        body: '<main><h1>Packs</h1><aside><div>Buy packs</div><button disabled class="btn-gold">Buy</button></aside></main>',
+      }),
+    );
+    await page.goto("https://kosmora.io/packs");
+    await fx.verifyGameAccount(page);
+    const badges = page.locator("aside [role=status]");
+    await expect(badges).toHaveText("None selected");
+    await page.getByRole("button", { name: "KosMore · Change focuses" }).click();
+    await dialog.getByRole("button", { name: "Set Pack Focuses" }).click();
+    await expect(dialog).toContainText("Save pack focuses");
+    await dialog.getByRole("button", { name: "Set Chase Focuses" }).click();
+    await expect(dialog).toContainText("Save an active chase");
+    await page.route("**/api/preferences", (r) => r.fulfill({ json: {} }));
+    await page.locator("aside").evaluate((box) => {
+      box.innerHTML = "<h3>Buy packs</h3><button>Buy</button>";
+    });
+    await expect(dialog).toHaveCount(0);
+    await expect(badges).toHaveText("Focuses unavailable");
+    expect(writes).toEqual([]);
   } finally {
     await mock.evaluate((remove) => remove());
   }

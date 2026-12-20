@@ -123,7 +123,7 @@ export type Request =
       tabId: number;
       accountKey: string;
     }
-  | { requestId: string; op: "openOptions"; section?: "stat-boxes" };
+  | { requestId: string; op: "openOptions"; section?: "stat-boxes" | "focus-tools" };
 export type TabRequest =
   | {
       requestId: string;
@@ -219,7 +219,8 @@ export function isRequest(x: unknown): x is Request {
           (["more", "refresh"].includes(r.mode) &&
             (r.limits === undefined || validListingLimits(r.limits))))) ||
       (r.op === "listingCancel" && validId(r.target)) ||
-      (r.op === "openOptions" && (r.section === undefined || r.section === "stat-boxes")) ||
+      (r.op === "openOptions" &&
+        (r.section === undefined || r.section === "stat-boxes" || r.section === "focus-tools")) ||
       [
         "sessions",
         "popupState",

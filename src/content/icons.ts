@@ -81,6 +81,8 @@ export function cardIcon(
   kind:
     | "auction"
     | "verified"
+    | "pack"
+    | "chase"
     | "sale"
     | "median"
     | "history"
@@ -120,6 +122,8 @@ export function cardIcon(
     "d",
     {
       auction: "M20 13 13 20a2 2 0 0 1-3 0l-8-8V3h9l9 8a2 2 0 0 1 0 2Z M7 7h.01",
+      pack: "M5 2h14v20H5zM5 5h14M5 19h14M12 8q0 4-4 4 4 0 4 4 0-4 4-4-4 0-4-4Z",
+      chase: "M21 12a9 9 0 1 1-9-9M16 12a4 4 0 1 1-4-4M12 12l6-6h4l-1-3-3-1v4",
       verified:
         "M23 12l-2.5 2.8.3 3.7-3.6.8-1.9 3.2-3.3-1.4-3.3 1.4-1.9-3.2-3.6-.8.3-3.7L1 12l2.5-2.8-.3-3.7 3.6-.8 1.9-3.2L12 2.9l3.3-1.4 1.9 3.2 3.6.8-.3 3.7Z",
       median:

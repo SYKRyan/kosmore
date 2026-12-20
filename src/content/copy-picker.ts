@@ -1,5 +1,6 @@
 import type { OwnedCopy } from "../shared/types";
 import { cardIcon } from "./icons";
+import { copyFinish } from "./copy-finish";
 import { button, el } from "./ui";
 
 function status(copy: OwnedCopy): [Parameters<typeof cardIcon>[0], string, string?] {
@@ -22,13 +23,7 @@ function symbol(icon: Parameters<typeof cardIcon>[0], label: string, title = lab
 
 function row(copy: OwnedCopy) {
   const id = el("small", "copy-id", copy.id.slice(copy.id.lastIndexOf("-") + 1));
-  const finish = copy.variant.fullArt
-    ? symbol("art", "Full art")
-    : copy.variant.veil
-      ? symbol("quest", "Shiny")
-      : copy.finishKnown === false
-        ? symbol("unknown", "Unknown", "Unknown finish")
-        : symbol("card", "Standard");
+  const finish = copyFinish(copy);
   const content = el("span", "copy-row");
   if (copy.numberOne || copy.serial === 1) finish.append(el("span", "copy-first", "#1"));
   else if (copy.serial) finish.append(el("small", "copy-serial", "#" + copy.serial));
@@ -47,6 +42,7 @@ export class CopyPicker {
   private copies?: OwnedCopy[];
   private selected?: OwnedCopy;
   private active = 0;
+  private resize?: ResizeObserver;
   private outsidePress = (event: PointerEvent) => {
     if (!event.composedPath().includes(this.element)) this.close();
   };
@@ -150,14 +146,43 @@ export class CopyPicker {
     if (this.element.hidden || !this.copies?.length) return;
     this.renderOptions();
     this.list.hidden = false;
+    this.fitList();
+    if (!this.resize) {
+      this.resize = new ResizeObserver(() => this.fitList());
+      this.resize.observe(this.element);
+      for (const viewport of [this.element.closest(".body"), this.element.closest(".popup-scroll")])
+        if (viewport) this.resize.observe(viewport);
+    }
     document.addEventListener("pointerdown", this.outsidePress, true);
     this.trigger.setAttribute("aria-expanded", "true");
     this.highlight(this.selected ? this.copies.indexOf(this.selected) : 0);
   }
 
+  private fitList() {
+    const body = this.element.closest<HTMLElement>(".body");
+    if (!body || !this.element.offsetHeight) return;
+    // Short tooltips scroll the whole popup. Normal ones scroll only the body.
+    const viewport =
+      getComputedStyle(body).overflowY === "visible" ? body.closest(".popup-scroll") : body;
+    if (!viewport) return;
+    const bounds = viewport.getBoundingClientRect();
+    const trigger = this.element.getBoundingClientRect();
+    const scale = trigger.height / this.element.offsetHeight;
+    const below = (bounds.bottom - trigger.bottom) / scale;
+    const above = (trigger.top - bounds.top) / scale;
+    const up = below < Math.min(160, this.list.scrollHeight + 2) && above > below;
+    this.list.toggleAttribute("data-above", up);
+    this.list.style.maxHeight = Math.max(0, Math.min(160, Math.floor(up ? above : below))) + "px";
+    // Reserve the same right edge for the status icon with or without a scrollbar.
+    const scrollbar = this.list.offsetWidth - this.list.clientWidth - 2 * this.list.clientLeft;
+    this.list.style.setProperty("--scrollbar", scrollbar + "px");
+  }
+
   close() {
     if (this.list.hidden) return false;
     document.removeEventListener("pointerdown", this.outsidePress, true);
+    this.resize?.disconnect();
+    this.resize = undefined;
     this.list.hidden = true;
     this.trigger.setAttribute("aria-expanded", "false");
     this.trigger.removeAttribute("aria-activedescendant");
@@ -175,6 +200,13 @@ export class CopyPicker {
     this.list.querySelector("[data-active]")?.removeAttribute("data-active");
     option.setAttribute("data-active", "");
     this.trigger.setAttribute("aria-activedescendant", option.id);
-    option.scrollIntoView({ block: "nearest" });
+    // Keep the tooltip and the game page stationary during keyboard navigation.
+    if (option instanceof HTMLElement) {
+      const top = option.offsetTop;
+      const bottom = top + option.offsetHeight;
+      if (top < this.list.scrollTop) this.list.scrollTop = top;
+      else if (bottom > this.list.scrollTop + this.list.clientHeight)
+        this.list.scrollTop = bottom - this.list.clientHeight;
+    }
   }
 }

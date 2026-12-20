@@ -291,6 +291,7 @@ export interface KosmoraClient {
   questRosters?(
     id: string,
     signal: AbortSignal,
+    currentRarity?: SaleRarity,
   ): Promise<import("../kosmora/quests").QuestRoster[]>;
   highlightValues?(
     card: CardContext,

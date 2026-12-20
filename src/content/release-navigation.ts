@@ -101,9 +101,8 @@ export function startReleaseNavigation(openSettings: () => void, items: Extensio
       }
       :is(.nv-more > a[data-testid="nav-account"], .more-grid > a.more-profile) + [data-kosmore-release] {
         grid-area:1 / 1 / 2 / -1;
-        place-self:end;
+        place-self:center end;
         margin-inline-end:10px;
-        margin-block-end:4px;
         z-index:1;
       }
     }

@@ -2870,6 +2870,7 @@ input.settings-search {
   container-type: inline-size;
 }
 .focus-settings button.focus-manage {
+  scroll-margin-top: 80px;
   margin-top: 16px;
   max-width: 100%;
   display: inline-flex;

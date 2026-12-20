@@ -9,6 +9,7 @@ export type Pending = {
   target: string[];
   defaults: boolean;
   expected: string[];
+  rarity?: string;
   phase: "writing" | "active" | "uncertain";
 };
 export async function pendingSession(account: string): Promise<Pending | undefined> {
@@ -138,6 +139,7 @@ export class FocusSession {
     signal: AbortSignal,
     token?: string,
     valid: () => boolean = () => true,
+    rarity?: string,
   ) {
     return this.lock(async () => {
       const key = pendingKey(this.account);
@@ -152,9 +154,9 @@ export class FocusSession {
         throw Error("Restore destination changed.");
       if (mode === "settings" && session)
         throw Error("Restore or keep your temporary focuses first.");
-      // A deliberate selection on Families supersedes only the recovery seen at click time.
-      const fromFamilies = mode === "families" || mode === "pack" || mode === "packChase";
-      if (fromFamilies && session?.token !== token)
+      // A selection on Families or Buy Packs supersedes only the recovery seen at click time.
+      const permanent = mode === "families" || mode === "pack" || mode === "packChase";
+      if (permanent && session?.token !== token)
         throw Error("Temporary focuses changed. Review your selection and try again.");
       const active = await this.current(signal);
       if (!sameSet(before, active))
@@ -164,7 +166,7 @@ export class FocusSession {
         f: FocusOptions = settings.focusAccounts?.[this.account] ?? {};
       if (
         mode !== "manual" &&
-        (mode === "temporary" || mode === "families"
+        (mode === "temporary"
           ? !settings.fusionSettingsEnabled || !f.enabled
           : !settings.packOpeningsEnabled ||
             ((mode === "chase" || mode === "packChase") && !allowed(f, "chase")))
@@ -172,7 +174,7 @@ export class FocusSession {
         throw Error("Focus changes disabled.");
       if (sameSet(active, after)) {
         if (!valid()) throw Error("Focus settings changed. Try again.");
-        if (session && (returning || fromFamilies)) await chrome.storage.local.remove(key);
+        if (session && (returning || permanent)) await chrome.storage.local.remove(key);
         return active;
       }
       const destination = mode === "temporary" && !session && f.defaults?.length ? f.defaults : [];
@@ -202,7 +204,9 @@ export class FocusSession {
           ...session,
           token: mode === "temporary" ? crypto.randomUUID() : session.token,
           phase: "writing",
-          expected: after,
+          // Keep the Fusion selection if an attempted return cannot be confirmed.
+          expected: mode === "temporary" ? after : session.expected,
+          rarity: mode === "temporary" ? rarity : session.rarity,
         };
         await chrome.storage.local.set({ [key]: session });
       }
@@ -214,7 +218,7 @@ export class FocusSession {
         const actual = await this.current();
         if (!sameSet(after, actual)) throw Error("Focus change incomplete.");
         if (session) {
-          if (returning || fromFamilies) await chrome.storage.local.remove(key);
+          if (returning || permanent) await chrome.storage.local.remove(key);
           else await chrome.storage.local.set({ [key]: { ...session, phase: "active" } });
         }
         return actual;
