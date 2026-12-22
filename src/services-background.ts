@@ -229,6 +229,7 @@ export function installServicesBackground() {
     return fetch(url + route, {
       method,
       headers: {
+        "X-KosMore-Version": chrome.runtime.getManifest().version,
         ...(etag && { "If-None-Match": etag }),
         ...(token && { Authorization: `Bearer ${token}` }),
         ...(data !== undefined && { "Content-Type": "application/json" }),

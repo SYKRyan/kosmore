@@ -4,6 +4,8 @@ KosMore uses two connections. The extension service worker calls KosMore Service
 
 For installation and player workflows, see the [README feature index](../README.md#features-at-a-glance).
 
+The service worker sends the installed manifest version in the `X-KosMore-Version` header on requests to KosMore Services. Administrators can see the version on each logged request for 90 days and the last version reported by a linked account for the lifetime of that account.
+
 ## Connecting to KosMore Services
 
 Fork maintainers can set `defaultBaseUrl` before building the extension. The worker reads it from the packaged file on startup. `legacyBaseUrl` identifies the address given to users before builds shipped a default. Keep that historical value when changing the default so users upgrading directly from those older builds follow the new address. Other previously saved addresses become personal overrides. [Services configuration](../public/services-config.json)

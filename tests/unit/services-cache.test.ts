@@ -70,6 +70,7 @@ it("shares public batches and loads one independent listing snapshot only on pri
           retentionDays: 30,
           freshnessSeconds: freshness,
         });
+      expect(new Headers(init?.headers).get("X-KosMore-Version")).toBe("2.5.17");
       if (url.endsWith("/v1/me/listings")) {
         listingCalls++;
         return Response.json({ auctions: serviceRow("42").myListings });
@@ -104,6 +105,7 @@ it("shares public batches and loads one independent listing snapshot only on pri
     },
     runtime: {
       id: "fixture",
+      getManifest: () => ({ version: "2.5.17" }),
       getURL: (path: string) => "chrome-extension://fixture/" + path,
       onMessage: {
         addListener: (cb: Listener) => {
@@ -462,6 +464,7 @@ it("checks OAuth state, binds the bearer to the base URL, and clears private dat
       if (url.endsWith("card-cache-config.json"))
         return Response.json({ retentionDays: 30, freshnessSeconds: 300 });
       expect(url.startsWith(base)).toBe(true);
+      expect(new Headers(init?.headers).get("X-KosMore-Version")).toBe("2.5.17");
       const data = init?.body ? JSON.parse(String(init.body)) : undefined;
       if (url.endsWith("/connect/start")) {
         expect(data.redirectUri).toBe(callback);
@@ -496,6 +499,7 @@ it("checks OAuth state, binds the bearer to the base URL, and clears private dat
   vi.stubGlobal("chrome", {
     runtime: {
       id: "fixture",
+      getManifest: () => ({ version: "2.5.17" }),
       getURL,
       onMessage: {
         addListener: (cb: Listener) => {
@@ -608,6 +612,7 @@ it("scopes Fusion snapshots to opted-in players, shares reads and revalidates th
     storage: { session: bucket, local: bucket },
     runtime: {
       id: "fixture",
+      getManifest: () => ({ version: "2.5.17" }),
       getURL: (path: string) => "chrome-extension://fixture/" + path,
       onMessage: {
         addListener: (fn: typeof receive) => {
@@ -625,6 +630,7 @@ it("scopes Fusion snapshots to opted-in players, shares reads and revalidates th
       return Response.json({ retentionDays: 30, freshnessSeconds: 300 });
     const headers = new Headers(options?.headers);
     expect(headers.get("Authorization")).toBe("Bearer fixture");
+    expect(headers.get("X-KosMore-Version")).toBe("2.5.17");
     requests.push(url);
     if (url.endsWith("/v1/cards/details")) {
       const batch = JSON.parse(String(options?.body));

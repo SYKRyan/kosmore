@@ -4227,6 +4227,7 @@ function Nr() {
 		return h("Services requests"), fetch(e + t, {
 			method: a,
 			headers: {
+				"X-KosMore-Version": chrome.runtime.getManifest().version,
 				...o && { "If-None-Match": o },
 				...r && { Authorization: `Bearer ${r}` },
 				...i !== void 0 && { "Content-Type": "application/json" }
@@ -5346,4 +5347,4 @@ chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tra
 	})), !0) : !1;
 });
 
-//# sourceMappingURL=background-2.6.12.js.map
+//# sourceMappingURL=background-2.6.13.js.map
