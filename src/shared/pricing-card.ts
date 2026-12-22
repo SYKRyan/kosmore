@@ -47,6 +47,7 @@ export const auctionFields = [
 ] as const;
 
 export interface PricingCopy {
+  isMine?: boolean;
   subjectId: string;
   displayedOwnedMinimum?: number;
   name: string;
@@ -57,6 +58,7 @@ export interface PricingCopy {
   serial?: number;
 }
 export interface PricingData {
+  isMine?: boolean;
   /** Incomplete or filtered observations can prove a minimum without an exact total. */
   ownedMinimum?: number;
   ownedCount?: number;
@@ -161,6 +163,7 @@ export function pricingValues(
     Id: target.subjectId,
     Name: card?.name ?? native?.name ?? target.name,
     CopyId: copyId,
+    IsMine: target.isMine ?? data.isMine ?? false,
     Rarity: rarity,
     Finish: finish && FINISH_LABEL[finish],
     IsStandard: variant && !variant.fullArt && !variant.veil,

@@ -2,7 +2,7 @@
 
 A pricing policy calculates a starting price in Kosmo for the specific copy you’re selling. Open **Settings → Sales Overlay → Pricing Policies** to create one. **Show Custom Pricing button** controls whether the policy button appears on sell screens.
 
-## Comparing prices in 2.6.0
+## Comparing prices in 2.6.11
 
 Place **Last Sale** and **Median** on the same card in **Settings → Card Overlays** to compare them for the displayed finish. Moving a badge changes its position only. Choose starting-price helpers separately under **Sales Overlay**. For an eligible **Cancel & relist** action, review the new starting price, duration and fee before submitting. Closing the pricing dialog leaves the original listing canceled.
 
@@ -35,7 +35,13 @@ Choose **New Policy** to start from scratch, or use the **Duplicate** icon besid
 
 To try highlights on your Collection, open **Settings → Card Overlays**. Enable **Card Overlays** and **Show Custom Highlights**. Under **Highlight In**, choose **Collection** from **Add location** and leave **Use default policy** selected. The first-use **Example Policy** gives shiny cards a turquoise glow (`#42EFDC`). Highlights start off with an empty location list.
 
-You can also add Albums, Pack Openings, Fusion Preview, and Fusion Results. Each row has its own policy selector. Removing a location keeps its selection for next time. Pack highlights appear on recap cards and require **Pack Openings** to be enabled. **Use default policy** follows changes to the default. If you disable or delete a location’s chosen policy, that location falls back to the enabled default. A saved Collection View can choose a different policy in its **Card Overlays** override.
+You can also add Albums, Pack Openings, Pack History, Market, Fusion Preview, and Fusion Results. Each row has its own policy selector. Removing a location keeps its selection for next time. **Use default policy** follows changes to the default. If you disable or delete a location’s chosen policy, that location falls back to the enabled default. A saved Collection View can choose a different policy in its **Card Overlays** override.
+
+**Pack Openings** highlights recap cards and requires Pack Openings to be enabled. **Pack History** highlights thumbnails wherever you open the panel, even over a saved Collection View. **Market** highlights individual listing cards. Both new locations work without badges and use only the displayed page and local data. Enabling them adds no network requests.
+
+Use `return Card.IsMine;` to highlight your listings or the copies you still own. On Market, each listing has its own “Yours” label. In Pack History, KosMore checks the exact copy ID against the latest ownership information it has seen. Another copy of the same card cannot establish ownership. Changes on another device may take time to appear.
+
+Your Collection and cards you are selling count as yours. In an album, the owner of the album matters. If KosMore cannot confirm ownership, `Card.IsMine` returns `false`, so `!Card.IsMine` also matches unknown ownership.
 
 Under **Highlight Policies**, duplicate the example or choose **New Policy**. Set **Default Highlight Color**, then add a rule. For example, this script highlights mythics in gold and other shiny cards in the policy color.
 

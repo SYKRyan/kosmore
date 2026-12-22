@@ -4,6 +4,7 @@ import { ServicesCardStore } from "./services-card-store";
 import {
   cachedMarketSales,
   currentCollectionDetails,
+  ownsObservedCopy,
   observedStacks,
   observedMarket,
   observedOpening,
@@ -239,6 +240,11 @@ export async function readPolicySnapshots(
       const history = needs.sales && finish ? await observedMarket(id, finish) : undefined;
       return {
         ownedStacks: observedStacks(count, details),
+        ...(fields.has("Card.IsMine") &&
+          copyId &&
+          target.isMine === undefined && {
+            isMine: ownsObservedCopy(copyId, details, count, grid),
+          }),
         copyId,
         observedCopy,
         native: ownership,

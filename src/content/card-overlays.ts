@@ -40,9 +40,10 @@ import { packSummaryStatus } from "./pack-summary-status";
 import { CollectionLookAhead } from "./collection-look-ahead";
 import { FusionReviewStatus } from "./fusion-review-status";
 import { latestSale } from "../shared/last-sale";
-import { customGlow, setCustomGlow } from "./highlight-glow";
-import { selectedHighlightPolicy } from "../shared/pricing-policies";
-import { highlightCatalog, preparePolicy, runPolicy } from "../shared/pricing-evaluator";
+import { customGlow, setCustomGlow, HighlightPolicies, type Highlight } from "./highlight-glow";
+import { LocalHighlights, type LocalEntry } from "./local-highlights";
+import { displayedOwnership } from "../kosmora/card-ownership";
+import { runPolicy } from "../shared/pricing-evaluator";
 import { policyInputs } from "../shared/policy-inputs";
 import { pricingValues } from "../shared/pricing-card";
 
@@ -59,11 +60,6 @@ export function highlightLocation(settings?: Settings, path = location.pathname)
   )
     return "fusion";
 }
-type HighlightLocation =
-  | Exclude<ReturnType<typeof highlightLocation>, "fusion" | undefined>
-  | "fusionPreview"
-  | "fusionResults";
-type Highlight = ReturnType<typeof preparePolicy>;
 
 function fusionHighlightLocation(root: HTMLElement) {
   if (
@@ -85,6 +81,7 @@ interface Entry {
   cachePriority?: "checking" | "fresh";
   previewOnly: boolean;
   highlight?: Highlight;
+  local?: false;
   highlightRevision?: number;
   refreshAt?: number;
   auctionTimer?: ReturnType<typeof setTimeout>;
@@ -263,8 +260,8 @@ export class CardOverlays {
   private get settings() {
     return this.snapshot?.settings;
   }
-  private highlights = new Map<HighlightLocation, Highlight>();
-  private highlightRevision = "";
+  private highlights = new HighlightPolicies();
+  private local: LocalHighlights;
   private warningThresholds = {
     [FUSION_WARNING]: 0n,
     [PACK_WARNING]: 0n,
@@ -488,6 +485,8 @@ export class CardOverlays {
     relist?: (options: RelistOptions) => void,
   ) {
     this.actions = new CardActions(client, relist);
+    // Cache-only highlights never enter the badge queue or grid prefetch path.
+    this.local = new LocalHighlights((entry) => void this.paintHighlight(entry));
     this.provider = new CardSignalProvider(client, () => {
       if (this.friendCardsNeeded) return;
       const alreadyBatching = this.collectionNeedsDetails();
@@ -588,6 +587,7 @@ export class CardOverlays {
     }`;
     document.head.append(style);
     observePage((changes) => {
+      this.local.scan(changes);
       this.reviewRouteChanged();
       if (this.preparing.size || this.visibleReview.size) this.updateReviewStatus();
       if (
@@ -749,12 +749,33 @@ export class CardOverlays {
       this.refreshTimer = undefined;
     }
   }
+  private albumOwner?: { path: string; handle: string; at: number };
+  observeAlbumOwner(owner: unknown, at: number) {
+    if (
+      typeof owner !== "string" ||
+      !/^[a-z0-9_]{1,24}$/i.test(owner) ||
+      !Number.isSafeInteger(at) ||
+      at > Date.now() ||
+      (this.albumOwner && this.albumOwner.at > at)
+    )
+      return;
+    const path = location.pathname,
+      handle = owner.toLowerCase();
+    const previous = this.albumOwner;
+    this.albumOwner = { path, handle, at };
+    if (
+      (previous?.path !== path || previous.handle !== handle) &&
+      this.highlights.get("albums")?.fields.has("Card.IsMine")
+    )
+      this.refreshHighlights();
+  }
   highlightUses(...names: string[]) {
-    return [...this.highlights.values()].some((policy) =>
+    return [...this.highlights.values(), ...this.local.policies.values()].some((policy) =>
       names.some((name) => policy.fields.has("Card." + name)),
     );
   }
   refreshHighlights(ids?: ReadonlySet<string>, source?: "native" | "market") {
+    this.local.refresh(ids, source);
     if (!this.highlights.size) return;
     for (const entry of this.entries.values()) {
       if (
@@ -768,43 +789,51 @@ export class CardOverlays {
       else entry.dirtyHighlight = true;
     }
   }
-  private async paintHighlight(entry: Entry, signal = new AbortController().signal) {
-    const settings = this.settings,
+  private async paintHighlight(entry: Entry | LocalEntry, signal = new AbortController().signal) {
+    const settings = entry.local ? this.local.settings : this.settings,
       highlight = entry.highlight,
       generation = this.generation;
     if (
       !settings ||
       !highlight ||
-      (this.snapshot?.highlight === "pack" && !this.isSummaryEntry(entry))
+      (!entry.local && this.snapshot?.highlight === "pack" && !this.isSummaryEntry(entry))
     )
       return;
     entry.dirtyHighlight = false;
     clearTimeout(entry.highlightExpiry);
     const revision = (entry.highlightRevision = (entry.highlightRevision ?? 0) + 1);
     const current = () =>
-      !signal.aborted && revision === entry.highlightRevision && this.current(entry, generation);
+      !signal.aborted &&
+      revision === entry.highlightRevision &&
+      (entry.local ? this.local.current(entry) : this.current(entry, generation));
     try {
+      const context =
+        highlight.fields.has("Card.IsMine") && !entry.local
+          ? {
+              ...entry.context,
+              isMine: displayedOwnership(
+                entry.context,
+                this.client.displayAccount?.key,
+                this.albumOwner?.path === location.pathname ? this.albumOwner.handle : undefined,
+              ),
+            }
+          : entry.context;
       const values = this.client.highlightValues
-        ? await this.client.highlightValues(
-            entry.context,
-            highlight.fields,
-            settings,
-            signal,
-            (at) => {
-              const delay = at - Date.now();
-              if (current() && Number.isFinite(delay))
-                entry.highlightExpiry = setTimeout(
-                  () => {
-                    if (current()) {
-                      if (this.shouldLoad(entry)) void this.paintHighlight(entry);
-                      else entry.dirtyHighlight = true;
-                    }
-                  },
-                  Math.min(2147483647, Math.max(0, delay)),
-                );
-            },
-          )
-        : pricingValues(entry.context, {}, settings);
+        ? await this.client.highlightValues(context, highlight.fields, settings, signal, (at) => {
+            const delay = at - Date.now();
+            if (current() && Number.isFinite(delay))
+              entry.highlightExpiry = setTimeout(
+                () => {
+                  if (current()) {
+                    if (entry.local ? entry.visible : this.shouldLoad(entry))
+                      void this.paintHighlight(entry);
+                    else entry.dirtyHighlight = true;
+                  }
+                },
+                Math.min(2147483647, Math.max(0, delay)),
+              );
+          })
+        : pricingValues(context, {}, settings);
       if (!current()) return;
       const evaluation = runPolicy(highlight, values, settings);
       let result = evaluation.next();
@@ -816,40 +845,10 @@ export class CardOverlays {
   }
   private updateHighlight(settings?: Settings) {
     const location = this.snapshot?.highlight;
-    const locations: HighlightLocation[] =
-      location === "fusion" ? ["fusionPreview", "fusionResults"] : location ? [location] : [];
-    const policies = locations.flatMap((key) => {
-      if (!settings?.[`${key}ShowHighlights`]) return [];
-      const policy = selectedHighlightPolicy(
-        settings.highlightPolicies,
-        settings[`${key}HighlightPolicy`],
-      );
-      return policy ? [[key, policy] as const] : [];
-    });
-    const revision =
-      policies.length && settings
-        ? JSON.stringify([
-            policies,
-            settings.salesPricingFunctions,
-            settings.salesDiscountThreshold,
-            settings.salesDiscountMode,
-            settings.salesDiscountAmount,
-          ])
-        : "";
-    if (revision === this.highlightRevision) return false;
-    this.highlightRevision = revision;
-    this.highlights.clear();
-    for (const [key, policy] of policies) {
-      try {
-        this.highlights.set(
-          key,
-          preparePolicy(policy, settings!.salesPricingFunctions, highlightCatalog),
-        );
-      } catch {
-        /* Invalid stored functions leave the regular price warning available. */
-      }
-    }
-    return true;
+    return this.highlights.configure(
+      settings,
+      location === "fusion" ? ["fusionPreview", "fusionResults"] : location ? [location] : [],
+    );
   }
   private actions: CardActions;
   // A Collection View can override the layout for its own grid. History is shared
@@ -858,7 +857,11 @@ export class CardOverlays {
   private layoutFor(entry: Entry) {
     return (entry.context.fromPackHistory && this.historyLayout) || this.snapshot!;
   }
+  setLocalHighlights(global: Settings) {
+    this.local.configure(global);
+  }
   setSettings(settings: Settings, global = settings) {
+    this.setLocalHighlights(global);
     const snapshot = overlaySnapshot(settings, location.pathname);
     const previous = this.historyLayout;
     this.historyLayout = global === settings ? undefined : overlaySnapshot(global, "/packs/open");
@@ -931,6 +934,7 @@ export class CardOverlays {
       }
   }
   invalidate(clear = true) {
+    this.local.reset();
     this.actions.close();
     this.updateHighlight(this.settings);
     if (clear) this.resetReview();
@@ -964,6 +968,7 @@ export class CardOverlays {
     this.refreshHighlights();
   }
   refreshCards(ids: ReadonlySet<string>) {
+    this.local.refresh(ids, "market");
     this.provider.invalidateCards(ids);
     for (const entry of this.entries.values()) {
       if (!ids.has(entry.context.subjectId)) continue;
@@ -1274,7 +1279,7 @@ export class CardOverlays {
     entry.reviewObserver?.unobserve(entry.root);
     this.visibleReview.delete(entry);
     this.reviewPaint.delete(entry);
-    setCustomGlow(entry.root);
+    if (entry.highlight) setCustomGlow(entry.root);
     entry.root.removeAttribute(FUSION_WARNING);
     entry.root.removeAttribute(PACK_WARNING);
     entry.root.removeAttribute(COLLECTION_WARNING);

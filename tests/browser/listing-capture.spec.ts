@@ -388,6 +388,8 @@ test("custom highlights use the selected policy on collection, albums and pack r
       "Collection",
       "Albums",
       "Pack Openings",
+      "Pack History",
+      "Market",
       "Fusion Preview",
       "Fusion Results",
     ])
@@ -419,7 +421,7 @@ test("custom highlights use the selected policy on collection, albums and pack r
             };
           }),
         );
-      expect(boxes).toHaveLength(5);
+      expect(boxes).toHaveLength(7);
       for (const box of boxes) {
         if (width > 600) {
           expect(box.lines).toBe(1);
@@ -432,7 +434,17 @@ test("custom highlights use the selected policy on collection, albums and pack r
       }
     }
     await options.setViewportSize(originalViewport);
-    for (const location of ["Fusion Preview", "Fusion Results"])
+    const marketPolicy = locations.getByLabel("Market policy");
+    const historyPolicy = locations.getByLabel("Pack History policy");
+    await marketPolicy.selectOption({ label: "Example Policy" });
+    await expect(historyPolicy).toHaveValue("");
+    await locations.getByRole("button", { name: "Remove Market" }).click();
+    await expect(group.locator(":scope > .settings-status")).toHaveText("Saved.");
+    await options.reload();
+    await locations.getByLabel("Add location").selectOption({ label: "Market" });
+    await expect(marketPolicy).toHaveValue("kosmore-highlight-example");
+    await expect(historyPolicy).toHaveValue("");
+    for (const location of ["Fusion Preview", "Fusion Results", "Pack History", "Market"])
       await locations.getByRole("button", { name: "Remove " + location }).click();
     await expect(group.locator(":scope > .settings-status")).toHaveText("Saved.");
     await group.getByRole("button", { name: "Edit Example Policy" }).click();

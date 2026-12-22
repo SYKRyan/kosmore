@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { OPENING, opening, COPY_A, COPY_B } from "../fixtures/data";
+import { OPENING, opening, COPY_A, COPY_B, card } from "../fixtures/data";
+import { layout } from "../../src/shared/card-layout";
 import { useExtensionFixture } from "./extension-fixture";
 
 const fx = useExtensionFixture();
@@ -42,6 +43,176 @@ async function navigate(query: string) {
   await fx.page.goto(base + query);
   await expect(fx.page.locator(launch)).toBeVisible();
 }
+
+test("history and market use independent cached highlights without badge or discovery requests", async () => {
+  const page = fx.page;
+  const policy = (id: string, defaultColor: string, source: string) => ({
+    id,
+    name: id,
+    isDefault: id === "history",
+    defaultColor,
+    rules: [{ id, name: id, enabled: true, expression: { version: 1, source } }],
+  });
+  await fx.pulsarSettings({
+    cardOverlaysEnabled: true,
+    showCustomHighlights: true,
+    overlayLayout: layout(),
+    showRemainingPackCount: false,
+    enabled: false,
+    salesOverlaysEnabled: false,
+    marketHighlightPolicy: "market",
+    highlightPolicies: [
+      policy("history", "#33CC88", "return Card.IsMine;"),
+      policy("market", "#AA66FF", "return Card.IsMine && IsNull(Card.LowestListed);"),
+    ],
+  });
+  await navigate("id=" + OPENING + "&recap=1");
+  await post(singlePath, opening);
+  await page.locator(launch).click();
+  await expect(page.locator(rows)).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  const tile = (id: string, yours: string) => `<li class="mk-pr-tile"><div class="kc-wrap">
+    <a class="kc-link" href="/market/${id}"><div class="kc kc-rare">
+      <span class="kc-name">Northern Lights</span><span data-testid="card-corner">No. 42</span>
+    </div></a><div class="kc-under"><span class="label">${yours}</span></div></div></li>`;
+  await page.route("https://kosmora.io/market", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<style>.kc-link{display:block;margin:20px;width:140px}</style><ul>${tile(COPY_A, "Yours")}${tile(COPY_B, "")}</ul>`,
+    }),
+  );
+  await page.goto("https://kosmora.io/market");
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML("afterbegin", '<nav><a href="/invite">Invite</a></nav>'),
+  );
+  await page.locator("[data-kosmore-history-nav]").click();
+  const thumbs = page.locator(rows + " .kmh-thumb");
+  await expect(thumbs).toHaveCount(2);
+  await page.route("**/api/collection/42", (route) => route.fulfill({ json: card() }), {
+    times: 1,
+  });
+  await fx.loadGameCopies();
+  const glow = "data-kosmore-custom-highlight";
+  const links = page.locator(".mk-pr-tile .kc-link");
+  await expect(page.locator("[" + glow + "]")).toHaveCount(0);
+  const requests: string[] = [];
+  const log = (request: import("@playwright/test").Request) => {
+    if (["fetch", "xhr"].includes(request.resourceType())) requests.push(request.url());
+  };
+  fx.context.on("request", log);
+  try {
+    await fx.pulsarSettings({ marketShowHighlights: true, packHistoryShowHighlights: true });
+    await expect(links.first()).toHaveAttribute(glow, "#AA66FF");
+    await expect(links.last()).not.toHaveAttribute(glow);
+    await expect(thumbs.first()).toHaveAttribute(glow, "#33CC88");
+    await expect(thumbs.last()).not.toHaveAttribute(glow);
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(thumbs.first()).toHaveCSS("outline-color", "rgb(51, 204, 136)");
+      await expect(thumbs.first()).toBeInViewport();
+      await page
+        .locator(panel)
+        .screenshot({ path: `test-results/screenshots/history-highlights-${width}.png` });
+    }
+    await page.locator(".mk-pr-tile .label").evaluateAll((labels) => {
+      labels[0].textContent = "";
+      labels[1].textContent = "Yours";
+    });
+    await expect(links.last()).toHaveAttribute(glow, "#AA66FF");
+    await expect(links.first()).not.toHaveAttribute(glow);
+    await expect(links.last()).toHaveCSS("outline-color", "rgb(170, 102, 255)");
+    await fx.pulsarSettings({ marketShowHighlights: false });
+    await expect(links.last()).not.toHaveAttribute(glow);
+    await expect(thumbs.first()).toHaveAttribute(glow, "#33CC88");
+    await fx.pulsarSettings({ packHistoryShowHighlights: false, marketShowHighlights: true });
+    await expect(thumbs.first()).not.toHaveAttribute(glow);
+    await expect(links.last()).toHaveAttribute(glow, "#AA66FF");
+    // A native observation of changed inventory must repaint the open panel.
+    fx.context.off("request", log);
+    await fx.pulsarSettings({ packHistoryShowHighlights: true });
+    await expect(thumbs.first()).toHaveAttribute(glow, "#33CC88");
+    await page.route(
+      "**/api/collection/42",
+      (route) =>
+        route.fulfill({
+          json: { ...card(), copies: [{ ...card().copies[0], id: COPY_B }] },
+        }),
+      { times: 1 },
+    );
+    await page.evaluate(async () => {
+      await (await fetch("/api/collection/42")).json();
+    });
+    await expect(thumbs.last()).toHaveAttribute(glow, "#33CC88");
+    await expect(thumbs.first()).not.toHaveAttribute(glow);
+    await fx.pulsarSettings({ showCustomHighlights: false });
+    await expect(page.locator("[" + glow + "]")).toHaveCount(0);
+    expect(requests).toEqual([]);
+  } finally {
+    fx.context.off("request", log);
+    await page.unroute("https://kosmora.io/market");
+  }
+});
+
+test("toggling History over Collection leaves stale badge reads and grid prefetch alone", async () => {
+  const page = fx.page;
+  await navigate("id=" + OPENING + "&recap=1");
+  await post(singlePath, opening);
+  await page.locator(launch).click();
+  await expect(page.locator(rows)).toHaveCount(2);
+  await fx.marketData(true, { stale: true });
+  await fx.pulsarSettings({
+    enabled: false,
+    cardOverlaysEnabled: true,
+    showCustomHighlights: true,
+    overlayLayout: layout([], [], [], ["quest"]),
+    highlightPolicies: [
+      {
+        id: "rare",
+        name: "Rare",
+        isDefault: true,
+        defaultColor: "#2277FF",
+        rules: [
+          {
+            id: "rare",
+            name: "Rare",
+            enabled: true,
+            expression: { version: 1, source: "return Card.IsRare;" },
+          },
+        ],
+      },
+    ],
+  });
+  await page.goto("https://kosmora.io/collection");
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML("afterbegin", '<nav><a href="/invite">Invite</a></nav>'),
+  );
+  await page.locator("[data-kosmore-history-nav]").click();
+  const badges = page.locator(rows + " [data-kosmore-card-overlays] .quest");
+  await expect(badges).toHaveCount(2);
+  const reads = await fx.worker.evaluateHandle(() => {
+    const operations: string[] = [];
+    const listen = (message: { op: string }) => {
+      if (/^services(Read|Prefetch|Collection|Observe)/.test(message.op))
+        operations.push(message.op);
+    };
+    chrome.runtime.onMessage.addListener(listen);
+    return () => {
+      chrome.runtime.onMessage.removeListener(listen);
+      return operations;
+    };
+  });
+  try {
+    const glow = page.locator("[data-kosmore-custom-highlight]");
+    await fx.pulsarSettings({ packHistoryShowHighlights: true });
+    await expect(glow).toHaveCount(2);
+    await expect(page.locator(".kmh-thumb[data-kosmore-custom-highlight]")).toHaveCount(2);
+    await fx.pulsarSettings({ packHistoryShowHighlights: false });
+    await expect(glow).toHaveCount(0);
+    await expect(badges).toHaveCount(2);
+  } finally {
+    expect(await reads.evaluate((stop) => stop())).toEqual([]);
+  }
+});
 
 test("one action per POST, hidden until recap, duplicate copies remain inspectable and the summary bypasses both switches", async () => {
   const page = fx.page;

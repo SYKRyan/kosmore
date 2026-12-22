@@ -1133,11 +1133,13 @@ export class GameClient implements KosmoraClient {
     onExpiry?: (at: number) => void,
   ) {
     const target: PolicyTarget = {
+      isMine: context.isMine,
+      serial: context.serial,
       subjectId: context.subjectId,
       name: context.name,
       rarity: context.rarity,
       displayedOwnedMinimum: context.displayedOwnedMinimum,
-      variant: context.variant,
+      variant: context.finishKnown === false ? undefined : context.variant,
       numberOne: context.numberOne,
       copyId: context.copyId,
       albumId: /^\/albums\/([a-f0-9-]{36})$/i.exec(location.pathname)?.[1]?.toLowerCase(),
@@ -1183,7 +1185,7 @@ export class GameClient implements KosmoraClient {
       if (data.ownedStacks?.[finishOf(context.variant)]?.exact)
         target.displayedOwnedMinimum = undefined;
     }
-    return pricingValues(target, data, settings, context.variant);
+    return pricingValues(target, data, settings, target.variant);
   }
 
   async pricingBatch(

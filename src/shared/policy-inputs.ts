@@ -21,6 +21,7 @@ export function policyInputs(target: PolicyTarget, fields: Set<string>, minimums
       ));
   const discount = uses("DiscountPrice", "IsEligibleForDiscount");
   const copy =
+    (uses("IsMine") && target.isMine === undefined) ||
     uses(...copyDetailFields, "CopyId") ||
     discount ||
     (target.numberOne === undefined &&

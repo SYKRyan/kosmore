@@ -1966,11 +1966,15 @@ var Y = "kosmore.settings", rn = () => ({
 	showRemainingPackCount: !0,
 	showCustomHighlights: !1,
 	packShowHighlights: !1,
+	packHistoryShowHighlights: !1,
+	marketShowHighlights: !1,
 	collectionShowHighlights: !1,
 	albumsShowHighlights: !1,
 	fusionPreviewShowHighlights: !1,
 	fusionResultsShowHighlights: !1,
 	packHighlightPolicy: "",
+	packHistoryHighlightPolicy: "",
+	marketHighlightPolicy: "",
 	collectionHighlightPolicy: "",
 	albumsHighlightPolicy: "",
 	fusionPreviewHighlightPolicy: "",
@@ -2078,6 +2082,8 @@ function an(e) {
 	n.popOutMode === "pictureInPicture" && (t.popOutMode = n.popOutMode), Object.assign(t, k(n)), n.focusAccounts !== void 0 && (t.focusAccounts = u(n.focusAccounts)), t.collectionViews = ze(n.collectionViews), t.salesPricingPolicies = Zt(n.salesPricingPolicies), t.highlightPolicies = Zt(n.highlightPolicies, !0), t.hasHadHighlightPolicy = n.hasHadHighlightPolicy === !0 || t.highlightPolicies.length > 0;
 	for (let e of [
 		"packHighlightPolicy",
+		"packHistoryHighlightPolicy",
+		"marketHighlightPolicy",
 		"collectionHighlightPolicy",
 		"albumsHighlightPolicy",
 		"fusionPreviewHighlightPolicy",
@@ -2091,7 +2097,7 @@ function an(e) {
 		t.familyBlacklist = nn(n.familyBlacklist, "in the family blacklist");
 	} catch {}
 	typeof n.enabled == "boolean" && (t.enabled = n.enabled);
-	for (let e of /* @__PURE__ */ "disableHoverTooltipInPulsar.disableCardOverlaysInPulsar.disableHoverTooltipInVortex.disableHoverTooltipOnFullArts.disableHoverTooltipOnUserProfiles.disableHoverTooltipInTomes.disableCardOverlaysInVortex.disableCardOverlaysOnFullArts.disableCardOverlaysOnUserProfiles.disableCardOverlaysInTomes.useOverlayButtonInsteadOfHover.tooltipTakesFocus.outsideClickClosesTooltipOnly.fullScreenCenteredOnOpen.lockTooltipToBrowserZoom.enablePopOuts.lockFriendTooltipToBrowserZoom.socialEnabled.socialRemindersMasterEnabled.profileRemindersEnabled.profileRemindersPinned.socialRemindersEnabled.socialRemindersPinned.tradeRemindersEnabled.showTradeFamilyBadges.showTradePossibleInterest.tradeRaritySymbols.showTradeNotes.tradeNotesPinned.showTradeFamilyOverlay.showVortexFamilyOverlay.collectionViewsEnabled.collectionViewsRestore.collectionViewsControls.collectionViewsCreate.collectionViewsUpdate.collectionViewsEdit.collectionViewsHotkeys.collectionViewsAnywhere.collectionViewsPinned.fusionSettingsEnabled.fusionShowPriceWarning.fusionReviewOverlayButton.fusionReviewOverlayButtonDisableWhenPoppedOut.fusionReviewOutsideClickOnly.fusionReviewOutsideClickOnlyDisableWhenPoppedOut.familyImpactOverlaysEnabled.useFamilyBlacklist.showSalesFamilyOverlay.friendTooltipEnabled.hotkeysEnabled.navigationHotkeysEnabled.hoverTooltipHotkeysEnabled.packOpeningsEnabled.packHistoryEnabled.showPackHistoryButton.packOpeningHotkeysEnabled.packHistoryHotkeysEnabled.anyKeyDismissesFoundPack.autoSkipOpening.autoDismissFoundPack.showRemainingPackCount.packShowPriceWarning.packWarningOmitMythic.showCustomHighlights.packShowHighlights.collectionShowHighlights.albumsShowHighlights.fusionPreviewShowHighlights.fusionResultsShowHighlights.showPriceWarning.collectionShowPriceWarning.collectionWarningOmitMythic.albumsShowPriceWarning.albumsWarningOmitMythic.cardOverlaysEnabled.showAuctionBidCounts.highlightLowestListings.warnUndercutListings.salesOverlaysEnabled.showSalesLastSale.salesLastSaleSetsPrice.showSalesMedian.salesMedianSetsPrice.useMedianOverlayPrice.showSalesLowestListing.salesLowestListingSetsPrice.showSalesMyLastListing.salesMyLastListingSetsPrice.salesDiscountEnabled.salesCustomPricingEnabled.salesCustomMinimumsEnabled.salesQuickPricesEnabled.statBoxesEnabled.pinnedAlbumsEnabled".split(".")) typeof n[e] == "boolean" && (t[e] = n[e]);
+	for (let e of /* @__PURE__ */ "disableHoverTooltipInPulsar.disableCardOverlaysInPulsar.disableHoverTooltipInVortex.disableHoverTooltipOnFullArts.disableHoverTooltipOnUserProfiles.disableHoverTooltipInTomes.disableCardOverlaysInVortex.disableCardOverlaysOnFullArts.disableCardOverlaysOnUserProfiles.disableCardOverlaysInTomes.useOverlayButtonInsteadOfHover.tooltipTakesFocus.outsideClickClosesTooltipOnly.fullScreenCenteredOnOpen.lockTooltipToBrowserZoom.enablePopOuts.lockFriendTooltipToBrowserZoom.socialEnabled.socialRemindersMasterEnabled.profileRemindersEnabled.profileRemindersPinned.socialRemindersEnabled.socialRemindersPinned.tradeRemindersEnabled.showTradeFamilyBadges.showTradePossibleInterest.tradeRaritySymbols.showTradeNotes.tradeNotesPinned.showTradeFamilyOverlay.showVortexFamilyOverlay.collectionViewsEnabled.collectionViewsRestore.collectionViewsControls.collectionViewsCreate.collectionViewsUpdate.collectionViewsEdit.collectionViewsHotkeys.collectionViewsAnywhere.collectionViewsPinned.fusionSettingsEnabled.fusionShowPriceWarning.fusionReviewOverlayButton.fusionReviewOverlayButtonDisableWhenPoppedOut.fusionReviewOutsideClickOnly.fusionReviewOutsideClickOnlyDisableWhenPoppedOut.familyImpactOverlaysEnabled.useFamilyBlacklist.showSalesFamilyOverlay.friendTooltipEnabled.hotkeysEnabled.navigationHotkeysEnabled.hoverTooltipHotkeysEnabled.packOpeningsEnabled.packHistoryEnabled.showPackHistoryButton.packOpeningHotkeysEnabled.packHistoryHotkeysEnabled.anyKeyDismissesFoundPack.autoSkipOpening.autoDismissFoundPack.showRemainingPackCount.packShowPriceWarning.packWarningOmitMythic.showCustomHighlights.packShowHighlights.packHistoryShowHighlights.marketShowHighlights.collectionShowHighlights.albumsShowHighlights.fusionPreviewShowHighlights.fusionResultsShowHighlights.showPriceWarning.collectionShowPriceWarning.collectionWarningOmitMythic.albumsShowPriceWarning.albumsWarningOmitMythic.cardOverlaysEnabled.showAuctionBidCounts.highlightLowestListings.warnUndercutListings.salesOverlaysEnabled.showSalesLastSale.salesLastSaleSetsPrice.showSalesMedian.salesMedianSetsPrice.useMedianOverlayPrice.showSalesLowestListing.salesLowestListingSetsPrice.showSalesMyLastListing.salesMyLastListingSetsPrice.salesDiscountEnabled.salesCustomPricingEnabled.salesCustomMinimumsEnabled.salesQuickPricesEnabled.statBoxesEnabled.pinnedAlbumsEnabled".split(".")) typeof n[e] == "boolean" && (t[e] = n[e]);
 	for (let e of [
 		"salesLastSaleAdjustment",
 		"salesMedianAdjustment",
@@ -3504,7 +3510,15 @@ function lr(e, t) {
 		copiesKnown: !1
 	};
 }
-async function ur(e, t) {
+function ur(e, t, n, r) {
+	let i = e.toLowerCase(), a = n?.ownership, o = a?.changes?.[i], s = t?.at ?? -1, c = a?.base?.at ?? n?.at ?? -1, l = r?.fieldSources?.copyId ?? r?.source, u = r?.fieldTimes?.copyId ?? r?.at ?? -1;
+	if (r && u >= Math.max(c, s, o?.at ?? -1)) {
+		if (r.removed) return !1;
+		if (l === "collection grid" || l === "collection badge") return r.target?.copyId?.toLowerCase() === i;
+	}
+	return o && o.at >= s ? o.owned : a?.ids && c >= s ? a.ids.includes(i) : n?.source === "fusion" && c > s && !a?.base?.ids ? !1 : lr(t, n)?.copies.some((e) => e.id.toLowerCase() === i) ?? !1;
+}
+async function dr(e, t) {
 	let [n, r, i, a] = await Promise.all([
 		Qn(e, t.subjectId, "details"),
 		Qn(e, t.subjectId, "ownership"),
@@ -3547,7 +3561,7 @@ async function ur(e, t) {
 		openingKnown: a.length > 0 && a.every(Boolean)
 	};
 }
-async function dr(e, t, n, r) {
+async function fr(e, t, n, r) {
 	if (n === "fusion") return ar(e, t, r);
 	if (n === "sale" && ft(r) && r.copyId && r.state === "sold" && r.group === "sold" && Date.parse(r.endsAt) <= t) return ar(e, Date.parse(r.endsAt), {
 		cards: [],
@@ -3566,7 +3580,7 @@ async function dr(e, t, n, r) {
 		inputsComplete: !0
 	}, "transfer:" + i.id) : [];
 }
-async function fr(e, t, n, r) {
+async function pr(e, t, n, r) {
 	let i = Ze(t);
 	if (!i.length || new Set(i.map((e) => e.slot)).size !== i.length || new Set(i.map((e) => e.instanceId.toLowerCase())).size !== i.length) return [];
 	let a = await er(e, t, n);
@@ -3578,30 +3592,30 @@ async function fr(e, t, n, r) {
 	}, "opening:" + i[0].openingId.toLowerCase());
 	return [.../* @__PURE__ */ new Set([...o, ...a])];
 }
-function pr() {
-	chrome.runtime.onMessage.addListener((e, t, n) => t.id !== chrome.runtime.id || t.frameId !== 0 || !t.url?.startsWith("https://kosmora.io/") ? !1 : e?.op === "tooltipObservation" && /^[a-z0-9_]{1,24}$/.test(e.account) && G(e.target?.subjectId) ? (ur(e.account, e.target).then(n, () => n(null)), !0) : e?.op === "cachedOpening" && /^[a-z0-9_]{1,24}$/.test(e.account) && J(e.id) ? ($n(e.account, e.id).then(n, () => n(null)), !0) : e?.op === "marketSamples" && G(e.id) ? (Xn([e.id]).then(([e]) => n(e), () => n([])), !0) : e?.op === "cachedMarketSales" && G(e.id) ? (Jn(e.id).then(n, () => n([])), !0) : e?.op === "marketSalesObserved" && G(e.id) && yt(e.finish) && Number.isSafeInteger(e.at) && e.at <= Date.now() ? (Promise.resolve().then(() => qn(e.id, Xe(e.raw, e.finish), e.at)).then((t) => {
+function mr() {
+	chrome.runtime.onMessage.addListener((e, t, n) => t.id !== chrome.runtime.id || t.frameId !== 0 || !t.url?.startsWith("https://kosmora.io/") ? !1 : e?.op === "tooltipObservation" && /^[a-z0-9_]{1,24}$/.test(e.account) && G(e.target?.subjectId) ? (dr(e.account, e.target).then(n, () => n(null)), !0) : e?.op === "cachedOpening" && /^[a-z0-9_]{1,24}$/.test(e.account) && J(e.id) ? ($n(e.account, e.id).then(n, () => n(null)), !0) : e?.op === "marketSamples" && G(e.id) ? (Xn([e.id]).then(([e]) => n(e), () => n([])), !0) : e?.op === "cachedMarketSales" && G(e.id) ? (Jn(e.id).then(n, () => n([])), !0) : e?.op === "marketSalesObserved" && G(e.id) && yt(e.finish) && Number.isSafeInteger(e.at) && e.at <= Date.now() ? (Promise.resolve().then(() => qn(e.id, Xe(e.raw, e.finish), e.at)).then((t) => {
 		t && cr("", [e.id]), n(!0);
-	}, () => n(!1)), !0) : e?.op !== "cardResponseObserved" && e?.op !== "pricingCollectionObserved" && e?.op !== "pricingOpeningObserved" || !/^[a-z0-9_]{1,24}$/.test(e.account) || !Number.isSafeInteger(e.at) || e.at > Date.now() ? !1 : ((e.op === "cardResponseObserved" ? e.source === "album" && J(e.album) ? ir(e.account, e.album.toLowerCase(), e.at, e.raw) : dr(e.account, e.at, e.source, e.raw) : e.op === "pricingOpeningObserved" ? fr(e.account, e.raw, e.at, e.acquired === !0) : Kn(e.account, e.at, e.detail, e.raw, e.displayed === !0, e.counts)).then((t) => {
+	}, () => n(!1)), !0) : e?.op !== "cardResponseObserved" && e?.op !== "pricingCollectionObserved" && e?.op !== "pricingOpeningObserved" || !/^[a-z0-9_]{1,24}$/.test(e.account) || !Number.isSafeInteger(e.at) || e.at > Date.now() ? !1 : ((e.op === "cardResponseObserved" ? e.source === "album" && J(e.album) ? ir(e.account, e.album.toLowerCase(), e.at, e.raw) : fr(e.account, e.at, e.source, e.raw) : e.op === "pricingOpeningObserved" ? pr(e.account, e.raw, e.at, e.acquired === !0) : Kn(e.account, e.at, e.detail, e.raw, e.displayed === !0, e.counts)).then((t) => {
 		cr(e.account, t), n(!0);
 	}, () => n(!1)), !0));
 }
 // src/shared/retry-delay.ts
-function mr(e, t, n = 15e3) {
+function hr(e, t, n = 15e3) {
 	let r = e?.trim(), i = r && /^\d+(?:\.\d+)?$/.test(r) ? Number(r) * 1e3 : r ? Date.parse(r) - Date.now() : NaN;
 	return Number.isFinite(i) && i > 0 ? Math.max(1e3, i) : typeof t == "number" && Number.isFinite(t) && t > 0 ? Math.max(1e3, t * 1e3) : n;
 }
 // src/listing-history-store.ts
-var hr = () => ({
+var gr = () => ({
 	cursor: 0,
 	uploaded: 0,
 	erasedAt: 0
-}), gr = 2 ** 53 - 1, Q = (e) => "local:" + e;
+}), _r = 2 ** 53 - 1, Q = (e) => "local:" + e;
 function $(e) {
 	return new Promise((t, n) => {
 		e.onsuccess = () => t(e.result), e.onerror = () => n(e.error);
 	});
 }
-var _r = class {
+var vr = class {
 	database;
 	imports = /* @__PURE__ */ new Map();
 	open() {
@@ -3731,7 +3745,7 @@ var _r = class {
 					], [
 						n,
 						i,
-						gr
+						_r
 					]);
 					o = (await $(r.index("copy").openCursor(e, "prev")))?.value;
 				}
@@ -3759,7 +3773,7 @@ var _r = class {
 				], [
 					e,
 					n,
-					gr,
+					_r,
 					[]
 				]);
 				return (await $(r.index("latest").openCursor(t, "prev")))?.value;
@@ -3767,10 +3781,10 @@ var _r = class {
 		});
 	}
 	state(e) {
-		return this.transaction("readonly", async (t, n) => await $(n.get(e)) ?? hr());
+		return this.transaction("readonly", async (t, n) => await $(n.get(e)) ?? gr());
 	}
 	pending(e, t) {
-		return this.transaction("readonly", (n) => $(n.index("outbox").getAll(IDBKeyRange.bound([Q(e), t + 1], [Q(e), gr]), 40)));
+		return this.transaction("readonly", (n) => $(n.index("outbox").getAll(IDBKeyRange.bound([Q(e), t + 1], [Q(e), _r]), 40)));
 	}
 	acknowledge(e, t, n) {
 		return this.transaction("readwrite", async (r, i) => {
@@ -3783,14 +3797,14 @@ var _r = class {
 	}
 	apply(e, t, n) {
 		return this.transaction("readwrite", async (r, i) => {
-			let a = await $(i.get(e)) ?? hr();
+			let a = await $(i.get(e)) ?? gr();
 			if (a.generation !== void 0 && n.generation < a.generation) return !1;
 			let o = a.generation !== n.generation;
 			if (!o && a.cursor > n.cursor) return !1;
 			if (o && n.erasedAt) {
 				let o = r.index("outbox");
 				for (let r of [e, Q(t)]) {
-					let t = IDBKeyRange.bound([r, 0], [r, gr]), i = o.openCursor(t);
+					let t = IDBKeyRange.bound([r, 0], [r, _r]), i = o.openCursor(t);
 					await new Promise((t, o) => {
 						i.onerror = () => o(i.error), i.onsuccess = () => {
 							let o = i.result;
@@ -3825,14 +3839,14 @@ var _r = class {
 			}, e)), !!n.records.length || o && !!n.erasedAt;
 		});
 	}
-}, vr = "/v1/me/listing-history", yr = "kosmore.listing-history", br = (e) => typeof e == "number" && Number.isSafeInteger(e) && e >= 0;
-function xr(e) {
-	if (!e || !br(e.generation) || !br(e.cursor) || !br(e.erasedAt) || typeof e.hasMore != "boolean" || !Array.isArray(e.records) || !e.records.every(vt)) throw Error("Services returned invalid listing history.");
+}, yr = "/v1/me/listing-history", br = "kosmore.listing-history", xr = (e) => typeof e == "number" && Number.isSafeInteger(e) && e >= 0;
+function Sr(e) {
+	if (!e || !xr(e.generation) || !xr(e.cursor) || !xr(e.erasedAt) || typeof e.hasMore != "boolean" || !Array.isArray(e.records) || !e.records.every(vt)) throw Error("Services returned invalid listing history.");
 	return e;
 }
-var Sr = class {
+var Cr = class {
 	link;
-	store = new _r();
+	store = new vr();
 	work = Promise.resolve();
 	queued = /* @__PURE__ */ new Map();
 	retry = /* @__PURE__ */ new Map();
@@ -3841,12 +3855,12 @@ var Sr = class {
 	}
 	install() {
 		let e = async () => {
-			chrome.alarms && !await chrome.alarms.get(yr) && await chrome.alarms.create(yr, { periodInMinutes: 5 });
+			chrome.alarms && !await chrome.alarms.get(br) && await chrome.alarms.create(br, { periodInMinutes: 5 });
 		};
 		e().catch(() => {}), chrome.runtime.onStartup?.addListener(() => {
 			e().catch(() => {}), this.schedule();
 		}), chrome.alarms?.onAlarm.addListener((e) => {
-			e.name === yr && chrome.tabs.query({ url: "https://kosmora.io/*" }).then((e) => {
+			e.name === br && chrome.tabs.query({ url: "https://kosmora.io/*" }).then((e) => {
 				e.length && this.schedule();
 			});
 		});
@@ -3898,7 +3912,7 @@ var Sr = class {
 		e.signal.throwIfAborted();
 		let i = await e.request(t, n, r);
 		if (e.signal.throwIfAborted(), !i.ok) {
-			let t = mr(i.headers.get("Retry-After"));
+			let t = hr(i.headers.get("Retry-After"));
 			throw (i.status === 429 || i.status === 503 || i.status === 404) && this.retry.set(e.scope, Date.now() + Math.max(3e5, t)), Error("Listing history is unavailable (HTTP " + i.status + ").");
 		}
 		return i;
@@ -3915,7 +3929,7 @@ var Sr = class {
 		do {
 			let r = new URLSearchParams({ after: String(t.cursor) });
 			t.generation !== void 0 && r.set("generation", String(t.generation));
-			let i = xr(await (await this.checked(e, vr + "/changes?" + r)).json());
+			let i = Sr(await (await this.checked(e, yr + "/changes?" + r)).json());
 			if (i.hasMore && (!i.records.length || i.generation === t.generation && i.cursor <= t.cursor)) throw Error("Listing history cursor did not advance.");
 			if (e.signal.throwIfAborted(), n = await this.store.apply(e.scope, e.handle, i) || n, t = await this.store.state(e.scope), !i.hasMore) break;
 		} while (!e.signal.aborted);
@@ -3933,7 +3947,7 @@ var Sr = class {
 				startPrice: r,
 				submittedAt: i
 			}));
-			r.length && await this.checked(e, vr + "/batch", "POST", {
+			r.length && await this.checked(e, yr + "/batch", "POST", {
 				generation: n.generation,
 				records: r
 			});
@@ -3947,8 +3961,8 @@ var Sr = class {
 			if (!n || n.scope !== JSON.stringify([t, e])) throw Error("The linked Services account changed.");
 			let r = await this.store.state(n.scope);
 			r.generation === void 0 && (r = await this.pull(n));
-			let i = await (await this.checked(n, vr + "?generation=" + r.generation, "DELETE")).json();
-			if (!br(i.generation) || i.generation <= r.generation || !br(i.erasedAt)) throw Error("Services could not confirm erasure.");
+			let i = await (await this.checked(n, yr + "?generation=" + r.generation, "DELETE")).json();
+			if (!xr(i.generation) || i.generation <= r.generation || !xr(i.erasedAt)) throw Error("Services could not confirm erasure.");
 			await this.store.apply(n.scope, n.handle, {
 				...i,
 				records: [],
@@ -3957,7 +3971,7 @@ var Sr = class {
 			}), await this.changed(n.handle);
 		});
 	}
-}, Cr = class {
+}, wr = class {
 	db;
 	open() {
 		return this.db ??= new Promise((e, t) => {
@@ -4060,7 +4074,7 @@ var Sr = class {
 			}
 		});
 	}
-}, wr = class {
+}, Tr = class {
 	documents = /* @__PURE__ */ new Map();
 	update(e, t) {
 		this.documents.delete(e), t.length && this.documents.set(e, {
@@ -4086,7 +4100,7 @@ var Sr = class {
 		}
 		return [...n].slice(0, 200);
 	}
-}, Tr = class {
+}, Er = class {
 	pending = /* @__PURE__ */ new Set();
 	seen = /* @__PURE__ */ new Set();
 	requests = 0;
@@ -4113,10 +4127,10 @@ var Sr = class {
 		};
 	}
 };
-function Er(e) {
+function Dr(e) {
 	return !e.interests || [...e.interests].some((e) => !e.aborted);
 }
-function Dr(e) {
+function Or(e) {
 	let t = [...e], n = t.filter(([, e]) => !e.background).sort(([, e], [, t]) => Number(t.interactive) - Number(e.interactive)), r = (n[0] ?? t[0])[1].privateDemand, i = n.filter(([, e]) => e.privateDemand === r).slice(0, 100), a = i.length ? i.some(([, e]) => e.scoped) : t[0][1].scoped;
 	for (let e of t) {
 		if (i.length === 100) break;
@@ -4129,9 +4143,9 @@ function Dr(e) {
 	};
 }
 // src/services-background.ts
-var Or = 864e5, kr = "kosmore.deferredCard", Ar = "kosmore.pendingAccountLink", jr = 1;
-function Mr() {
-	let t = new Cr(), r = "", i, a = !0, o, s = new AbortController(), c = 0, l = /* @__PURE__ */ new Map(), u = /* @__PURE__ */ new Map(), d = !1, f, p, m, g = 0, _ = 0, v = /* @__PURE__ */ new Map(), y, b = 0, x = new wr(), S = new Tr(), C = /* @__PURE__ */ new Set(), w, T = fetch(chrome.runtime.getURL("services-config.json")).then(async (e) => {
+var kr = 864e5, Ar = "kosmore.deferredCard", jr = "kosmore.pendingAccountLink", Mr = 1;
+function Nr() {
+	let t = new wr(), r = "", i, a = !0, o, s = new AbortController(), c = 0, l = /* @__PURE__ */ new Map(), u = /* @__PURE__ */ new Map(), d = !1, f, p, m, g = 0, _ = 0, v = /* @__PURE__ */ new Map(), y, b = 0, x = new Tr(), S = new Er(), C = /* @__PURE__ */ new Set(), w, T = fetch(chrome.runtime.getURL("services-config.json")).then(async (e) => {
 		if (!e.ok) throw Error("Could not load the packaged Services URL.");
 		let t = V(await e.json());
 		if (typeof t.defaultBaseUrl != "string") throw Error("Missing defaultBaseUrl in services-config.json.");
@@ -4148,8 +4162,8 @@ function Mr() {
 			base: r,
 			usesDefault: a,
 			session: o
-		}, c), p = (await chrome.storage.session?.get(Ar))?.[Ar], p && p.target !== r && await F(), c && await j();
-		let l = (await chrome.storage?.session?.get(kr))?.[kr];
+		}, c), p = (await chrome.storage.session?.get(jr))?.[jr], p && p.target !== r && await F(), c && await j();
+		let l = (await chrome.storage?.session?.get(Ar))?.[Ar];
 		l?.base === r && l?.player === o?.playerId && G(l?.id) && (w = l.id);
 	}), D = Promise.resolve(), O = (e) => {
 		let t = D.then(e);
@@ -4158,12 +4172,12 @@ function Mr() {
 		let t = V(await e.json()), n = t.retentionDays, r = t.freshnessSeconds;
 		if (typeof n != "number" || !Number.isInteger(n) || n < 1 || typeof r != "number" || !Number.isInteger(r) || r < 1 || r > n * 86400) throw Error("Invalid card cache configuration.");
 		return {
-			retention: n * Or,
+			retention: n * kr,
 			freshness: r * 1e3
 		};
 	});
 	ee.catch(() => {}), E.catch(() => {});
-	let k = new Sr(async () => {
+	let k = new Cr(async () => {
 		await E;
 		let e = o, t = r, n = s.signal;
 		if (!(!e?.handle || e.blocked || e.expiresAt <= Date.now() || e.scopes && !e.scopes.includes("listings"))) return {
@@ -4192,18 +4206,18 @@ function Mr() {
 		}
 	});
 	async function j(e) {
-		w = e, e ? await chrome.storage?.session?.set({ [kr]: {
+		w = e, e ? await chrome.storage?.session?.set({ [Ar]: {
 			id: e,
 			base: r,
 			player: o?.playerId
-		} }).catch(() => {}) : await chrome.storage?.session?.remove(kr).catch(() => {});
+		} }).catch(() => {}) : await chrome.storage?.session?.remove(Ar).catch(() => {});
 	}
 	async function M(e, n, i = a) {
 		await F(), he.clear(), s.abort(), s = new AbortController();
 		for (let e of l.values()) e.resolve();
 		l.clear();
 		for (let e of u.values()) e.abort();
-		u.clear(), C.clear(), x.clear(), S = new Tr(), y = void 0, b = 0, g = 0, _ = 0, v.clear(), r = e, a = i, o = n, await j(), await t.saveConnection({
+		u.clear(), C.clear(), x.clear(), S = new Er(), y = void 0, b = 0, g = 0, _ = 0, v.clear(), r = e, a = i, o = n, await j(), await t.saveConnection({
 			base: r,
 			usesDefault: a,
 			session: o
@@ -4226,10 +4240,10 @@ function Mr() {
 	}
 	let P = (e) => btoa(String.fromCharCode(...e)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), te = () => P(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(32)));
 	async function F() {
-		p && (await chrome.storage.session.remove(Ar), p = void 0, await chrome.declarativeNetRequest?.updateSessionRules({ removeRuleIds: [jr] }));
+		p && (await chrome.storage.session.remove(jr), p = void 0, await chrome.declarativeNetRequest?.updateSessionRules({ removeRuleIds: [Mr] }));
 	}
 	async function ne(e) {
-		await chrome.storage.session.set({ [Ar]: e }), p = e;
+		await chrome.storage.session.set({ [jr]: e }), p = e;
 	}
 	async function re(e, t, n) {
 		let r = te(), i = te(), a = async (e) => P(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e)))), o = t ? await a(t) : void 0, s = p;
@@ -4266,9 +4280,9 @@ function Mr() {
 			if (e.throwIfAborted(), a) {
 				let e = chrome.runtime.id + "\\.chromiumapp\\.org";
 				await ne(n), await chrome.declarativeNetRequest.updateSessionRules({
-					removeRuleIds: [jr],
+					removeRuleIds: [Mr],
 					addRules: [{
-						id: jr,
+						id: Mr,
 						action: {
 							type: chrome.declarativeNetRequest.RuleActionType.REDIRECT,
 							redirect: { regexSubstitution: chrome.runtime.getURL("link-complete.html") + "#\\1" }
@@ -4424,7 +4438,7 @@ function Mr() {
 			}
 			if (await ce(r, i, n, a)) return;
 			if (!r.ok) {
-				b = Date.now() + mr(r.headers.get("Retry-After")), r.status === 429 && (g = b);
+				b = Date.now() + hr(r.headers.get("Retry-After")), r.status === 429 && (g = b);
 				return;
 			}
 			let s = V(await r.json()).auctions;
@@ -4461,13 +4475,13 @@ function Mr() {
 		});
 		if (await ce(c, r, i, a)) return;
 		if (!c.ok) {
-			g = Date.now() + mr(c.headers.get("Retry-After")), _ = c.status === 429 ? 0 : g;
+			g = Date.now() + hr(c.headers.get("Retry-After")), _ = c.status === 429 ? 0 : g;
 			return;
 		}
 		let l = V(await c.json());
 		if (o && l.myListingsStatus === "scope-missing" && (b = i.expiresAt), !Array.isArray(l.cards)) throw Error("Invalid Services batch.");
 		a.throwIfAborted();
-		let u = new Set(n), d = [], f = {}, p = [], m = [], y = /* @__PURE__ */ new Set(), x = Date.now(), S = x + mr(c.headers.get("Retry-After"), l.retryAfterSeconds), C = await t.getCards(n.map((e) => L(r, e))), w = new Map(n.map((e, t) => [e, C[t]]));
+		let u = new Set(n), d = [], f = {}, p = [], m = [], y = /* @__PURE__ */ new Set(), x = Date.now(), S = x + hr(c.headers.get("Retry-After"), l.retryAfterSeconds), C = await t.getCards(n.map((e) => L(r, e))), w = new Map(n.map((e, t) => [e, C[t]]));
 		for (let t of l.cards) try {
 			let n = V(t), a = n.id;
 			if (!G(a) || !u.delete(a)) continue;
@@ -4532,9 +4546,9 @@ function Mr() {
 		d = !0;
 		try {
 			for (; l.size;) {
-				for (let [e, t] of l) Er(t) || (l.delete(e), t.resolve());
+				for (let [e, t] of l) Dr(t) || (l.delete(e), t.resolve());
 				if (!l.size) break;
-				let { selected: e, includeMyListings: t, restricted: n } = Dr(l), i, a = o, c = s.signal, u = r;
+				let { selected: e, includeMyListings: t, restricted: n } = Or(l), i, a = o, c = s.signal, u = r;
 				try {
 					if (c.throwIfAborted(), a && !a.blocked && a.expiresAt > Date.now() && g <= Date.now()) {
 						let r = e.map(([e]) => e), o = !t && e.some(([, e]) => !e.background), s = o ? x.forDemand(r) : [], d = new Set(s);
@@ -4544,7 +4558,7 @@ function Mr() {
 						}
 						let f = [...d].filter((e) => !l.has(e) && (v.get(e) ?? 0) <= Date.now()), p = new Set(await pe([...r, ...f], u));
 						c.throwIfAborted();
-						let m = r.filter((e) => p.has(e) && Er(l.get(e))), h = m.length;
+						let m = r.filter((e) => p.has(e) && Dr(l.get(e))), h = m.length;
 						if (m.length && m.length < 100) {
 							let t = new Set(x.forDemand(r));
 							for (let r of f) if (!(!p.has(r) || l.has(r) || !t.has(r) && (n || !C.has(r) && r !== w)) && (C.delete(r), fe(r, !1, { background: !0 }), e.push([r, l.get(r)]), m.push(r), m.length === 100)) break;
@@ -4724,7 +4738,7 @@ function Mr() {
 					return ge(e.account, !1, d, e.ids);
 				case "fusionCatalog":
 				case "fusionPrices": return ge(e.account, e.op === "fusionPrices", d || /^\/(packs|families)\/?$/.test(new URL(c.url).pathname));
-				case "servicesBatchUsage": return e.reset && (S = new Tr()), S.snapshot();
+				case "servicesBatchUsage": return e.reset && (S = new Er()), S.snapshot();
 				case "servicesStatus": return o && o.expiresAt <= Date.now() && await O(async () => {
 					o && o.expiresAt <= Date.now() && await M(r);
 				}), A();
@@ -4815,8 +4829,8 @@ function Mr() {
 	}), k;
 }
 // src/shared/policy-inputs.ts
-function Nr(e, t, n) {
-	let r = (...e) => e.some((e) => t.has("Card." + e)), i = !e.rarity && (n || r("Rarity", "DiscountPrice") || [...t].some((e) => /^Card\.Is(Common|Uncommon|Rare|Epic|Legendary|Mythic)$/.test(e))), a = r("DiscountPrice", "IsEligibleForDiscount"), o = r(...Nn, "CopyId") || a || e.numberOne === void 0 && (n || r("IsNumberOne", "LastSale", "LastSaleDate")), s = r("LastSale", "LastSaleDate", "Median", "HighSale", "LowSale", "SaleCount");
+function Pr(e, t, n) {
+	let r = (...e) => e.some((e) => t.has("Card." + e)), i = !e.rarity && (n || r("Rarity", "DiscountPrice") || [...t].some((e) => /^Card\.Is(Common|Uncommon|Rare|Epic|Legendary|Mythic)$/.test(e))), a = r("DiscountPrice", "IsEligibleForDiscount"), o = r("IsMine") && e.isMine === void 0 || r(...Nn, "CopyId") || a || e.numberOne === void 0 && (n || r("IsNumberOne", "LastSale", "LastSaleDate")), s = r("LastSale", "LastSaleDate", "Median", "HighSale", "LowSale", "SaleCount");
 	return {
 		market: i || s || r("Families", "HasFamilies", "FamilyIds", "QuestIds", "IsQuest", ...Fn),
 		sales: s,
@@ -4827,15 +4841,15 @@ function Nr(e, t, n) {
 		latest: r("MyLastListing", "HasMyLastListing")
 	};
 }
-var Pr = {
+var Fr = {
 	defaultBaseUrl: "https://kosmore-api.syksystem.com",
 	legacyBaseUrl: "https://kosmore-api.syksystem.com"
-}, Fr = {
+}, Ir = {
 	retentionDays: 30,
 	freshnessSeconds: 300
-}, Ir = new Cr(), Lr = new _r();
-async function Rr(e, t, n, r, i) {
-	let a = await Ir.connection(), o = a?.base ?? Pr.defaultBaseUrl, s = a?.session, c = s && !s.blocked && s.handle?.toLowerCase() === n && s.expiresAt > Date.now() ? s.playerId : void 0, l = c && JSON.stringify([o, c]), u = new xn(chrome.storage.local, chrome.storage.session), d = e.map((e) => Nr(e, t, i)), f = [...new Set(e.flatMap((e, t) => d[t].market ? [e.subjectId] : []))], p = o && f.length ? await Ir.getCards(f.map((e) => JSON.stringify([o, e]))) : [], m = new Map(f.map((e, t) => [e, p[t]])), h = n ? [...new Set(e.flatMap((e, t) => d[t].copy && !e.copyId ? e.openingIds ?? [] : []))] : [], g = new Map(await Promise.all(h.map(async (e) => [e, await $n(n, e)]))), _ = c && d.some((e) => e.listings) ? await Ir.get("listings", JSON.stringify([
+}, Lr = new wr(), Rr = new vr();
+async function zr(e, t, n, r, i) {
+	let a = await Lr.connection(), o = a?.base ?? Fr.defaultBaseUrl, s = a?.session, c = s && !s.blocked && s.handle?.toLowerCase() === n && s.expiresAt > Date.now() ? s.playerId : void 0, l = c && JSON.stringify([o, c]), u = new xn(chrome.storage.local, chrome.storage.session), d = e.map((e) => Pr(e, t, i)), f = [...new Set(e.flatMap((e, t) => d[t].market ? [e.subjectId] : []))], p = o && f.length ? await Lr.getCards(f.map((e) => JSON.stringify([o, e]))) : [], m = new Map(f.map((e, t) => [e, p[t]])), h = n ? [...new Set(e.flatMap((e, t) => d[t].copy && !e.copyId ? e.openingIds ?? [] : []))] : [], g = new Map(await Promise.all(h.map(async (e) => [e, await $n(n, e)]))), _ = c && d.some((e) => e.listings) ? await Lr.get("listings", JSON.stringify([
 		o,
 		c,
 		"all"
@@ -4853,10 +4867,10 @@ async function Rr(e, t, n, r, i) {
 		let v = e.copyId ?? p?.card.instanceId ?? h?.copyId, [b, C, w, T, E, D, O] = await Promise.all([
 			n && s.native ? S(a, "details") : void 0,
 			n && s.native && (v || !e.rarity && e.variant) ? S(a, v?.toLowerCase() ?? "group:" + K(e.variant)) : void 0,
-			n && s.latest ? Lr.latest(n, l, a) : void 0,
+			n && s.latest ? Rr.latest(n, l, a) : void 0,
 			n && s.discount && v ? u.tracked(n, a) : void 0,
 			t.has("Card.LastSale") || t.has("Card.LastSaleDate") ? Jn(a) : void 0,
-			s.listings && c ? Ir.get("listings", JSON.stringify([
+			s.listings && c ? Lr.get("listings", JSON.stringify([
 				o,
 				c,
 				a
@@ -4883,9 +4897,10 @@ async function Rr(e, t, n, r, i) {
 			n !== void 0 && p && p.at > i && (a = n, i = p.at), (v || e === "rarity") && C?.target?.[e] !== void 0 && (C.fieldTimes?.[e] ?? C.at) > i && (a = C.target[e], i = C.fieldTimes?.[e] ?? C.at), e === "rarity" && f?.card && f.fetchedAt > i ? re.rarity = f.card.rarity : a !== void 0 && (re[e] = a);
 		}
 		ie("serial", I?.serial, p?.card.serial), ie("numberOne", I?.numberOne ?? (I?.serial === void 0 ? void 0 : I.serial === 1), p?.card.serial === void 0 ? void 0 : p.card.serial === 1), ie("variant", I?.finishKnown === !1 ? void 0 : I?.variant, p?.card.variant), ie("rarity", b?.native?.rarity, p?.card.rarity);
-		let ae = e.variant ?? re.variant, L = ae && K(ae), R = L && f?.card?.markets[L], z = f && Math.min(f.freshUntil, f.fetchedAt + Fr.freshnessSeconds * 1e3), oe = [_, D].filter((e) => e && (e.freshUntil ?? 0) > k).sort((e, t) => (t.startedAt ?? t.fetchedAt) - (e.startedAt ?? e.fetchedAt))[0], se = oe?.startedAt ?? oe?.fetchedAt ?? 0, ce = oe && Object.values(y?.changes ?? {}).some((e) => e.subjectId === a && e.finish === L && (e.canceled ?? 0) > se && (e.listed ?? 0) <= se), B = s.sales && L ? await Zn(a, L) : void 0;
+		let ae = e.variant ?? re.variant, L = ae && K(ae), R = L && f?.card?.markets[L], z = f && Math.min(f.freshUntil, f.fetchedAt + Ir.freshnessSeconds * 1e3), oe = [_, D].filter((e) => e && (e.freshUntil ?? 0) > k).sort((e, t) => (t.startedAt ?? t.fetchedAt) - (e.startedAt ?? e.fetchedAt))[0], se = oe?.startedAt ?? oe?.fetchedAt ?? 0, ce = oe && Object.values(y?.changes ?? {}).some((e) => e.subjectId === a && e.finish === L && (e.canceled ?? 0) > se && (e.listed ?? 0) <= se), B = s.sales && L ? await Zn(a, L) : void 0;
 		return {
 			ownedStacks: Wn(O, b),
+			...t.has("Card.IsMine") && v && e.isMine === void 0 && { isMine: ur(v, b, O, C) },
 			copyId: v,
 			observedCopy: re,
 			native: j,
@@ -4908,37 +4923,37 @@ async function Rr(e, t, n, r, i) {
 		};
 	}));
 	if (c && d.some((e) => e.latest || e.listings)) {
-		let e = await Ir.connection();
+		let e = await Lr.connection();
 		if (e?.base !== o || e.session?.token !== s?.token || e.session?.blocked || e.session?.playerId !== c || (e.session?.expiresAt ?? 0) <= Date.now()) throw Error("The KosMore Services account changed.");
 	}
 	return C;
 }
-function zr() {
-	chrome.runtime.onMessage.addListener((e, t, n) => e?.op !== "policySnapshots" || t.id !== chrome.runtime.id || t.frameId !== 0 || !t.url?.startsWith("https://kosmora.io/") || !Array.isArray(e.targets) || e.targets.length > 100 || !e.targets.every((e) => e && G(e.subjectId)) || !Array.isArray(e.fields) || !e.fields.every((e) => typeof e == "string") || e.account !== void 0 && !/^[a-z0-9_]{1,24}$/.test(e.account) ? !1 : (Rr(e.targets, new Set(e.fields), e.account, e.threshold, e.minimums).then(n, () => n(null)), !0));
+function Br() {
+	chrome.runtime.onMessage.addListener((e, t, n) => e?.op !== "policySnapshots" || t.id !== chrome.runtime.id || t.frameId !== 0 || !t.url?.startsWith("https://kosmora.io/") || !Array.isArray(e.targets) || e.targets.length > 100 || !e.targets.every((e) => e && G(e.subjectId)) || !Array.isArray(e.fields) || !e.fields.every((e) => typeof e == "string") || e.account !== void 0 && !/^[a-z0-9_]{1,24}$/.test(e.account) ? !1 : (zr(e.targets, new Set(e.fields), e.account, e.threshold, e.minimums).then(n, () => n(null)), !0));
 }
 // src/shared/release.ts
-var Br = "kosmore.githubRelease", Vr = 18e5;
-function Hr(e) {
+var Vr = "kosmore.githubRelease", Hr = 18e5;
+function Ur(e) {
 	return typeof e == "string" && /^v?(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){0,3}$/.test(e) && e.replace(/^v/, "").split(".").every((e) => Number(e) <= 65535);
 }
-function Ur(e) {
-	return Math.max(e.attemptedAt === void 0 ? 0 : e.attemptedAt + Vr, e.retryAt ?? 0);
+function Wr(e) {
+	return Math.max(e.attemptedAt === void 0 ? 0 : e.attemptedAt + Hr, e.retryAt ?? 0);
 }
 // src/release-check.ts
-var Wr = "https://api.github.com/repos/SYKRyan/kosmore/releases/latest";
-function Gr(e) {
+var Gr = "https://api.github.com/repos/SYKRyan/kosmore/releases/latest";
+function Kr(e) {
 	if (e.status !== 403 && e.status !== 429) return;
 	let t = e.headers.get("retry-after"), n = Number(e.headers.get("x-ratelimit-reset")) * 1e3, r = t && /^\d+$/.test(t) ? Date.now() + Number(t) * 1e3 : Date.parse(t ?? ""), i = Math.max(Number.isFinite(r) ? r : 0, Number.isFinite(n) ? n : 0);
 	return i > Date.now() ? i : void 0;
 }
-var Kr = class {
+var qr = class {
 	pending;
 	async check(e) {
 		if (this.pending) return this.pending;
 		let t = (await chrome.storage.local.get("kosmore.githubRelease"))["kosmore.githubRelease"] ?? {};
 		if (this.pending) return this.pending;
 		let n = Date.now();
-		return n < (t.retryAt ?? 0) || !e && n < Ur(t) ? t : (this.pending = this.fetchRelease(t, n).finally(() => {
+		return n < (t.retryAt ?? 0) || !e && n < Wr(t) ? t : (this.pending = this.fetchRelease(t, n).finally(() => {
 			this.pending = void 0;
 		}), this.pending);
 	}
@@ -4947,9 +4962,9 @@ var Kr = class {
 			...e,
 			attemptedAt: t
 		};
-		delete n.retryAt, await chrome.storage.local.set({ [Br]: n });
+		delete n.retryAt, await chrome.storage.local.set({ [Vr]: n });
 		try {
-			let e = await fetch(Wr, {
+			let e = await fetch(Gr, {
 				headers: { Accept: "application/vnd.github+json" },
 				credentials: "omit",
 				cache: "no-store",
@@ -4957,27 +4972,27 @@ var Kr = class {
 				signal: AbortSignal.timeout(1e4)
 			});
 			if (!e.ok) {
-				let t = Gr(e);
+				let t = Kr(e);
 				throw t && (n.retryAt = t), Error("Release request failed");
 			}
 			let t = await e.json();
-			if (t?.draft !== !1 || t.prerelease !== !1 || !Hr(t.tag_name)) throw Error("Invalid release");
+			if (t?.draft !== !1 || t.prerelease !== !1 || !Ur(t.tag_name)) throw Error("Invalid release");
 			n.tag = t.tag_name, n.checkedAt = Date.now(), delete n.failed;
 		} catch {
 			n.failed = !0;
 		}
-		return await chrome.storage.local.set({ [Br]: n }), n;
+		return await chrome.storage.local.set({ [Vr]: n }), n;
 	}
-}, qr = "kosmore.tooltipWindow.session", Jr = "kosmore.tooltipWindow.size", Yr = "kosmore.tooltipWindow.scale", Xr = "tooltip.html";
+}, Jr = "kosmore.tooltipWindow.session", Yr = "kosmore.tooltipWindow.size", Xr = "kosmore.tooltipWindow.scale", Zr = "tooltip.html";
 // src/tooltip-window-background.ts
-function Zr() {
+function Qr() {
 	let e = Promise.resolve();
 	function t(t) {
 		let n = e.then(t);
 		return e = n.then(() => {}, () => {}), n;
 	}
 	async function r() {
-		return (await chrome.storage.session.get(qr))[qr];
+		return (await chrome.storage.session.get(Jr))[Jr];
 	}
 	async function i(e) {
 		let t = await chrome.tabs.query({ url: "https://kosmora.io/*" });
@@ -4987,7 +5002,7 @@ function Zr() {
 		}, { frameId: 0 }).catch(() => {});
 	}
 	async function a() {
-		await chrome.storage.session.remove(qr), await i(!1);
+		await chrome.storage.session.remove(Jr), await i(!1);
 	}
 	function o(e, t) {
 		let n = {
@@ -5029,12 +5044,12 @@ function Zr() {
 		(n || a !== e.outerSize?.width || o !== e.outerSize.height || r !== !!e.maximized) && (e.outerSize = {
 			width: a,
 			height: o
-		}, e.maximized = r, await chrome.storage.local.set({ [Jr]: {
+		}, e.maximized = r, await chrome.storage.local.set({ [Yr]: {
 			width: a,
 			height: o,
 			resized: !0,
 			...r && { maximized: r }
-		} }), await chrome.storage.session.set({ [qr]: e }));
+		} }), await chrome.storage.session.set({ [Jr]: e }));
 	}
 	chrome.windows.onRemoved.addListener((e) => {
 		t(async () => {
@@ -5048,7 +5063,7 @@ function Zr() {
 		});
 	}), chrome.runtime.onMessage.addListener((e, o, u) => {
 		if (o.id !== chrome.runtime.id || o.frameId !== 0 || !o.tab) return;
-		let d = o.url?.startsWith("https://kosmora.io/"), f = o.url?.split("#")[0] === chrome.runtime.getURL("options.html"), p = o.url === chrome.runtime.getURL(Xr);
+		let d = o.url?.startsWith("https://kosmora.io/"), f = o.url?.split("#")[0] === chrome.runtime.getURL("options.html"), p = o.url === chrome.runtime.getURL(Zr);
 		if (d && [
 			"tooltipWindowStatus",
 			"tooltipWindowOpen",
@@ -5092,14 +5107,14 @@ function Zr() {
 				if (e.op !== "tooltipWindowOpen") return !1;
 				let r = await chrome.storage.local.get([
 					Y,
-					Jr,
-					Yr
+					Yr,
+					Xr
 				]), i = an(r[Y]);
 				if (!f && (!i.enablePopOuts || i.popOutMode === "pictureInPicture" != (typeof e.instance == "string"))) throw Error("Pop-out settings have changed. Open the tooltip again.");
-				let a = r[Jr], o = a?.resized === !0 && Number.isInteger(a.width) && a.width > 0 && Number.isInteger(a.height) && a.height > 0, s = o ? a : {
+				let a = r[Yr], o = a?.resized === !0 && Number.isInteger(a.width) && a.width > 0 && Number.isInteger(a.height) && a.height > 0, s = o ? a : {
 					width: Math.max(1, Math.round(e.width)),
 					height: Math.max(1, Math.round(e.height))
-				}, l = r[Yr], p = typeof l == "number" && Number.isInteger(l) && l >= 20 && l <= 200 ? l : e.scale;
+				}, l = r[Xr], p = typeof l == "number" && Number.isInteger(l) && l >= 20 && l <= 200 ? l : e.scale;
 				if (typeof e.instance == "string") {
 					if (t = {
 						mode: "pictureInPicture",
@@ -5116,7 +5131,7 @@ function Zr() {
 					let e = await chrome.windows.create({
 						type: "popup",
 						state: "normal",
-						url: chrome.runtime.getURL(Xr),
+						url: chrome.runtime.getURL(Zr),
 						width: s.width,
 						height: s.height
 					});
@@ -5134,7 +5149,7 @@ function Zr() {
 				}
 			}
 			try {
-				m && await chrome.storage.local.set({ [Yr]: t.scale }), await chrome.storage.session.set({ [qr]: t });
+				m && await chrome.storage.local.set({ [Xr]: t.scale }), await chrome.storage.session.set({ [Jr]: t });
 			} catch (e) {
 				throw m && t.mode !== "pictureInPicture" && await chrome.windows.remove(t.windowId).catch(() => {}), e;
 			}
@@ -5142,9 +5157,9 @@ function Zr() {
 		}).then((e) => u({ value: e }), (e) => u({ error: n(e) })), !0;
 	});
 }
-mn(), g(), C(), Zr();
-var Qr = new Kr();
-pr(), zr(), Sn(Mr()), chrome.runtime.onInstalled.addListener(() => {
+mn(), g(), C(), Qr();
+var $r = new qr();
+mr(), Br(), Sn(Nr()), chrome.runtime.onInstalled.addListener(() => {
 	cn(async () => {
 		let e = (await chrome.storage.local.get(Y))[Y];
 		if (e !== void 0 && (!e || typeof e != "object" || !("schemaVersion" in e) || e.schemaVersion !== 1)) return;
@@ -5160,7 +5175,7 @@ pr(), zr(), Sn(Mr()), chrome.runtime.onInstalled.addListener(() => {
 		} });
 	});
 });
-var $r = Promise.resolve();
+var ei = Promise.resolve();
 chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tradeNotesPin"].includes(e?.op) || t.id !== chrome.runtime.id || t.frameId !== 0 || !t.tab || !t.url?.startsWith("https://kosmora.io/") ? !1 : (cn(async () => {
 	let t = await sn();
 	if (e.op === "collectionViewChange") Ue(t, e.change);
@@ -5176,7 +5191,7 @@ chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tra
 		zoom: t
 	}).catch(() => {});
 }), chrome.tabs.onRemoved.addListener((e) => {
-	$r = $r.then(() => chrome.storage.session.remove([`${oe}${e}`, `${ce}${e}`])).catch(() => {});
+	ei = ei.then(() => chrome.storage.session.remove([`${oe}${e}`, `${ce}${e}`])).catch(() => {});
 }), chrome.action.onClicked.addListener(() => {
 	chrome.runtime.openOptionsPage();
 }), chrome.runtime.onMessage.addListener((e, t, r) => {
@@ -5226,7 +5241,7 @@ chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tra
 		ok: !1,
 		error: n(t)
 	})), !0;
-	if (e.op === "checkRelease") return !a && !(o && t.frameId === 0) ? !1 : (Qr.check(a).then((t) => r({
+	if (e.op === "checkRelease") return !a && !(o && t.frameId === 0) ? !1 : ($r.check(a).then((t) => r({
 		requestId: e.requestId,
 		ok: !0,
 		data: t
@@ -5245,7 +5260,7 @@ chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tra
 		error: n(t)
 	})), !0;
 	if ((e.op === "popupState" || e.op === "popupActive" || e.op === "popupLayout" || e.op === "friendPopupState" || e.op === "friendPopupLayout") && (o || t.url === chrome.runtime.getURL("tooltip.html") && (e.op === "friendPopupState" || e.op === "friendPopupLayout")) && t.tab?.id !== void 0 && t.frameId === 0) {
-		let i = e.op === "friendPopupState" || e.op === "friendPopupLayout", a = `${i ? ce : oe}${t.tab.id}`, o = $r.then(async () => {
+		let i = e.op === "friendPopupState" || e.op === "friendPopupLayout", a = `${i ? ce : oe}${t.tab.id}`, o = ei.then(async () => {
 			let t = (await chrome.storage.session.get(a))[a], n = le(t), r = t && typeof t == "object" && "pinned" in t && typeof t.pinned == "boolean";
 			if (!i && !r) {
 				let e = le((await chrome.storage.local.get(se))[se]);
@@ -5275,7 +5290,7 @@ chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tra
 				} else o.position && (e[i ? "friendTooltipPosition" : "popupPosition"] = B(o.position)), o.width !== void 0 && (e[i ? "friendTooltipWidth" : "popupWidth"] = Math.round(o.width)), o.height !== void 0 && (e[i ? "friendTooltipHeight" : "popupHeight"] = Math.round(o.height)), await ln(e);
 			}), n;
 		});
-		return $r = o.then(() => {}, () => {}), o.then((t) => r({
+		return ei = o.then(() => {}, () => {}), o.then((t) => r({
 			requestId: e.requestId,
 			ok: !0,
 			data: t
@@ -5331,4 +5346,4 @@ chrome.runtime.onMessage.addListener((e, t, r) => !["collectionViewChange", "tra
 	})), !0) : !1;
 });
 
-//# sourceMappingURL=background-2.6.0.js.map
+//# sourceMappingURL=background-2.6.12.js.map

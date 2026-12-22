@@ -99,19 +99,20 @@ function cardRow(card: HistoryCard) {
   icons.append(gem, copyFinish(card));
   identity.append(heading, icons);
   row.append(thumbnail, identity);
-  if (card.finishKnown !== false)
-    historyContexts.set(row, {
-      anchor: row,
-      fromPackHistory: true,
-      surface: "page",
-      openingIds: [],
-      copyId: card.instanceId,
-      name,
-      subjectId: card.subjectId,
-      variant: card.variant,
-      numberOne: card.serial === 1,
-      rarity,
-    });
+  historyContexts.set(row, {
+    anchor: row,
+    fromPackHistory: true,
+    surface: "page",
+    openingIds: [],
+    copyId: card.instanceId,
+    name,
+    subjectId: card.subjectId,
+    variant: card.variant,
+    serial: card.serial,
+    finishKnown: card.finishKnown,
+    numberOne: card.serial === 1,
+    rarity,
+  });
   return row;
 }
 
@@ -426,7 +427,7 @@ export class PackHistory {
     const row = rows[Math.max(0, Math.min(rows.length - 1, index))];
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "nearest", inline: "nearest" });
-    const context = historyContexts.get(row);
+    const context = resolveCard(row);
     if (context) this.inspect(context);
     else this.clearInspection();
   }

@@ -909,8 +909,10 @@ const showCustomHighlights = checkboxSetting(
 const highlightControls = (
   [
     ["pack", "Pack Openings"],
+    ["packHistory", "Pack History"],
     ["collection", "Collection"],
     ["albums", "Albums"],
+    ["market", "Market"],
     ["fusionPreview", "Fusion Preview"],
     ["fusionResults", "Fusion Results"],
   ] as const

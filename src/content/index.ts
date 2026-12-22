@@ -1456,6 +1456,24 @@ window.addEventListener(selectionChanged, () => {
 function applySettings(next: Settings) {
   const previous = settings;
   settings = next;
+  // Changing just these destinations must not restart a badge read, account
+  // check or Collection lookahead on the page behind Pack History.
+  if (
+    (previous.marketShowHighlights !== next.marketShowHighlights ||
+      previous.marketHighlightPolicy !== next.marketHighlightPolicy ||
+      previous.packHistoryShowHighlights !== next.packHistoryShowHighlights ||
+      previous.packHistoryHighlightPolicy !== next.packHistoryHighlightPolicy) &&
+    JSON.stringify({
+      ...previous,
+      marketShowHighlights: next.marketShowHighlights,
+      marketHighlightPolicy: next.marketHighlightPolicy,
+      packHistoryShowHighlights: next.packHistoryShowHighlights,
+      packHistoryHighlightPolicy: next.packHistoryHighlightPolicy,
+    }) === JSON.stringify(next)
+  ) {
+    overlays.setLocalHighlights(globalSettings);
+    return;
+  }
   tooltipWindow.settingsChanged();
   if (previous.pinnedAlbumsEnabled !== next.pinnedAlbumsEnabled)
     albumPage.scan(next.pinnedAlbumsEnabled);

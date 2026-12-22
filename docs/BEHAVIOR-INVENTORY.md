@@ -1,6 +1,6 @@
 # KosMore behavior inventory
 
-This inventory describes 2.6.0. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
+This inventory describes 2.6.11. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
 
 ## Features and account boundaries
 
@@ -19,8 +19,8 @@ This inventory describes 2.6.0. Settings names are the stored keys. Defaults bel
 | Social and Trades | Current friends, reminders, saved families, notes, possible interest from complete picker pages, trade steps and action links. Private records use a verified game identity. | social-reminders, friend-tooltip, trade-interest |
 | Fusion | Preview, review, results, copy observations and highlights. Family Impact is unavailable across all surfaces. Its saved preferences remain intact. | fusion-prepaint, fusion-impact, policy-cache |
 | Badge layout and actions | Arrange badges by corner, compare sale prices, inspect quests and bids, and manage verified listings with optional cancellation or relisting. | search-focus, sale-family |
-| Pack History | Review up to 500 completed actions per player, inspect each copy, resize and navigate with shortcuts. | pack-history |
-| Focuses | Plan across all rarities in Pack Openings and Families or by output rarity in Fusion. Apply saved sets, confirm chase order and explicitly resolve temporary changes. | focus-trigger, search-focus |
+| Pack History | Review up to 500 completed actions per player, inspect each copy’s rarity, finish and #1 badge, resize and navigate with shortcuts. On mobile, opening history dismisses More. | pack-history |
+| Focuses | Plan across all rarities in Pack Openings, Families and Buy Packs or by output rarity in Fusion. Apply saved sets, confirm chase order and optionally review temporary Fusion focuses before buying. | focus-trigger, search-focus |
 | Settings | Search, autosave, location lists, navigation and shortcuts, linked Services permissions, disconnect, retry, history erasure, backup and restore, release checking. | settings-autosave, settings-panels, services-cache, copy-link, backup |
 
 ## Shortcut actions and navigation
@@ -153,11 +153,15 @@ Optional overlayLayout, overlayClickMode, allowOverlayCancel and allowOverlayCan
 | showRemainingPackCount | true |
 | showCustomHighlights | false |
 | packShowHighlights | false |
+| packHistoryShowHighlights | false |
+| marketShowHighlights | false |
 | collectionShowHighlights | false |
 | albumsShowHighlights | false |
 | fusionPreviewShowHighlights | false |
 | fusionResultsShowHighlights | false |
 | packHighlightPolicy | "" |
+| packHistoryHighlightPolicy | "" |
+| marketHighlightPolicy | "" |
 | collectionHighlightPolicy | "" |
 | albumsHighlightPolicy | "" |
 | fusionPreviewHighlightPolicy | "" |

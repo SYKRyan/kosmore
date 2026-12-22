@@ -119,7 +119,12 @@ export function resolveCard(
   if (target.closest(`#${HOST_ID},#${FRIEND_TOOLTIP_ID},.kc-back,[hidden],${FUSION_ANIMATION}`))
     return null;
   const historyRow = target.closest("[data-kosmore-history-row]");
-  if (historyRow) return historyContexts.get(historyRow) ?? null;
+  if (historyRow) {
+    const context = historyContexts.get(historyRow);
+    // Rules can still use the copy ID and rarity before a finish is known.
+    // Keep finish-specific badges and inspection disabled for those rows.
+    return context?.finishKnown === false ? null : (context ?? null);
+  }
   const picker = target.closest<HTMLElement>(".pick");
   // The shared Pickable overlays its card with a sibling selection button,
   // including collection multi-select entered by long press.

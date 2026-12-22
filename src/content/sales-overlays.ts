@@ -1230,7 +1230,15 @@ export class SalesOverlays {
   }
   private policyTarget(entry: Entry): PricingCopy {
     const { subjectId, name, variant, numberOne, rarity } = entry.target.context;
-    return { subjectId, name, variant, numberOne, rarity, copyId: this.selectedCopy(entry.target) };
+    return {
+      subjectId,
+      name,
+      variant,
+      numberOne,
+      rarity,
+      isMine: true,
+      copyId: this.selectedCopy(entry.target),
+    };
   }
   private async applyCustom(
     entry: Entry,

@@ -859,6 +859,34 @@ export function currentCollectionDetails(
   if (copies.length === native.copies.length && copies.length === membership.minimum) return native;
   return { ...native, copies, copiesKnown: false };
 }
+// A replay can supply metadata long after a sale. Only membership observations
+// or a confirmed copy change can establish that a historical copy is still ours.
+export function ownsObservedCopy(
+  copyId: string,
+  details?: CollectionRecord,
+  count?: CollectionRecord,
+  grid?: CollectionRecord,
+) {
+  const id = copyId.toLowerCase();
+  const membership = count?.ownership;
+  const change = membership?.changes?.[id];
+  const detailAt = details?.at ?? -1;
+  const baseAt = membership?.base?.at ?? count?.at ?? -1;
+  const gridSource = grid?.fieldSources?.copyId ?? grid?.source;
+  const gridAt = grid?.fieldTimes?.copyId ?? grid?.at ?? -1;
+  if (grid && gridAt >= Math.max(baseAt, detailAt, change?.at ?? -1)) {
+    if (grid.removed) return false;
+    if (gridSource === "collection grid" || gridSource === "collection badge")
+      return grid.target?.copyId?.toLowerCase() === id;
+  }
+  if (change && change.at >= detailAt) return change.owned;
+  if (membership?.ids && baseAt >= detailAt) return membership.ids.includes(id);
+  if (count?.source === "fusion" && baseAt > detailAt && !membership?.base?.ids) return false;
+  return (
+    currentCollectionDetails(details, count)?.copies.some((c) => c.id.toLowerCase() === id) ?? false
+  );
+}
+
 async function tooltipObservation(account: string, target: PolicyTarget & { reveal?: boolean }) {
   const [details, ownership, album, openings] = await Promise.all([
     observedRecord(account, target.subjectId, "details"),

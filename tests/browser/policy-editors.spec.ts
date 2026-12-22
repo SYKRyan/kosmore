@@ -97,6 +97,12 @@ for (const kind of ["Pricing", "Highlight"] as const) {
         await editor.getByRole("option", { name: /Archived Nebula/ }).click();
         await editor.getByText("Card values and overrides", { exact: true }).click();
         const field = (key: string) => editor.getByLabel(key, { exact: true });
+        await expect(field("Card.IsMine")).toHaveValue("false");
+        await expect(field("Card.IsMine").locator("option")).toHaveText(["true", "false"]);
+        await field("Override Card.IsMine").check();
+        await field("Card.IsMine").selectOption("true");
+        await field("Override Card.IsMine").uncheck();
+        await expect(field("Card.IsMine")).toHaveValue("false");
         await expect(field("Card.LastSale")).toHaveValue("6.5");
         await field("Override Card.IsNumberOne").check();
         await field("Card.IsNumberOne").selectOption("true");

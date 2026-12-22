@@ -2,7 +2,7 @@ import { stackCounts, mergeStacks, fusionStacks } from "../../src/shared/finish-
 import { it, expect } from "vitest";
 import { CollectionPages } from "../../src/shared/collection-ownership";
 import { mergeOwnership } from "../../src/shared/ownership-observation";
-import { currentCollectionDetails } from "../../src/pricing-collection";
+import { currentCollectionDetails, ownsObservedCopy } from "../../src/pricing-collection";
 import { parseInsights } from "../../src/kosmora/contracts";
 import { card, COPY_A, COPY_B } from "../fixtures/data";
 
@@ -102,11 +102,43 @@ it("retains compatible metadata without guessing which of two copies remains", (
     copies: [],
   });
   expect(native.copies).toHaveLength(2);
+  expect(ownsObservedCopy(COPY_A, details, count)).toBe(false);
+  expect(ownsObservedCopy(COPY_B, details, count)).toBe(false);
   const identified = { ...count, ownership: { ...count.ownership, ids: [COPY_B] } };
+  expect(ownsObservedCopy(COPY_A, details, identified)).toBe(false);
+  expect(ownsObservedCopy(COPY_B.toUpperCase(), details, identified)).toBe(true);
   expect(currentCollectionDetails(details, identified)?.copies).toEqual([native.copies[1]]);
   expect(currentCollectionDetails(details, { ...count, at: 5 })).toBe(native);
   native.copies[1].variant = { fullArt: false, veil: true };
   expect(currentCollectionDetails(details, count)?.copies).toEqual([native.copies[0]]);
+});
+
+it("tracks a specific pull through gains, losses and replays without inferring ownership from a replay", () => {
+  const record = { account: "fixtureplayer", subject: "42" };
+  const replay = {
+    ...record,
+    source: "pack opening" as const,
+    at: 40,
+    key: COPY_A,
+    target: { subjectId: "42", name: "Lights", copyId: COPY_A },
+  };
+  expect(ownsObservedCopy(COPY_A, undefined, undefined, replay)).toBe(false);
+  const ownership = mergeOwnership(undefined, -1, 10, undefined, [COPY_A, COPY_B]);
+  const acquired = { ...record, key: "ownership", at: 10, source: "fusion" as const, ownership };
+  expect(ownsObservedCopy(COPY_A, undefined, acquired)).toBe(true);
+  const lost = {
+    ...acquired,
+    at: 20,
+    ownership: mergeOwnership(ownership, 10, 20, undefined, [], [COPY_A]),
+  };
+  expect(ownsObservedCopy(COPY_A, undefined, lost, replay)).toBe(false);
+  expect(ownsObservedCopy(COPY_B, undefined, lost)).toBe(true);
+  const details = { ...record, key: "details", at: 30, native: parseInsights(card()) };
+  expect(ownsObservedCopy(COPY_A, details, lost, replay)).toBe(true);
+  expect(ownsObservedCopy(COPY_B, details, lost)).toBe(false);
+  expect(ownsObservedCopy(COPY_A, undefined, lost, { ...replay, source: "collection grid" })).toBe(
+    true,
+  );
 });
 
 it("does not transfer pre-verification copy IDs through later cursors", () => {

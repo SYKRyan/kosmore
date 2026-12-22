@@ -22,7 +22,7 @@ import {
 
 interface ObservationConsumers {
   client: GameClient;
-  overlays: Pick<CardOverlays, "prepareFusion">;
+  overlays: Pick<CardOverlays, "prepareFusion" | "observeAlbumOwner">;
   preferencesReady: Promise<unknown>;
   gridNeedsCards(): boolean;
   needsServicesCards(): boolean;
@@ -78,7 +78,8 @@ export function listenForGameObservations({
       }
       if (event.data.type === RELAY_ALBUMS) {
         if (event.data.album !== undefined) {
-          if (location.pathname === "/albums/" + event.data.album && event.data.page)
+          if (location.pathname === "/albums/" + event.data.album && event.data.page) {
+            overlays.observeAlbumOwner(event.data.page.owner, event.data.startedAt);
             void client
               .cacheCardObservation(
                 "album",
@@ -87,6 +88,7 @@ export function listenForGameObservations({
                 event.data.album,
               )
               .catch(() => {});
+          }
           if (
             event.data.page?.owner !== undefined &&
             String(event.data.page.owner).toLowerCase() !== client.displayAccount?.key

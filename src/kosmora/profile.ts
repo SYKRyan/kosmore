@@ -18,17 +18,19 @@ export function profilePlayer(doc: Document = document): ProfilePlayer | null {
     heading.textContent?.trim().toLowerCase() !== handleKey(handle)
   )
     return null;
-  let accountHint: string | undefined;
+  return { handle, key: handleKey(handle), heading, panel, accountHint: profileAccountHint(doc) };
+}
+
+export function profileAccountHint(doc: Document) {
   const href = doc.querySelector('.rail a[href*="/u/"]')?.getAttribute("href");
   if (href) {
     try {
       const url = new URL(href, doc.location.href);
       const own =
         url.origin === doc.location.origin && url.pathname.match(/^\/u\/([a-z0-9_]{1,24})$/i)?.[1];
-      if (own) accountHint = handleKey(own);
+      if (own) return handleKey(own);
     } catch {
       /* An invalid navigation link cannot establish an account hint. */
     }
   }
-  return { handle, key: handleKey(handle), heading, panel, accountHint };
 }

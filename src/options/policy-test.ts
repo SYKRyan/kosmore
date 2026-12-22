@@ -230,7 +230,8 @@ export function policyTest(
       enable.setAttribute("aria-label", "Override " + name);
       const input = field.type === "boolean" ? el("select") : el("input");
       if (input instanceof HTMLSelectElement)
-        for (const s of ["", "true", "false"]) input.add(new Option(s || "Unavailable", s));
+        for (const s of name === "Card.IsMine" ? ["true", "false"] : ["", "true", "false"])
+          input.add(new Option(s || "Unavailable", s));
       else
         input.placeholder =
           name === "Card.OwnedCopyCount" && typeof baseline.ownedMinimum === "bigint"
@@ -264,7 +265,7 @@ export function policyTest(
         try {
           const s = input.value;
           let v: Value = s;
-          if (!s) v = null;
+          if (!s) v = name === "Card.IsMine" ? false : null;
           else if (field.type === "decimal") v = decimal(s);
           else if (field.type === "boolean") v = s === "true";
           else if (field.type === "list") {

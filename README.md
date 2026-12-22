@@ -4,7 +4,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 
 **New to KosMore?** [Install the extension](#first-installation), connect your player account, then hover over a card in your Collection. On a touch screen, turn on **Hover Tooltip → Mobile Friendly → Use Overlay Button Instead of Hover** and tap the Kosmora logo on the card.
 
-**What’s new in 2.6.0** · Revisit completed openings, plan family focuses, arrange card badges and manage listings. See the [release notes](https://github.com/SYKRyan/kosmore/blob/main/docs/release-notes/2.6.0.md) for changes since 2.5.8. The download also includes `RELEASE-NOTES.md` and `RELEASE-NOTES.txt`.
+**What’s new in 2.6.11** · Check active families before buying packs, switch focuses on Families, and see rarity and finish at a glance in Pack History. See the [release notes](https://github.com/SYKRyan/kosmore/blob/main/docs/release-notes/2.6.11.md) for all changes since 2.6.0. The download also includes `RELEASE-NOTES.md` and `RELEASE-NOTES.txt`.
 
 ## Features at a glance
 
@@ -148,7 +148,9 @@ With **Menu + card back** and **Cancel & relist** enabled, select **For Sale** o
 
 **Show Price Warning** outlines a card in red when its Last Sale or Median exceeds your threshold. Its **New For You** label and frame also turn red. Under **Warn In**, add Collection, Albums, Pack Openings (summary cards), or Fusion and set each threshold separately. All start at 200 Kosmo, with only Fusion warnings enabled initially. Collection, Albums, and Pack Openings each offer **Exclude Mythics**.
 
-**Show Custom Highlights** applies a highlight policy to Pack Openings, Collection, Albums, Fusion Preview, or Fusion Results. Add locations under **Highlight In**. Each can follow the default policy or use its own. In **Highlight Policies**, choose a default hex color and add boolean rules. For example, this rule gives shiny cards a purple glow.
+**Show Custom Highlights** applies a highlight policy to Pack Openings, Pack History, Market, Collection, Albums, Fusion Preview, or Fusion Results. Add locations under **Highlight In**. Each can follow the default policy or use its own. Use `return Card.IsMine;` to highlight your Market listings or the exact copies KosMore can still identify as yours in Pack History.
+
+In **Highlight Policies**, choose a default hex color and add boolean rules. For example, this rule gives shiny cards a purple glow.
 
 ```text
 if (Card.IsShiny) {

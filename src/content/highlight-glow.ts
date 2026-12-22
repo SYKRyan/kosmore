@@ -1,4 +1,54 @@
 import { validHexColor } from "../shared/highlight-colors";
+import { selectedHighlightPolicy } from "../shared/pricing-policies";
+import { highlightCatalog, preparePolicy } from "../shared/pricing-evaluator";
+import type { Settings } from "../shared/types";
+
+type Location = {
+  [K in keyof Settings]: K extends `${infer Name}ShowHighlights` ? Name : never;
+}[keyof Settings] &
+  string;
+export type Highlight = ReturnType<typeof preparePolicy>;
+
+export class HighlightPolicies extends Map<Location, Highlight> {
+  private revision = "";
+  configure(settings: Settings | undefined, locations: Location[]) {
+    const selected = locations.flatMap((key) => {
+      if (
+        !settings?.cardOverlaysEnabled ||
+        !settings.showCustomHighlights ||
+        !settings[`${key}ShowHighlights`]
+      )
+        return [];
+      const policy = selectedHighlightPolicy(
+        settings.highlightPolicies,
+        settings[`${key}HighlightPolicy`],
+      );
+      return policy ? [[key, policy] as const] : [];
+    });
+    const revision =
+      selected.length && settings
+        ? JSON.stringify([
+            selected,
+            settings.salesPricingFunctions,
+            settings.salesDiscountThreshold,
+            settings.salesDiscountMode,
+            settings.salesDiscountAmount,
+            settings.disableCardOverlaysOnFullArts,
+          ])
+        : "";
+    if (revision === this.revision) return false;
+    this.revision = revision;
+    this.clear();
+    for (const [key, policy] of selected) {
+      try {
+        this.set(key, preparePolicy(policy, settings!.salesPricingFunctions, highlightCatalog));
+      } catch {
+        // Invalid stored functions leave the regular price warning available.
+      }
+    }
+    return true;
+  }
+}
 
 // Select the frame and caption from the card so DOM replacements inherit the
 // current color. One stylesheet is shared by all visible cards of each color.

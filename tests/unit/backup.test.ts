@@ -19,6 +19,38 @@ import { MARKET_FINISHES_KEY } from "../../src/shared/market-preferences";
 import { ALBUM_A, ALBUM_B } from "../fixtures/data";
 
 const note = (text: string) => ({ schemaVersion: 1 as const, text });
+it("keeps independent Pack History and Market highlight selections in backups", () => {
+  const backup = createBackup(values(), "2.6.12");
+  const policies = ["history", "market"].map((id, index) => ({
+    id,
+    name: id,
+    isDefault: index === 0,
+    defaultColor: "#123456",
+    rules: [
+      {
+        id,
+        name: id,
+        enabled: true,
+        expression: { version: 1 as const, source: "return Card.IsMine;" },
+      },
+    ],
+  }));
+  const preferences = {
+    packHistoryShowHighlights: true,
+    marketShowHighlights: false,
+    packHistoryHighlightPolicy: "history",
+    marketHighlightPolicy: "market",
+    highlightPolicies: policies,
+  };
+  Object.assign(backup.settings, preferences);
+  expect(parseBackup(serializeBackup(backup)).settings).toMatchObject(preferences);
+  expect(parseSettings({ schemaVersion: 1 })).toMatchObject({
+    packHistoryShowHighlights: false,
+    marketShowHighlights: false,
+    packHistoryHighlightPolicy: "",
+    marketHighlightPolicy: "",
+  });
+});
 it("restores Pack History shortcuts and height and rejects collisions", () => {
   const backup = createBackup(values(), "2.5.21");
   const older = { code: "ArrowRight", alt: true, ctrl: false, meta: false, shift: false };

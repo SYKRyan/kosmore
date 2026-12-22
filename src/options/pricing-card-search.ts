@@ -76,7 +76,12 @@ export function pricingCardSearch(
       ]);
       if (signal.aborted) return;
       const collection: CardMatch[] = owned
-        .map((copy) => ({ ...copy, source: "Collection" as const }))
+        .map((copy) => ({
+          ...copy,
+          // Exact IDs are rechecked against observations when the tester runs.
+          target: copy.target.copyId ? copy.target : { ...copy.target, isMine: true },
+          source: "Collection" as const,
+        }))
         .filter((copy) => {
           const terms = (copy.target.name + " " + matchDetails(copy)).toLowerCase();
           return words.every((word) => terms.includes(word));

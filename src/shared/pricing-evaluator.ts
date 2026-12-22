@@ -39,6 +39,7 @@ group("list", {
   QuestIds: "Quest IDs for this subject.",
 });
 group("boolean", {
+  IsMine: "This listing or copy is yours. False when ownership is unknown.",
   HasActiveListings: "At least one active listing matches this finish.",
   HasFamilies: "This subject has at least one known family.",
   HasInterest: "At least one player is interested in this subject.",

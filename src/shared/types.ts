@@ -14,6 +14,9 @@ export interface Variant {
   fullArt: boolean;
 }
 export interface CardContext {
+  isMine?: boolean;
+  serial?: number;
+  finishKnown?: boolean;
   fromPackHistory?: boolean;
   subjectId: string;
   displayedOwnedMinimum?: number;
@@ -193,11 +196,15 @@ export interface Settings extends ViewSwitches, Placement {
   showRemainingPackCount: boolean;
   showCustomHighlights: boolean;
   packShowHighlights: boolean;
+  packHistoryShowHighlights: boolean;
+  marketShowHighlights: boolean;
   collectionShowHighlights: boolean;
   albumsShowHighlights: boolean;
   fusionPreviewShowHighlights: boolean;
   fusionResultsShowHighlights: boolean;
   packHighlightPolicy: string;
+  packHistoryHighlightPolicy: string;
+  marketHighlightPolicy: string;
   collectionHighlightPolicy: string;
   albumsHighlightPolicy: string;
   fusionPreviewHighlightPolicy: string;
