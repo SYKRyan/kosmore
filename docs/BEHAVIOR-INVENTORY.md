@@ -1,12 +1,13 @@
 # KosMore behavior inventory
 
-This inventory describes 2.6.11. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
+This inventory describes 2.7.0. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
 
 ## Features and account boundaries
 
 | Surface | User behavior and scope | Browser coverage |
 | --- | --- | --- |
 | Market price checks | Cached amounts stay visible during checks. Failed or deferred checks show a clock. Successful checks restore eligible actions even when prices are unchanged. | price-validation |
+| Market Reports | Browse saved UTC sales reports by date and finish. Both archive and full reports include market trends and quest rankings. Full reports also include individual cards, families and rarities. Downloads and cache clearing apply to the linked Services player and endpoint. | market-reports |
 | Ownership | Collection stacks track each finish independently. Confirmed opening, sale and transfer results apply once per identified event for the verified player. | collection-ownership, reliability |
 | Shared requests | Matching display reads can share results across tabs. Optional lookups pause on rate limits. Connected Account shows local performance counters. | reliability, collection-loading, price-validation |
 | Card tooltip | Hover, focus, button, delay, close, pin, move, resize, zoom, pop out, filter, charts, links and tabs. The window mirrors its source tab. | tooltip-layout, tooltip-markets, tooltip-interaction, tooltip-window |
@@ -143,6 +144,8 @@ Optional overlayLayout, overlayClickMode, allowOverlayCancel and allowOverlayCan
 | hoverTooltipHotkeysEnabled | true |
 | packOpeningsEnabled | true |
 | packHistoryEnabled | true |
+| reportsEnabled | true |
+| reports | [Report defaults](../src/shared/market-reports.ts) · 30 days, first-use downloads, Plain finish, all panels visible, five rows per ranking, five sales per day for rising prices. Filter and sort memory are off. |
 | packHistoryHotkeysEnabled | true |
 | packHistoryHeight | 0 |
 | showPackHistoryButton | true |

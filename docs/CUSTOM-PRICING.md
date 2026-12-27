@@ -2,7 +2,7 @@
 
 A pricing policy calculates a starting price in Kosmo for the specific copy you’re selling. Open **Settings → Sales Overlay → Pricing Policies** to create one. **Show Custom Pricing button** controls whether the policy button appears on sell screens.
 
-## Comparing prices in 2.6.11
+## Comparing prices
 
 Place **Last Sale** and **Median** on the same card in **Settings → Card Overlays** to compare them for the displayed finish. Moving a badge changes its position only. Choose starting-price helpers separately under **Sales Overlay**. For an eligible **Cancel & relist** action, review the new starting price, duration and fee before submitting. Closing the pricing dialog leaves the original listing canceled.
 

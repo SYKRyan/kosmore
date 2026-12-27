@@ -4,7 +4,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 
 **New to KosMore?** [Install the extension](#first-installation), connect your player account, then hover over a card in your Collection. On a touch screen, turn on **Hover Tooltip → Mobile Friendly → Use Overlay Button Instead of Hover** and tap the Kosmora logo on the card.
 
-**What’s new in 2.6.11** · Check active families before buying packs, switch focuses on Families, and see rarity and finish at a glance in Pack History. See the [release notes](https://github.com/SYKRyan/kosmore/blob/main/docs/release-notes/2.6.11.md) for all changes since 2.6.0. The download also includes `RELEASE-NOTES.md` and `RELEASE-NOTES.txt`.
+**What’s new in 2.7.0** · Explore [daily Market Reports](#market-reports), compare quest demand and highlight your own listings or pack pulls with `Card.IsMine`. See the [release notes](https://github.com/SYKRyan/kosmore/blob/main/docs/release-notes/2.7.0.md) for all changes since 2.6.11. The download also includes `RELEASE-NOTES.md` and `RELEASE-NOTES.txt`.
 
 ## Features at a glance
 

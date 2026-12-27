@@ -41,6 +41,14 @@ The worker checks IndexedDB before batching misses and shares results across tab
 
 Private listings expire independently. The batch response supplies `myListingsStatus` and, when fresh, `myListingsFreshUntilUtc` at the top level. Each card row with private data carries its own `myListings` array. Other statuses are `not-requested`, `scope-missing`, and `unavailable`. The worker keys private rows by Services base and player ID, checks the signed-in game handle, and clears private snapshots when the connection changes. [IndexedDB store](../src/services-card-store.ts)
 
+## Daily Market Reports
+
+The [report worker](../src/market-report-sync.ts) sends an authenticated `GET /v1/market-reports` to the linked Services base URL. For a multi-day window it sets `days` and, for automatic history-only checks, `historyOnly=true`. The optional `X-KosMore-Reports` header lists saved UTC dates and their publication stamps as comma-separated `date=stamp` pairs. A 204 response requires no new payloads.
+
+The [stream reader](../src/shared/market-reports.ts) validates the schema-1 start record, the newest-first daily reports and the final count. Each complete day commits independently. A retry can reuse committed dates after an interruption. A pending report can fall back to the latest saved date. The client honors `Retry-After`.
+
+Archive days provide market totals and quest totals with a fixed finish scope. Full reports also supply per-card sales by finish and coverage information. Quest share counts each sold copy once, while quest rankings credit every matching quest. Missing observations and incompatible finishes leave gaps. Browsing the saved reports requires no native game reads. See the [browser fixtures](../tests/browser/market-reports.spec.ts) for interrupted transfers and navigation between archive and full reports.
+
 ## Confirmed listing history
 
 **My Last Listing** uses the original starting price from a confirmed submission. The browser captures successful game listings and queues confirmed records locally. It syncs for the matching player on connection, on startup, after capture, and about every five minutes while a Kosmora tab is open.
