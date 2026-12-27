@@ -238,6 +238,7 @@ export function useExtensionFixture() {
           "kosmore.confirmed-listings",
           "kosmore.pricing-collection",
           "kosmore.pack-history",
+          "kosmore-market-reports",
         ]) {
           if (!databases.some((db) => db.name === name)) continue;
           await new Promise<void>((resolve, reject) => {

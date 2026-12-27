@@ -344,6 +344,8 @@ function backupSettings(value: unknown): Settings {
   const parsed = parseSavedSettings(raw);
   // Keep legacy omissions through preview/revalidation so Merge retains these preferences.
   for (const key of [
+    "reports",
+    "reportsEnabled",
     "salesPricingPolicies",
     "salesPricingFunctions",
     "salesCustomPricingEnabled",

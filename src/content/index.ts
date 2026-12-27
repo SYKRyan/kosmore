@@ -1,3 +1,4 @@
+import { MarketReports } from "./market-reports";
 import { FocusPlanner } from "./focus-planner";
 import { visiblePrices } from "./price-status";
 import { measure } from "../shared/diagnostics";
@@ -261,6 +262,7 @@ function showRemainingPackCount() {
 const remainingPacks = new RemainingPacks(client, showRemainingPackCount);
 let pinnedState: PopupState = { pinned: false, position: null };
 let fusionReview: { pin: PopupState; previousCard: CardContext | null; url: string } | undefined;
+const reports = new MarketReports();
 let preferencesLoaded = false;
 function visiblePin() {
   return fusionReview?.pin ?? pinnedState;
@@ -314,6 +316,7 @@ const preferencesReady = Promise.all([
   settings = settingsWithViewOverrides(globalSettings);
   pinnedState = state;
   preferencesLoaded = true;
+  reports.scan(settings);
   albumPage.scan(settings.pinnedAlbumsEnabled);
   syncFusionReview();
   marketOutcomes.start();
@@ -502,6 +505,7 @@ function checkUrl() {
   const previousUrl = new URL(lastUrl);
   const previous = settingsForPage(settings, previousUrl.pathname);
   lastUrl = location.href;
+  if (preferencesLoaded) reports.scan(settings);
   counts.reset();
   tooltipWindow.invalidate();
   albumPage.scan(settings.pinnedAlbumsEnabled);
@@ -1288,6 +1292,7 @@ observePage((changes) => {
     checkUrl();
     return;
   }
+  if (preferencesLoaded) reports.scan(settings);
   if (preferencesLoaded) albumPage.scan(settings.pinnedAlbumsEnabled, changes);
   if (syncFusionReview()) return;
   if (popup && topDialog() !== dialog) {
@@ -1456,6 +1461,7 @@ window.addEventListener(selectionChanged, () => {
 function applySettings(next: Settings) {
   const previous = settings;
   settings = next;
+  reports.scan(settings);
   // Changing just these destinations must not restart a badge read, account
   // check or Collection lookahead on the page behind Pack History.
   if (
@@ -1551,7 +1557,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     client.displayAccount.key !== observed
   )
     client.observeIdentity(null);
-  if (area === "local" && changes[SERVICES_STATE_KEY]) refreshServiceControls();
+  if (area === "local" && changes[SERVICES_STATE_KEY]) {
+    reports.reset();
+    reports.scan(settings);
+    refreshServiceControls();
+  }
   if (area === "local") saleObservations.external(changes);
   if (area === "local" && Object.keys(changes).some((key) => key.startsWith("kosmore.friend."))) {
     popup?.refreshTrade();

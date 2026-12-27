@@ -21,6 +21,11 @@ import { validSaleChange, validFinish, type ListedCopies, type SaleChange } from
 export type Request =
   | {
       requestId: string;
+      op: "reportOpen" | "reportState" | "reportDay" | "reportRefresh" | "reportClear";
+      day?: string;
+    }
+  | {
+      requestId: string;
       op: "focusChoice";
       accountKey: string;
       collected?: string;

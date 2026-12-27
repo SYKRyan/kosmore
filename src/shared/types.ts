@@ -272,6 +272,8 @@ export interface Settings extends ViewSwitches, Placement {
   warnUndercutListings: boolean;
   showFriendInterestOverlay: boolean;
   showQuestOverlay: boolean;
+  reportsEnabled: boolean;
+  reports: import("./market-reports").ReportOptions;
   fusionSettingsEnabled: boolean;
   fusionShowPriceWarning: boolean;
   fusionWarningThreshold: number;

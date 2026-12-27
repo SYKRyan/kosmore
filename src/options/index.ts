@@ -6,6 +6,7 @@ import {
   failures,
   updateSaveState,
 } from "./auto-save";
+import { reportSettings } from "./market-report-settings";
 import { focusSettings } from "./focus-settings";
 import { layoutEditor } from "../content/layout-editor";
 import { placementKeys, layoutReads } from "../shared/card-layout";
@@ -82,6 +83,7 @@ type FeatureKey =
   | "showRemainingPackCount"
   | "cardOverlaysEnabled"
   | "familyImpactOverlaysEnabled"
+  | "reportsEnabled"
   | "fusionSettingsEnabled"
   | "collectionViewsEnabled"
   | "salesOverlaysEnabled"
@@ -885,6 +887,10 @@ for (const input of [
   priceModeRow,
 ])
   input.addEventListener("change", () => placementEditor.render());
+const reportPanel = el("section", "panel");
+reportPanel.append(el("h2", "", "Market Reports"));
+const reportsEnabled = sectionToggle(reportPanel, "reportsEnabled", "Enable Market Reports");
+const renderReports = reportSettings(reportPanel, () => draft.reports);
 const fusion = el("section", "panel");
 fusion.append(el("h2", "", "Fusion"));
 const fusionEnabled = sectionToggle(fusion, "fusionSettingsEnabled", "Enable Fusion");
@@ -1382,6 +1388,7 @@ groupControls({
     ...warningKeys,
   ],
 });
+groupControls({ host: reportPanel, name: "market reports", keys: ["reportsEnabled", "reports"] });
 groupControls({
   host: fusion,
   name: "fusion settings",
@@ -1496,6 +1503,12 @@ const settingsGroups = [
     path: "M3 5h18v14H3Z M3 10h18 M9 5v5 M15 5v5",
   },
   {
+    id: "market-reports",
+    label: "Market Reports",
+    host: reportPanel,
+    path: "M3 3v18h18 M7 16v-5 M12 16V5 M17 16V8",
+  },
+  {
     id: "fusion",
     label: "Fusion",
     host: fusion,
@@ -1563,6 +1576,8 @@ function renderSettings() {
   showRemainingPackCount.checked = draft.showRemainingPackCount;
   renderWarnings();
   overlaysEnabled.checked = draft.cardOverlaysEnabled;
+  reportsEnabled.checked = draft.reportsEnabled;
+  renderReports();
   fusionEnabled.checked = draft.fusionSettingsEnabled;
   reviewControls.button.checked = draft.fusionReviewOverlayButton;
   reviewControls.outside.checked = draft.fusionReviewOutsideClickOnly;
@@ -1622,6 +1637,7 @@ function renderSettings() {
     albumSettings,
     statSettings.host,
     overlays,
+    reportPanel,
     fusion,
     familyImpact,
     salesSettings.host,
@@ -2001,6 +2017,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   renderGroupState(packBehavior);
   for (const [key, render] of [
+    ["reports", renderReports],
     ["hotkeys", () => hotkeySettings.render(draft.hotkeys)],
     ["packOpeningHotkeys", () => packHotkeySettings.render(draft.packOpeningHotkeys)],
     ["packHistoryHotkeys", () => historyHotkeySettings.render(draft.packHistoryHotkeys)],

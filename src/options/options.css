@@ -534,6 +534,105 @@ input.section-switch:checked::before {
 .settings-subgroup .rule {
   margin: 14px 0;
 }
+.report-settings {
+  margin-block-start: 16px;
+  container-type: inline-size;
+}
+.report-settings select {
+  width: min(100%, 190px);
+  min-width: 0;
+  font-size: 13px;
+}
+.report-choice:only-child {
+  width: 100%;
+  justify-content: space-between;
+}
+.report-ranking,
+.report-storage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 20px;
+}
+.report-ranking .report-choice {
+  font-size: 13px;
+  color: var(--settings-muted);
+}
+.report-ranking .report-choice:has(select:disabled) {
+  opacity: 0.55;
+}
+.report-ranking select {
+  width: auto;
+  flex-shrink: 0;
+  min-width: 72px;
+}
+.report-limit {
+  grid-column: -2;
+}
+.row.report-storage {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+}
+.report-storage > button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 13px;
+}
+.report-storage > .hint {
+  grid-column: 1;
+}
+.report-storage > .hint:empty {
+  display: none;
+}
+.report-confirm:not([hidden]) {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.report-confirm span {
+  margin-inline-end: auto;
+}
+@container (width < 590px) {
+  .report-ranking,
+  .row.report-storage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-ranking .report-choice,
+  .report-storage > button {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .report-ranking .report-choice {
+    justify-content: space-between;
+    padding-inline-start: calc(var(--settings-switch-width) + var(--settings-label-gap));
+  }
+  .report-storage > button {
+    justify-self: start;
+    margin-inline-start: calc(var(--settings-switch-width) + var(--settings-label-gap));
+  }
+  .report-settings :is(select, button) {
+    min-height: 44px;
+  }
+}
+@container (width < 360px) {
+  .report-choice:only-child {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .report-choice:only-child select {
+    width: 100%;
+  }
+}
+@container (width < 245px) {
+  .report-ranking .report-choice {
+    padding-inline-start: 22px;
+  }
+}
 .hint,
 .sub {
   text-align: left;

@@ -16,7 +16,10 @@ for (const popupFailed of [false, true]) {
     const authorize = "https://kosmora.io/oauth/authorize?state=provider-fixture";
     const server = createServer(async (req, res) => {
       res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-KosMore-Version",
+      );
       if (req.method === "OPTIONS") {
         res.writeHead(204).end();
         return;

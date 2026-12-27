@@ -16,6 +16,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 | Reopen my doubles, quest cards, or another filtered collection | [Collection Views](#collection-views) |
 | Spot auctions, undercuts, valuable cards, and friend or quest matches | [Card Overlays](#card-overlays) |
 | Set starting prices on one card or across a whole batch | [Sales Overlay](#sales-overlay) |
+| See which cards and families sold yesterday | [Market Reports](#market-reports) |
 | Write a pricing rule, reuse a function, or share a policy | [Custom Pricing guide](docs/CUSTOM-PRICING.md) |
 | Give selected cards a colored glow | [Custom Highlights guide](docs/CUSTOM-PRICING.md#custom-highlights) |
 | Step through a pack, inspect the summary, or skip the next reveal | [Pack Openings](#pack-openings) |
@@ -123,6 +124,19 @@ A view remembers filters and sort order on **My cards → Collection**. For exam
 - **Give a view its own display.** In the view editor, **Card Overlays** and **Hover Tooltip** let you override your usual settings independently. For example, show undercuts in your selling view, or keep a larger tooltip in another view. A tooltip override can remember its own size and position.
 - **Choose what opens on your next visit.** In **Settings → Collection Views**, turn on **Restore a view on Collection visits** to reopen your last view when you arrive without URL filters. If it is unavailable, the first enabled view opens. Restore starts off.
 - **Manage your views.** Settings lets you create, disable, reorder, edit, or delete views for the linked account, choose which controls appear on Collection, and limit view hotkeys to Collection or use them anywhere in Kosmora. After editing in Settings, save the section.
+
+### Market Reports
+
+Link KosMore Services under **Connected Account**, then open **Market → KosMore**. The first visit downloads the available reports for the last 30 completed UTC days. The tab shows yesterday in Plain by default. If yesterday is pending, the latest available date stays open until you choose **View yesterday**. The bar counts reports saved on this device. After an interruption, **Retry** uses the saved dates to resume.
+
+Use the date arrows or picker and switch between Plain, Shiny, Full Art, and All finishes. The market overview, trends, rankings, quest and rarity breakdowns, and card explorer all use saved reports. Browsing them makes no requests for listings or prices. Sales reflect what the daily snapshot recorded and exclude #1 copies. A dash indicates unavailable data. The ≈ symbol marks estimates.
+
+- Every report starts with **Market overview**, **Market activity**, **Quest share**, and searchable **Quest demand** rankings. Expand a quest for prices and history. Full reports also show the cards in each quest, card and family rankings, rarity breakdown, and the card explorer.
+- Older reports marked **Plain archive** or **Mixed finishes archive** have a fixed finish scope. Comparisons require matching scopes on adjacent dates. A **View full report** shortcut appears when another saved date has individual card records.
+- In **Market activity**, hover over a bar or focus it with the keyboard to preview the UTC date and value. Click, tap, or press Enter to open that day's report.
+- Expand a card to compare daily sales and low, median, and high prices. Rising prices compares the same finish with at least five sales on each day by default. Consistent sellers looks back up to seven days.
+- Compare family popularity by copies sold and by distinct card IDs. A card can contribute to multiple families and counts once toward the overall distinct total. Expand a family to see its leading cards and changes, or narrow the explorer to that family.
+- **Settings → Market Reports** controls automatic checks, history downloads, opening view, filter and sort memory, visible panels and row counts. Reducing retention to 15, 7, or 3 days removes older reports. **Clear report cache** clears reports for the linked account and service on this device. Settings backups exclude the report data.
 
 ### Card Overlays
 

@@ -1,3 +1,4 @@
+import { parseReports } from "./market-reports";
 import { placement } from "./card-layout";
 import { readFocus } from "./focus";
 import { readCollections } from "./collection-views";
@@ -167,6 +168,8 @@ const baseSettings = (): Settings => ({
   collectionViewsAnywhere: true,
   collectionViewsPinned: true,
   collectionViews: {},
+  reportsEnabled: true,
+  reports: parseReports(),
   fusionSettingsEnabled: true,
   fusionShowPriceWarning: true,
   fusionWarningThreshold: 200,
@@ -195,6 +198,7 @@ export function parseSavedSettings(value: unknown): Settings {
   const v = value as Partial<Settings>;
   if (v.schemaVersion !== 1) return d;
   if (v.popOutMode === "pictureInPicture") d.popOutMode = v.popOutMode;
+  d.reports = parseReports(v.reports);
   Object.assign(d, placement(v));
   if (v.focusAccounts !== undefined) d.focusAccounts = readFocus(v.focusAccounts);
   d.collectionViews = readCollections(v.collectionViews);
@@ -300,6 +304,7 @@ export function parseSavedSettings(value: unknown): Settings {
     "collectionViewsHotkeys",
     "collectionViewsAnywhere",
     "collectionViewsPinned",
+    "reportsEnabled",
     "fusionSettingsEnabled",
     "fusionShowPriceWarning",
     "fusionReviewOverlayButton",

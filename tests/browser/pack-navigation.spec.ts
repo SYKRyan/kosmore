@@ -1079,6 +1079,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
       ["Pack Openings", "pack-openings"],
       ["Sales Overlay", "sales-overlay"],
       ["Collection Views", "collection-views"],
+      ["Market Reports", "market-reports"],
       ["Fusion", "fusion"],
       ["Social", "social"],
       ["Hotkeys", "hotkeys"],
@@ -1149,6 +1150,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
       "Enable sales overlay",
       "Enable stat boxes",
       "Enable pinned albums",
+      "Enable Market Reports",
     ])
       await expect(options.getByLabel(label, { exact: true })).toBeChecked();
     await expect(
@@ -1156,7 +1158,7 @@ test("settings groups are ordered with separate account controls and a fixed anc
     ).not.toBeChecked();
     await expect(
       options.locator(".settings-group-heading").getByRole("switch", { includeHidden: true }),
-    ).toHaveCount(17);
+    ).toHaveCount(18);
     for (const name of ["Keep reminders pinned on Social", "Keep reminders pinned on profiles"])
       await expect(options.getByRole("checkbox", { name, exact: true })).toBeVisible();
     for (const name of [

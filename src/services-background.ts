@@ -3,6 +3,7 @@ import { readSettings as readFocusSettings } from "./shared/settings";
 import { increment } from "./diagnostics";
 import { marketSamples } from "./pricing-collection";
 import { retryDelay } from "./shared/retry-delay";
+import { ReportSync } from "./market-report-sync";
 import { ListingHistorySync } from "./listing-history-sync";
 import { ServicesCardStore, type CachedCard, type CachedListings } from "./services-card-store";
 import {
@@ -169,6 +170,32 @@ export function installServicesBackground() {
     };
   });
   history.install();
+  const reports = new ReportSync(async () => {
+    await ready;
+    const linked = session,
+      url = base,
+      signal = generation.signal;
+    if (!linked || linked.blocked || linked.expiresAt <= Date.now()) return;
+    return {
+      scope: JSON.stringify([url, linked.playerId]),
+      signal,
+      async read(route, known, controller) {
+        const response = await call(
+          url,
+          route,
+          controller,
+          linked.token,
+          undefined,
+          "GET",
+          undefined,
+          known,
+        );
+        await accessDenied(response, url, linked, signal);
+        return response;
+      },
+    };
+  });
+  reports.install();
 
   const status = (): ConnectionStatus => ({
     base,
@@ -191,6 +218,7 @@ export function installServicesBackground() {
 
   async function replace(nextBase: string, nextSession?: Session, nextUsesDefault = usesDefault) {
     await clearPendingLink();
+    reports.stop();
     fusionReads.clear();
     generation.abort();
     generation = new AbortController();
@@ -224,12 +252,14 @@ export function installServicesBackground() {
     data?: unknown,
     method = data === undefined ? "GET" : "POST",
     etag?: string,
+    reportVersions?: string,
   ) {
     increment("Services requests");
     return fetch(url + route, {
       method,
       headers: {
         "X-KosMore-Version": chrome.runtime.getManifest().version,
+        ...(reportVersions && { "X-KosMore-Reports": reportVersions }),
         ...(etag && { "If-None-Match": etag }),
         ...(token && { Authorization: `Bearer ${token}` }),
         ...(data !== undefined && { "Content-Type": "application/json" }),
@@ -238,7 +268,10 @@ export function installServicesBackground() {
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      signal:
+        reportVersions !== undefined
+          ? signal
+          : AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
   }
 
@@ -1206,6 +1239,8 @@ export function installServicesBackground() {
           "servicesCopyLink",
           "servicesDisconnect",
           "servicesEraseHistory",
+          "reportState",
+          "reportClear",
         ].includes(message.op)
       ) &&
       !(linkPage && message.op === "servicesFinishLink") &&
@@ -1216,6 +1251,10 @@ export function installServicesBackground() {
           "fusionCatalog",
           "fusionPrices",
           "servicesNearby",
+          "reportState",
+          "reportDay",
+          "reportRefresh",
+          "reportOpen",
           "servicesRead",
           "servicesObserve",
           "servicesPrefetch",
@@ -1239,6 +1278,12 @@ export function installServicesBackground() {
               message.op === "fusionPrices",
               options || /^\/(packs|families)\/?$/.test(new URL(sender.url!).pathname),
             );
+          case "reportOpen":
+          case "reportState":
+          case "reportRefresh":
+          case "reportClear":
+          case "reportDay":
+            return reports.handle(message.op, message.day);
           case "servicesBatchUsage":
             if (message.reset) usage = new BatchUsage();
             return usage.snapshot();
