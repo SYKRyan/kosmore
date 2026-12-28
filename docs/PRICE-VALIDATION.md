@@ -15,11 +15,18 @@ Changes to card data continue through `servicesCardsChanged`. When a batch finis
 
 The grid can clear the stale state on the existing element. Sale controls regain their normal actions after validation. The public and private defaults remain five minutes and one minute. Known auctions expire independently. Visible entries use the next known deadline. A failed check becomes eligible on focus, reentry or normal refresh after its cooldown. The clock does not start a retry loop.
 
-## Card details and selling in 2.6.0
+## Card details and selling
 
 Check **Last Sale** and **Median** together for the same finish. Each opens its own details in **Menu + card back** mode. Verify the median’s period, sale volume and stale state. A public lowest price alone cannot establish ownership. Verify the personal listing and bid count before offering a seller action.
 
 Use the [intercepted cases](../tests/browser/search-focus.spec.ts) for the card back, auction ownership and cancellation followed by relisting. Verify that confirmation precedes cancellation and that a new sale requires a separate submission. Use fixtures for these writes. The daily Profitable Quests estimate uses a separate UTC report and does not validate live listing prices.
+
+## Comparing original copies
+
+1. Inspect an ordinary Shiny, the Shiny #1 and a Full art serial 1 for the same subject. Check that the first two use different auction and sale prices. Full art uses its own market. The gold #1 beside a name describes that copy even when its sale price is missing.
+2. In Market, compare the **Shiny** and **#1** rows. Select a point and verify the matching UTC day and variant. Clear **#1**. The line, rows and selected sale totals should change together. The header, Active Auctions and card overlays should keep their prices and counts. Repeat with a pop-out and restore the checkbox.
+3. Confirm that both possible original finishes together contribute one set of original sales. Test an older response without the optional group and a subject with no history. The [numbered copy fixture](../tests/browser/listing-capture.spec.ts) and [empty history fixture](../tests/browser/market-latency.spec.ts) exercise these paths.
+4. In Card Overlays, enable both sale highlights. Test **Disable Pulse Animation** under each separately. A lowest listing or tie should stay green with its pulse disabled. An undercut should stay red with its pulse disabled. Bids stay steady. Check the linked name and disconnected Shux fallback in the preview. See [settings](../tests/browser/search-focus.spec.ts) and [auction states](../tests/browser/services-cache.spec.ts).
 
 ## Checking a build
 

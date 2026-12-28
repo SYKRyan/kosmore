@@ -110,6 +110,7 @@ export async function countActiveAuctions(
 }
 
 export interface ObservedAuction {
+  numberOne?: boolean;
   id: string;
   subjectId: string;
   finish: Finish;
@@ -135,6 +136,7 @@ function observedAuction(value: unknown): ObservedAuction | null {
     return {
       id: uuid(item.id).toLowerCase(),
       subjectId: subjectId(card.subjectId),
+      numberOne: numbering(item) ?? numbering(card),
       finish: finishOf({
         veil: item.veil,
         fullArt: item.fullArt ?? card.fullArt,

@@ -6,6 +6,8 @@ A pricing policy calculates a starting price in Kosmo for the specific copy you�
 
 Prices and active listings match the displayed finish and original #1 status. Each subject has one original #1, which can be standard or Shiny. Its market stays separate even when no price is available. Full Art serial 1 uses Full Art prices. Until numbering is known, the card uses ordinary prices for its finish. **My Last Listing** prefers an exact match and can still use older records with missing information when nothing known conflicts.
 
+To compare prices before applying a rule, open the [tooltip Market tab](../README.md#hover-tooltip). On a Shiny #1, **Shiny** shows ordinary copies and **#1** shows the original’s recorded sales. Those filters affect the graph, tables and selected statistics only. The rule still uses the copy being priced. Changing a **Disable Pulse Animation** preference also leaves policy inputs unchanged.
+
 Place **Last Sale** and **Median** on the same card in **Settings → Card Overlays** to compare them for the displayed finish. Moving a badge changes its position only. Choose starting-price helpers separately under **Sales Overlay**. For an eligible **Cancel & relist** action, review the new starting price, duration and fee before submitting. Closing the pricing dialog leaves the original listing canceled.
 
 To change where a highlight applies, use **Add location** in Card Overlays. Removing a location preserves its choices. Collection and Albums have separate price warning thresholds. Settings changes save automatically, while a policy draft still needs **Save**.

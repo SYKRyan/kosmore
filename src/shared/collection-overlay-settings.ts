@@ -10,7 +10,9 @@ export const overlaySwitches = {
   showAuctionBidCounts: "Show bid counts",
   showOnSaleOverlay: "Show For Sale label on cards",
   highlightLowestListings: "Highlight my lowest listings",
+  disableLowestListingPulse: "Disable Pulse Animation",
   warnUndercutListings: "Warn when my listing is undercut",
+  disableUndercutPulse: "Disable Pulse Animation",
   showSaleHistoryOverlay: "Show sale history icon on cards",
   showLastSalePriceOverlay: "Show price",
   useMedianOverlayPrice: "Use median price",
@@ -49,6 +51,8 @@ export function readOverlayOverride(raw: unknown, strict = false): ViewOverlayOv
     return;
   if (!raw.settings || typeof raw.settings !== "object") return;
   const s = {
+    disableLowestListingPulse: false,
+    disableUndercutPulse: false,
     showCustomHighlights: false,
     collectionShowHighlights: false,
     collectionHighlightPolicy: "",

@@ -69,6 +69,9 @@ test("Settings search focuses, filters across tabs and preserves edits at every 
     expect((await requests.boundingBox())!.x).toBeGreaterThan((await chase.boundingBox())!.x);
     await search.fill("friend hover delay");
     await expect(page.getByLabel("Friend hover delay", { exact: true })).toBeVisible();
+    await search.fill("Disable Pulse Animation");
+    await expect(page.getByLabel("Highlight my lowest listings")).toBeVisible();
+    await expect(page.getByLabel("Warn when my listing is undercut")).toBeVisible();
     await search.fill("noresult_7xk");
     await expect(page.locator(".settings-empty")).toBeVisible();
     await expect(page.locator(".settings-nav-link:visible")).toHaveCount(0);
@@ -105,7 +108,7 @@ test("Layout edits apply immediately, both sale values open separate details and
     const warnings = page.locator("#show-price-warning");
     expect((await highlights.boundingBox())!.y).toBeLessThan((await warnings.boundingBox())!.y);
     const sample = editor.getByRole("group", { name: "Sample card. Select a corner" });
-    await expect(sample.getByText("Shux", { exact: true })).toBeVisible();
+    await expect(sample.getByText("FixturePlayer", { exact: true })).toBeVisible();
     await expect(editor.getByRole("switch", { name: "Menu + card back" })).toBeVisible();
     await expect(editor.getByRole("checkbox", { name: "Cancel auction" })).toBeDisabled();
     const listings = [
@@ -118,6 +121,29 @@ test("Layout edits apply immediately, both sale values open separate details and
     await editor.getByRole("button", { name: "Seller", exact: true }).click();
     for (const name of listings)
       await expect(page.getByRole("switch", { name, exact: true })).toHaveCSS("width", "40px");
+    const pulses = page.getByRole("checkbox", { name: "Disable Pulse Animation", exact: true });
+    await expect(pulses).toHaveCount(2);
+    for (const [index, name] of listings.slice(1).entries()) {
+      const parent = page.getByRole("switch", { name, exact: true });
+      await expect(pulses.nth(index)).not.toBeChecked();
+      await expect(pulses.nth(index)).toBeDisabled();
+      await parent.check();
+      await pulses.nth(index).check();
+      await parent.uncheck();
+      await expect(pulses.nth(index)).toBeDisabled();
+      await expect(pulses.nth(index)).toBeChecked();
+    }
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 840 });
+      await page
+        .locator("#highlight-lowest-listings")
+        .evaluate((node) => node.scrollIntoView({ block: "center" }));
+      await expect(pulses.first()).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.screenshot({ path: "test-results/screenshots/listing-pulses-" + width + ".png" });
+    }
     await editor.getByRole("button", { name: "Undo", exact: true }).click();
     for (const name of listings)
       await expect(page.getByRole("checkbox", { name, exact: true })).toBeVisible();

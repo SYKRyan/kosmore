@@ -23,6 +23,7 @@ interface Editor {
   view: CollectionView;
   create: boolean;
   globalSettings: () => Settings;
+  previewName?: string;
   expert: boolean;
   save: (value: CollectionView) => Promise<void>;
   remove?: () => Promise<void>;
@@ -142,7 +143,7 @@ export function openViewEditor(options: Editor) {
   details.append(field("View name", name), iconRow, iconMessage, hotkey, preferences);
   const panels = [
     filters.panel,
-    collectionOverlayEditor(value, options.globalSettings),
+    collectionOverlayEditor(value, options.globalSettings, options.previewName),
     collectionTooltipEditor(value, options.globalSettings),
   ];
   const { tabSection, selectPanel } = editorTabs(

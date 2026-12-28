@@ -364,6 +364,7 @@ test("market overlays show sale and listing prices at top right and quest before
         exact: true,
       });
     await options.getByRole("link", { name: "Card Overlays", exact: true }).click();
+    await expect(options.locator("#card-overlays .km-face strong")).toHaveText("Shux");
     await options.screenshot({
       path: "test-results/screenshots/overlay-price-settings.png",
     });

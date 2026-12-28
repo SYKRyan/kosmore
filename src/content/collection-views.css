@@ -628,7 +628,10 @@
   transform: translateX(18px);
   background: var(--kmv-on-accent, var(--accent-ink, #261b0d));
 }
-.kmv-dialog .kmv-overlay-child {
+.kmv-dialog .kmv-overlay-nested {
+  padding-inline-start: 72px;
+}
+.kmv-dialog .kmv-overlay-child:not(.kmv-overlay-nested) {
   padding-inline-start: 48px;
 }
 .kmv-dialog label:has(input:disabled),

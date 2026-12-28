@@ -16,7 +16,9 @@ const parentSwitch: Partial<Record<OverlaySwitch, OverlaySwitch>> = {
   showLowestListingPriceOverlay: "showActiveAuctionsOverlay",
   showAuctionBidCounts: "showActiveAuctionsOverlay",
   highlightLowestListings: "showOnSaleOverlay",
+  disableLowestListingPulse: "highlightLowestListings",
   warnUndercutListings: "showOnSaleOverlay",
+  disableUndercutPulse: "warnUndercutListings",
   showLastSalePriceOverlay: "showSaleHistoryOverlay",
   useMedianOverlayPrice: "showLastSalePriceOverlay",
   collectionShowHighlights: "showCustomHighlights",
@@ -32,7 +34,11 @@ const layoutControls = new Set<OverlaySwitch>([
   "showFriendInterestOverlay",
   "showQuestOverlay",
 ]);
-export function collectionOverlayEditor(view: CollectionView, globals: () => Settings) {
+export function collectionOverlayEditor(
+  view: CollectionView,
+  globals: () => Settings,
+  previewName?: string,
+) {
   const panel = el("div", "kmv-overlay-panel");
   let custom = view.overlays?.settings;
   const original = snapshotOverlays(custom ?? globals());
@@ -41,6 +47,7 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     () => original,
     () => sync(false),
   );
+  layout.setPreviewName(previewName);
   const enabled = settingInput();
   enabled.checked = view.overlays?.enabled ?? false;
   const toggle = el("label", "", "Override card overlays for this view");
@@ -73,6 +80,8 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
     const effective = layoutReads(s);
     const available = (key: OverlaySwitch): boolean => {
       const parent = parentSwitch[key];
+      if (s.overlayLayout && parent === "showOnSaleOverlay")
+        return s.cardOverlaysEnabled && effective.showOnSaleOverlay;
       return (
         key === "cardOverlaysEnabled" ||
         (s.cardOverlaysEnabled && (!parent || (s[parent] && available(parent))))
@@ -87,8 +96,10 @@ export function collectionOverlayEditor(view: CollectionView, globals: () => Set
       const child = !!parent && !(s.overlayLayout && layoutControls.has(parent));
       setSettingRole(input, child ? "checkbox" : "switch");
       label.classList.toggle("kmv-overlay-child", child);
-      if (s.overlayLayout && ["highlightLowestListings", "warnUndercutListings"].includes(key))
-        input.disabled = !s.cardOverlaysEnabled || !effective.showOnSaleOverlay;
+      label.classList.toggle(
+        "kmv-overlay-nested",
+        !s.overlayLayout && !!parent && parentSwitch[parent] === "showOnSaleOverlay",
+      );
       if (s.overlayLayout && ["showAuctionBidCounts", "useMedianOverlayPrice"].includes(key))
         input.disabled = !s.cardOverlaysEnabled;
     }

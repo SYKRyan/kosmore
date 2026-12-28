@@ -4,7 +4,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 
 **New to KosMore?** [Install the extension](#first-installation), connect your player account, then hover over a card in your Collection. On a touch screen, turn on **Hover Tooltip → Mobile Friendly → Use Overlay Button Instead of Hover** and tap the Kosmora logo on the card.
 
-**What’s new in 2.7.0** · Explore [daily Market Reports](#market-reports), compare quest demand and highlight your own listings or pack pulls with `Card.IsMine`. See the [release notes](https://github.com/SYKRyan/kosmore/blob/main/docs/release-notes/2.7.0.md) for all changes since 2.6.11. The download also includes `RELEASE-NOTES.md` and `RELEASE-NOTES.txt`.
+**What’s new in 2.7.2** · Compare the original **#1** with other copies in the [Hover Tooltip](#hover-tooltip). Choose steady green or red [Card Overlays](#card-overlays) independently. See the [release notes](docs/release-notes/2.7.2.md) for changes since 2.7.0.
 
 ## Features at a glance
 
@@ -73,11 +73,15 @@ Use **Add location** to choose where a feature applies. Only eligible locations 
 
 ### Hover Tooltip
 
+A gold **#1** beside the card name identifies the copy you’re inspecting. **Last Sale** or **Median**, **Listed For**, and **Active Auctions** follow that copy even if you hide its line. Select **Listed For** to search the Market.
+
+For example, on a Shiny #1, leave **Shiny** and **#1** checked to compare ordinary Shiny sales with recorded resales of the original copy. You can make the same comparison from an ordinary card. Full art has its own numbering sequence, so its first copy stays in **Full art**. The chart shows completed sales only. Gifts and trades don’t create price points.
+
 Hover over a card or focus its link to inspect it. This works in places such as Collection, albums, pack reveals and summaries, sell and trade pickers, and Market Activity. On the single-card Sell page, a pinned tooltip automatically follows the card you’re selling. Select a family badge to open that family in your Collection. At the bottom, **Sell**, **Trade**, and **Gift** open Kosmora’s form for an eligible owned copy. You choose the details and complete the action there.
 
 | Tooltip tab | What you can do |
 | --- | --- |
-| **Market** | Select Standard, Shiny, or Full art to compare 30 days of completed sales. Select a chart point or daily row to see the corresponding UTC day, sale count, and minimum, median, and maximum prices. The chart also shows the average when available. **Listed For** opens the card’s Market search. A gold **#1** on Last Sale means the number-one copy sold. |
+| **Market** | Compare **Standard**, **Shiny**, **Full art**, and **#1** over the last 30 days. Each checkbox controls one line and its summary and daily rows. Select a point or row to highlight the matching UTC day and variant. Points show volume, low, average when available, and high. The line tracks the median. |
 | **My listing history** | See your saved starting prices and open single-card listings together. Lots and face-down listings are outside the open-listing feed. The Refresh hotkey rereads the available history. |
 | **Trade** | See friends whose saved family preferences match the card. Expand a friend to read their notes and see the matching families, or open their Social page or profile. |
 | **Notes** | Save a private note for the card. All copies and finishes of that card share the note within your account. |
@@ -103,9 +107,9 @@ Resize the pop-out by dragging its edge. Each mode remembers its own window size
 
 ### Tooltip Stat Boxes
 
-Under **Tooltip Stat Boxes**, show, hide, or reorder the figures above the tabs. **Min Price**, **Median Price**, **Max Price**, and **Sales · 30 days** follow the finishes selected in Market. **Active Auctions** counts open listings for the finish you’re inspecting.
+Under **Tooltip Stat Boxes**, show, hide, or reorder the figures above the tabs. **Min Price**, **Median Price**, **Max Price**, and **Sales · 30 days** follow the variants selected in Market. When only separate summaries are available, a combined median may be unavailable. Check one variant to see its own median. **Active Auctions** counts open listings matching the inspected copy’s finish and original #1 status.
 
-**Sale Rate · 30 days** estimates how often a listing sells from auctions this browser has observed. For example, **67% · 3** means two of three observed listings sold. The total includes known unsold and still-open listings. A dash means there are no observations for the selection. The Market tab also breaks the estimate down by finish.
+**Sale Rate · 30 days** estimates how often a listing sells from auctions this browser has observed. For example, **67% · 3** means two of three observed listings sold. The total includes known unsold and still-open listings. A dash means there are no observations for the selection. The Market tab also breaks the estimate down by variant.
 
 ### Pinned Albums
 
@@ -140,11 +144,15 @@ Use the date arrows or picker and switch between Plain, Shiny, Full Art, and All
 
 ### Card Overlays
 
-In **Settings → Card Overlays**, drag badges from the palette to a corner of the preview. Move or reorder them in the preview or list. Use Undo to reverse a change. The global layout applies immediately to Albums and the default Collection. Save a Collection View with its own override for a different layout.
+In **Settings → Card Overlays**, drag badges from the palette to a corner of the preview. The preview uses your linked player name when available and **Shux** otherwise. Move or reorder badges in the preview or list. Use Undo to reverse a change. The global layout applies immediately to Albums and the default Collection. Save a Collection View with its own override for a different layout.
 
 Choose **Menu + card back** to open details from a badge. Select Quest to see each matching roster sorted from Mythic to Common, with a rarity symbol beside each card and your current card highlighted. Select a price for that finish’s details. Use the back arrow to return to the card. Small screens use a full-screen dialog.
 
 **Duplicate rules.** Custom Highlights and Custom Pricing count standard, shiny and full art copies separately. If you own one standard and one shiny copy, neither matches a rule that looks for more than one copy. Revisit your Collection to refresh the counts. [How policy values work](docs/CUSTOM-PRICING.md#where-policy-values-come-from)
+
+**Matching copies.** Price and auction badges use the displayed finish and original #1 status. An identified original #1 with no sales won’t show ordinary sale prices. Until numbering is known, KosMore uses the ordinary market for that finish. Changing Market checkboxes in a tooltip leaves the overlays alone.
+
+**Steady listing colors.** Under **Highlight my lowest listings** and **Warn when my listing is undercut**, each **Disable Pulse Animation** checkbox starts off. Check either one to keep just that color steady. With green pulsing disabled, lowest prices and listings with bids look alike. Hover over **For Sale** for the details.
 
 **Checking prices.** A price stays visible while KosMore checks it. A small clock marks a last-known price when a check fails or has to wait. Hover over the badge for its status and last check time, when available. Some price buttons on sell screens stay disabled until the check succeeds, even if the amount you see hasn’t changed.
 
@@ -186,7 +194,7 @@ On **Sell** or **Sell Several Cards**, price helpers appear under the starting-p
 | **Last Sale** | Latest completed sale for this finish in the last 30 days. |
 | **Median** | Middle completed-sale price for this finish over the last 30 days. Enable it in Settings to show it. |
 | **Lowest Listed** | Lowest observed listing for this finish, using the current bid or the starting price when there are no bids. If you hold the lowest listing, the next competing price is used when available. |
-| **My Last Listing** | Your most recently confirmed starting price for this card across all finishes. The saved price is available offline once your account is verified. Use **Verify account** if the sell screen has yet to identify your player. |
+| **My Last Listing** | Your latest confirmed starting price for this finish and original #1 status. An older record missing those details can be used when compatible and no exact match is available. The saved price is available offline once your account is verified. Use **Verify account** if the sell screen has yet to identify your player. |
 | **Discount** | A flat amount or percentage off the latest qualifying unsold starting price once the configured unsold streak is reached. KosMore uses the card’s available listing history, which can include other copies. Canceled listings are skipped. |
 
 **Price a batch.** On **Sell Several Cards → Every Card → Quick Prices**, choose a source to apply it across the selection, including filtered and offscreen cards. Each card gets its own price, adjustment, and game rarity minimum. A row with a missing value keeps its price and shows which source was unavailable. The last successful change shows its source and amount, including changes made with Kosmora’s own price buttons. Warnings for different sources can appear together. Editing a row manually clears its feedback. Review the rows, then submit with Kosmora’s usual sale controls.
@@ -275,7 +283,7 @@ Open **Settings → Connected Account → Performance diagnostics** to check loa
 
 ### Backup & Restore
 
-Use a backup to move settings, pricing and highlight policies, highlight selections by location, your entire **My Functions** library, Collection Views, hotkeys, pinned albums, market finish filters, friend families and notes, and private card notes. The file includes all saved accounts and keeps their notes, views, and album shortcuts associated with the original player. To share one policy or function, use its own export control. [Sharing policies and functions](docs/CUSTOM-PRICING.md#share-or-restore)
+Use a backup to move settings, pricing and highlight policies, highlight selections by location, your entire **My Functions** library, Collection Views, hotkeys, pinned albums, Market variant filters (including #1), friend families and notes, and private card notes. The file includes all saved accounts and keeps their notes, views, and album shortcuts associated with the original player. To share one policy or function, use its own export control. [Sharing policies and functions](docs/CUSTOM-PRICING.md#share-or-restore)
 
 1. In **Settings → Backup & Restore**, choose **Export backup** and keep the JSON file somewhere private. It contains readable notes.
 2. In the destination browser, save or cancel pending Settings edits, then choose the file and review the import preview. You can do this without a signed-in game tab.

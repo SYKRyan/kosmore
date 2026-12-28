@@ -1,4 +1,10 @@
-import { FINISHES, type Finish, type MarketHistory } from "./types";
+import {
+  MARKET_VARIANTS,
+  marketVariant,
+  type MarketVariant,
+  type Finish,
+  type MarketHistory,
+} from "./types";
 
 /**
  * Per-card, per-finish market outcomes observed while browsing. Kosmora's auction
@@ -27,7 +33,7 @@ const DAY = 86_400_000;
 export type Outcome = "open" | "sold" | "unsold";
 export interface Observation {
   subjectId: string;
-  finish: Finish;
+  finish: MarketVariant;
   outcome: Outcome;
   /** Listing end (or when the ended tile was seen), epoch ms. */
   endsAt: number;
@@ -37,7 +43,8 @@ export type Observations = Map<string, Observation>;
 const OUTCOMES: Outcome[] = ["open", "sold", "unsold"];
 const AUCTION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const SUBJECT_ID = /^(0|[1-9]\d{0,17})$/;
-const isFinish = (value: unknown): value is Finish => FINISHES.includes(value as Finish);
+const isFinish = (value: unknown): value is MarketVariant =>
+  MARKET_VARIANTS.includes(value as MarketVariant);
 
 /** Compact stored form: { v: 2, a: { auctionId: [subjectId, finish, outcomeCode, endsAt] } }. */
 export function parseObservations(value: unknown): Observations {
@@ -69,7 +76,7 @@ export function parseObservations(value: unknown): Observations {
 }
 
 export function serializeObservations(observations: Observations) {
-  const a: Record<string, [string, Finish, number, number]> = {};
+  const a: Record<string, [string, MarketVariant, number, number]> = {};
   for (const [id, o] of observations)
     a[id] = [o.subjectId, o.finish, OUTCOMES.indexOf(o.outcome), o.endsAt];
   return { v: 2 as const, a };
@@ -91,7 +98,8 @@ export function recordObservation(
     return false;
   const previous = observations.get(id);
   const keepPrevious = !!previous && previous.outcome !== "open" && next.outcome === "open";
-  const merged: Observation = keepPrevious ? previous! : { ...next };
+  const merged: Observation = { ...(keepPrevious ? previous : next) };
+  if (previous?.finish === "numberOne" || next.finish === "numberOne") merged.finish = "numberOne";
   if (
     previous &&
     previous.subjectId === merged.subjectId &&
@@ -149,7 +157,11 @@ export function resolveWithHistory(
   for (const [id, o] of observations) {
     if (o.subjectId !== subjectId || o.outcome !== "open") continue;
     if (sold.has(id)) o.outcome = "sold";
-    else if (o.finish === history.finish && history.complete && o.endsAt + SETTLE_MS < loadedAt)
+    else if (
+      o.finish === marketVariant(history.finish, history.numberOne) &&
+      history.complete &&
+      o.endsAt + SETTLE_MS < loadedAt
+    )
       o.outcome = "unsold";
     else continue;
     changed.push(id);
@@ -163,7 +175,7 @@ export interface FinishRate {
   /** Whole percent, or null without any settled listing. */
   percent: number | null;
 }
-export type SaleRates = Record<Finish, FinishRate>;
+export type SaleRates = Record<MarketVariant, FinishRate>;
 
 const rate = (sold: number, total: number): FinishRate => ({
   sold,
@@ -181,13 +193,13 @@ export function saleRates(
   observations: Observations,
   subjectId: string,
   now = Date.now(),
-  cached: Partial<Record<Finish, CachedMarketSample>> = {},
+  cached: Partial<Record<MarketVariant, CachedMarketSample>> = {},
 ): SaleRates {
   const today = new Date(now).toISOString().slice(0, 10);
   const firstDay = new Date(now - (SALE_RATE_DAYS - 1) * DAY).toISOString().slice(0, 10);
   const counts = Object.fromEntries(
-    FINISHES.map((f) => [f, { soldByDay: new Map<string, number>(), open: 0, unsold: 0 }]),
-  ) as Record<Finish, { soldByDay: Map<string, number>; open: number; unsold: number }>;
+    MARKET_VARIANTS.map((f) => [f, { soldByDay: new Map<string, number>(), open: 0, unsold: 0 }]),
+  ) as Record<MarketVariant, { soldByDay: Map<string, number>; open: number; unsold: number }>;
   for (const o of observations.values()) {
     if (o.subjectId !== subjectId) continue;
     const count = counts[o.finish];
@@ -201,7 +213,7 @@ export function saleRates(
     else count.soldByDay.set(day, (count.soldByDay.get(day) ?? 0) + 1);
   }
   return Object.fromEntries(
-    FINISHES.map((f) => {
+    MARKET_VARIANTS.map((f) => {
       const { soldByDay, open, unsold } = counts[f];
       const history = cached[f]?.history;
       const mergeDay = (day: string, n: number) => {
@@ -228,7 +240,7 @@ export function saleRates(
 }
 
 /** Combined rate across the given finishes. */
-export function combinedRate(rates: SaleRates, finishes: Finish[]): FinishRate {
+export function combinedRate(rates: SaleRates, finishes: MarketVariant[]): FinishRate {
   let sold = 0,
     total = 0;
   for (const f of finishes) {

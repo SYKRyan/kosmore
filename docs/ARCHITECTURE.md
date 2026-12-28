@@ -29,11 +29,17 @@ A page message is untrusted. It can invalidate the current account. It cannot es
 
 Use the observation start time to compare freshness. A slow response can fill a missing attribute without replacing a newer attribute. Target fields retain per-field times and sources. Native details retain individual times for selected copy and card attributes. Complete snapshots keep their own observation time. Do not treat missing, false and zero as equivalent.
 
+## Copy identity and market comparisons
+
+[Market selection](../src/shared/market-selection.ts) derives five lookup keys from one subject response. Standard and Shiny each have ordinary and original #1 lookups. Full art has one lookup for its separate sequence. A positive serial takes precedence over a numbering flag. Exact non-Full-art copy IDs can establish the original even when another surface omits the serial.
+
+The [tooltip](../src/content/popup.ts) keeps the selected lookup for its header and active auction count. Its comparison uses four variants. [Market summaries](../src/shared/market-summary.ts) use the shared original #1 totals once and merge observed numbered transactions by auction ID. The chart and daily rows share a UTC day and variant key. The source tab supplies the same lookups to the detached window. Filters affect the comparison and selected statistics. Overlays and pricing rules always resolve the individual copy.
+
 ## Settings, overlays and focus changes
 
 [Settings autosave](../src/options/auto-save.ts) persists edited groups. Numbers commit on blur or Enter. Search filters existing controls to preserve edits. Policy drafts, pack defaults and chase order keep explicit confirmations. Import checks dependencies for seller actions and per-player focus settings.
 
-[Card layout](../src/shared/card-layout.ts) stores ordered badge IDs by corner. A Collection View override can supply its own layout, click behavior and seller permissions. [Card actions](../src/content/card-actions.ts) display contextual information. [Relisting](../src/content/relist.ts) separates cancellation from the new listing. Closing the dialog cannot undo a cancellation.
+[Card layout](../src/shared/card-layout.ts) stores ordered badge IDs by corner. A Collection View override can supply its own layout, click behavior, seller permissions and two listing pulse preferences. The preview reads the linked name from connection status in Settings. Inside the game, the worker returns the name only for a matching, unblocked, unexpired link. The fallback name is Shux. Preview text stays outside saved layouts. [Card actions](../src/content/card-actions.ts) display contextual information. [Relisting](../src/content/relist.ts) separates cancellation from the new listing. Closing the dialog cannot undo a cancellation.
 
 [Pack History](../src/pack-history-store.ts) stores opening actions in the worker’s kosmore.pack-history IndexedDB database. The timeline is indexed by player, state and timestamp. A batch can reference several openings. Pending records stay hidden until completion. The 500 completed actions retained per player are separate from the pricing cache and backup export.
 
@@ -55,6 +61,6 @@ For a release, match the version in `package.json` and `public/manifest.json` an
 
 Use the Node and pnpm versions in [package.json](../package.json). Run `pnpm format` for mechanical changes, `pnpm lint` for ESLint and Stylelint, and `pnpm check` for type checking, linting, Prettier, Vitest and a fresh build. Generated bundles, packages, dependencies, captures and release files are excluded. The compiler alias keeps TypeScript 7 for the project and supplies the compatible TypeScript parser dependency separately.
 
-Install the pinned browser with `pnpm exec playwright install --no-shell chromium`. Run `pnpm test:browser` after building, or `pnpm verify` for both stages. Browser fixtures intercept game traffic, use temporary Chromium profiles and emulate Services. Set `KOSMORE_COLLECTION_BASELINE` and `KOSMORE_UPGRADE_FROM` to an unpacked 2.5.0 build to run the historical comparison. For the 2.7.0 upgrade check, set only `KOSMORE_UPGRADE_FROM` to the directory containing the unpacked 2.6.11 manifest. Keep that directory outside `dist` because the build regenerates it. With no old bundle the upgrade test seeds v4 storage in a temporary profile.
+Install the pinned browser with `pnpm exec playwright install --no-shell chromium`. Run `pnpm test:browser` after building, or `pnpm verify` for both stages. Browser fixtures intercept game traffic, use temporary Chromium profiles and emulate Services. Set `KOSMORE_COLLECTION_BASELINE` and `KOSMORE_UPGRADE_FROM` to an unpacked 2.5.0 build to run the historical comparison. For an upgrade check against a previous build, set only `KOSMORE_UPGRADE_FROM` to the directory containing its unpacked manifest. Keep that directory outside `dist` because the build regenerates it. With no old bundle the upgrade test seeds v4 storage in a temporary profile.
 
 When adding a route, document its method, response projection, scope, timestamp and completeness rules. Add an out-of-order response test, stale account test and request budget assertion. A new native read also needs a row in the [request inventory](../native-requests-todo.md). Keep dormant features behind [their existing flags](../src/shared/feature-availability.ts).

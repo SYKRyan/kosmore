@@ -32,6 +32,7 @@ export type Request =
       collected?: string;
       goal?: import("./focus").Goal;
     }
+  | { requestId: string; op: "servicesPreviewName"; account: string }
   | { requestId: string; op: "fusionCatalog" | "fusionPrices"; account: string }
   | { requestId: string; op: "fusionChases"; account: string; ids: string[] }
   | {

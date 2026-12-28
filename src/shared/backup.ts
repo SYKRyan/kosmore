@@ -43,7 +43,7 @@ import {
   validSalePrice,
 } from "./sales-prices";
 import { subjectId, uuid } from "../kosmora/contracts";
-import { FINISHES, messageOf, type Finish, type Settings } from "./types";
+import { MARKET_VARIANTS, messageOf, type MarketVariant, type Settings } from "./types";
 
 export const MAX_BACKUP_FILE_BYTES = 32 * 1024 * 1024;
 const ACCOUNT = /^[a-z0-9_]{1,24}$/;
@@ -76,7 +76,7 @@ export interface KosMoreBackup {
   exportedAt: string;
   extensionVersion: string;
   settings: Settings;
-  marketFinishes: Finish[];
+  marketFinishes: MarketVariant[];
   friendReminders: { account: string; friend: string; value: FriendReminder }[];
   cardNotes: { account: string; subjectId: string; value: CardNote }[];
 }
@@ -396,7 +396,7 @@ export function validateBackup(value: unknown): KosMoreBackup {
     throw new Error("The backup's export date or extension version is invalid.");
   const settings = backupSettings(raw.settings);
   const finishes = array(raw.marketFinishes, "Market filters");
-  if (!finishes.every((f) => FINISHES.includes(f as Finish)))
+  if (!finishes.every((f) => MARKET_VARIANTS.includes(f as MarketVariant)))
     throw new Error("The backup contains an unsupported market finish.");
   unique(finishes as string[], "Market filters");
   const friendReminders = array(raw.friendReminders, "Friend reminders").map((value) => {
@@ -504,7 +504,7 @@ export function createBackup(
     settings: Object.hasOwn(values, SETTINGS_KEY) ? values[SETTINGS_KEY] : defaults(),
     marketFinishes: Object.hasOwn(values, MARKET_FINISHES_KEY)
       ? values[MARKET_FINISHES_KEY]
-      : [...FINISHES],
+      : [...MARKET_VARIANTS],
     friendReminders,
     cardNotes,
   });

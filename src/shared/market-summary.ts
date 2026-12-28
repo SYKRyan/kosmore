@@ -1,4 +1,4 @@
-import type { MarketHistory } from "./types";
+import { marketVariant, type MarketHistory } from "./types";
 import { formatKosmo } from "../kosmora/contracts";
 
 export interface PriceSummary {
@@ -23,7 +23,39 @@ function meanPrice(sum: bigint, count: number) {
   return formatKosmo(((sum + n / 2n) / n).toString());
 }
 
+// Both numbered views project the same Services totals. Local sales, however,
+// are observed per finish and can supply history before Services has a bucket.
+export function numberOneHistory(plain?: MarketHistory | Error, shiny?: MarketHistory | Error) {
+  const views = [plain, shiny].filter((h): h is MarketHistory => !!h && !(h instanceof Error));
+  const base = views.find((h) => h.daily) ?? views[0];
+  if (!base) return plain ?? shiny;
+  const sales = [
+    ...new Map(
+      views
+        .flatMap((h) => h.sales)
+        .filter((s) => s.numberOne)
+        .map((s) => [s.auctionId, s]),
+    ).values(),
+  ];
+  const lastSale = views
+    .flatMap((h) => h.lastSale ?? [])
+    .sort((a, b) => Date.parse(b.soldAt) - Date.parse(a.soldAt))[0];
+  if (base.daily?.length || base.count || !sales.length) return { ...base, sales, lastSale };
+  const prices = sales.map((s) => BigInt(s.price)).sort((a, b) => (a < b ? -1 : +(a > b)));
+  const mid = Math.floor(prices.length / 2);
+  return {
+    ...base,
+    sales,
+    lastSale,
+    count: sales.length,
+    low: String(prices[0]),
+    high: String(prices.at(-1)),
+    median: String(prices.length % 2 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2n),
+  };
+}
+
 export function dailySalePrices(history: MarketHistory) {
+  const finish = marketVariant(history.finish, history.numberOne);
   const days = new Map<string, bigint[]>();
   const seen = new Set<string>();
   for (const sale of history.sales) {
@@ -63,7 +95,7 @@ export function dailySalePrices(history: MarketHistory) {
         return {
           day: row.day,
           count: row.count,
-          finish: history.finish,
+          finish,
           average,
           min: formatKosmo(row.low),
           median: formatKosmo(row.median),
@@ -74,7 +106,7 @@ export function dailySalePrices(history: MarketHistory) {
     prices.sort((a, b) => (a < b ? -1 : +(a > b)));
     return {
       day,
-      finish: history.finish,
+      finish,
       count: prices.length,
       average: mean(prices),
       min: formatKosmo(prices[0].toString()),

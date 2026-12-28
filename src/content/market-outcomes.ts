@@ -1,6 +1,6 @@
 import { resolveCard } from "../kosmora/dom";
 import { finishOf, type Observation } from "../shared/sale-observations";
-import type { Finish } from "../shared/types";
+import { marketVariant, type MarketVariant } from "../shared/types";
 import { observePage, type PageChanges } from "./page-changes";
 import type { SaleObservationStore } from "./sale-observation-store";
 
@@ -10,7 +10,7 @@ const AUCTION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12
 export interface TileOutcome {
   auctionId: string;
   subjectId: string;
-  finish: Finish;
+  finish: MarketVariant;
   outcome: "sold" | "unsold";
 }
 
@@ -39,7 +39,7 @@ export function readTileOutcome(tile: Element, doc: Document = document): TileOu
   return {
     auctionId: auctionId.toLowerCase(),
     subjectId: card.subjectId,
-    finish,
+    finish: marketVariant(finish, card.numberOne),
     outcome,
   };
 }

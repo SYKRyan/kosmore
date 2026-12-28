@@ -7,10 +7,10 @@ import {
 } from "../../src/shared/market-preferences";
 afterEach(() => vi.unstubAllGlobals());
 it("defaults to all variants while preserving a deliberate empty selection", () => {
-  expect(parseMarketFinishes(undefined)).toEqual(["plain", "veil", "fullart"]);
+  expect(parseMarketFinishes(undefined)).toEqual(["plain", "veil", "fullart", "numberOne"]);
   expect(parseMarketFinishes([])).toEqual([]);
   expect(parseMarketFinishes(["veil", "plain", "plain", "unknown"])).toEqual(["plain", "veil"]);
-  expect(parseMarketFinishes(["unknown"])).toEqual(["plain", "veil", "fullart"]);
+  expect(parseMarketFinishes(["unknown"])).toEqual(["plain", "veil", "fullart", "numberOne"]);
 });
 it("persists rapid filter changes in order without touching options-page settings", async () => {
   const store: Record<string, unknown> = {

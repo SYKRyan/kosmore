@@ -159,6 +159,7 @@ it("shows the card's own sale rate for the selected variants with its sample siz
     plain: { sold: 2, total: 3, percent: 67 },
     veil: { sold: 0, total: 1, percent: 0 },
     fullart: { sold: 0, total: 0, percent: null },
+    numberOne: { sold: 0, total: 0, percent: null },
   };
   const all = definition.read(
     statSnapshot(undefined, {}, ["plain", "veil", "fullart"], undefined, undefined, rates),

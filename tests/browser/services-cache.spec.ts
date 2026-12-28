@@ -849,9 +849,14 @@ test("uses the unified Services response on a cold cache, then reuses it across 
           },
           { service, bids, price, addCompetitor },
         );
-      const switches = async (green: boolean, red = green) =>
+      const switches = async (
+        green: boolean,
+        red = green,
+        steadyGreen = false,
+        steadyRed = false,
+      ) =>
         worker.evaluate(
-          async ({ green, red }) => {
+          async ({ green, red, steadyGreen, steadyRed }) => {
             const key = "kosmore.settings",
               saved = await chrome.storage.local.get(key);
             await chrome.storage.local.set({
@@ -859,10 +864,12 @@ test("uses the unified Services response on a cold cache, then reuses it across 
                 ...(saved[key] as object),
                 highlightLowestListings: green,
                 warnUndercutListings: red,
+                disableLowestListingPulse: steadyGreen,
+                disableUndercutPulse: steadyRed,
               },
             });
           },
-          { green, red },
+          { green, red, steadyGreen, steadyRed },
         );
       await publishListings(0, "7500000");
       await switches(true);
@@ -870,6 +877,11 @@ test("uses the unified Services response on a cold cache, then reuses it across 
       await expect(first).toHaveAttribute("data-sole-own-listing", "");
       await expect(first).toHaveCSS("border-top-color", "rgb(87, 237, 140)");
       await expect(label).toHaveAttribute("data-state", "lowest");
+      await expect(label).toHaveAttribute("data-pulse", "");
+      await switches(true, true, true);
+      await expect(label).not.toHaveAttribute("data-pulse", "");
+      await expect(label).toHaveAttribute("data-state", "lowest");
+      await switches(true, true, false, true);
       await expect(label).toHaveAttribute("data-pulse", "");
       await grid.emulateMedia({ reducedMotion: "reduce" });
       expect(await label.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe(
@@ -882,6 +894,9 @@ test("uses the unified Services response on a cold cache, then reuses it across 
       await publishListings(0, "10000000");
       await expect(label).toHaveAttribute("data-state", "undercut");
       await expect(first).not.toHaveAttribute("data-sole-own-listing");
+      await expect(label).not.toHaveAttribute("data-pulse", "");
+      await switches(true, true, true, false);
+      await expect(label).toHaveAttribute("data-pulse", "");
       await switches(true, false);
       await expect(label).not.toHaveAttribute("data-state");
       await switches(false, true);

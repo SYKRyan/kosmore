@@ -22,6 +22,7 @@ type ViewSwitch = keyof typeof collectionSwitches;
 export class CollectionViewSettings {
   readonly host = el("section", "panel");
   private linkedAccount = "";
+  private previewName?: string;
   private editor?: HTMLDialogElement;
   private list = el("ol", "stat-choices");
   private empty = el("p", "empty");
@@ -109,7 +110,8 @@ export class CollectionViewSettings {
   get account() {
     return this.linkedAccount;
   }
-  setLinkedAccount(key: string) {
+  setLinkedAccount(key: string, previewName?: string) {
+    this.previewName = previewName;
     if (key === this.linkedAccount) return;
     this.editor?.close();
     this.draft().collectionViews = structuredClone(this.saved().collectionViews);
@@ -238,6 +240,7 @@ export class CollectionViewSettings {
     this.editor = openViewEditor({
       view: initial,
       globalSettings: this.saved,
+      previewName: this.previewName,
       create: !view,
       expert: session?.expert ?? false,
       families: session

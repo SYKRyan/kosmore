@@ -1,7 +1,7 @@
 import { parseObservedAuctions } from "../kosmora/auctions";
 import { isRelayMessage, RELAY_AUCTIONS, RELAY_READY } from "../shared/page-relay";
 import { resolveWithHistory } from "../shared/sale-observations";
-import type { MarketHistory } from "../shared/types";
+import { marketVariant, type MarketHistory } from "../shared/types";
 import type { SaleObservationStore } from "./sale-observation-store";
 
 /**
@@ -27,7 +27,7 @@ export function listenToPageRelay(
         auction.id,
         {
           subjectId: auction.subjectId,
-          finish: auction.finish,
+          finish: marketVariant(auction.finish, auction.numberOne),
           outcome: auction.outcome,
           endsAt: auction.endsAt,
         },
@@ -54,7 +54,7 @@ export class HistoryResolver {
         sale.auctionId,
         {
           subjectId,
-          finish: sale.finish,
+          finish: marketVariant(sale.finish, sale.numberOne),
           outcome: "sold",
           endsAt: Date.parse(sale.soldAt),
         },

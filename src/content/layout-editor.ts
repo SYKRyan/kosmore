@@ -80,6 +80,10 @@ export function layoutEditor(
 ) {
   const host = el("div", "km-layout");
   host.setAttribute("aria-label", "Card layout overlays corners presets");
+  const previewName = el("strong", "", "Shux");
+  function setPreviewName(handle?: string) {
+    previewName.textContent = handle?.trim() || "Shux";
+  }
   let selected: Corner = "topLeft",
     compare = false;
   const history: Placement[] = [];
@@ -158,7 +162,7 @@ export function layoutEditor(
     const art = el("div", "km-art");
     art.style.backgroundImage = "url(" + JSON.stringify(illustration) + ")";
     const face = el("div", "km-face");
-    face.append(el("strong", "", "Shux"), el("small", "", "Rare  ·  No. 42069"));
+    face.append(previewName, el("small", "", "Rare  ·  No. 42069"));
     if (Math.max(l.corners.bottomLeft.length, l.corners.bottomRight.length) > 2)
       face.classList.add("km-raised");
     art.append(face);
@@ -446,5 +450,5 @@ export function layoutEditor(
         .find((n) => (n.getAttribute("aria-label") ?? n.textContent) === focused)
         ?.focus({ preventScroll: true });
   }
-  return { host, render, reset: () => render(true) };
+  return { host, render, setPreviewName, reset: () => render(true) };
 }

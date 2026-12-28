@@ -747,9 +747,19 @@ test("ordinary Shiny, original Shiny #1 and Full Art serial 1 share a subject wi
     showLowestListingPriceOverlay: true,
   });
   const details = serviceDetails("42");
-  const sale = (amount: string, numberOne = false) => ({
-    ...details.sales.plain,
-    lastSale: { ...details.sales.plain.lastSale, price: amount, numberOne },
+  const date = (daysAgo: number) => new Date(Date.now() - daysAgo * 86400000).toISOString();
+  const day = (price: string, daysAgo: number) => ({
+    day: date(daysAgo).slice(0, 10),
+    count: 1,
+    low: price,
+    median: price,
+    high: price,
+  });
+  const sale = (amount: string, daysAgo: number, numberOne = false) => ({
+    last30Days: { count: 1, median: amount },
+    low: amount,
+    high: amount,
+    lastSale: { at: date(daysAgo), price: amount, numberOne },
   });
   const auction = (finish: string, price: string, numberOne = false) => ({
     ...details.auctions[0],
@@ -762,11 +772,22 @@ test("ordinary Shiny, original Shiny #1 and Full Art serial 1 share a subject wi
       ...details,
       sales: {
         ...details.sales,
-        shiny: sale("12000000"),
-        numberOne: sale("95000000", true),
-        fullart: sale("22000000"),
+        plain: sale("6000000", 25),
+        shiny: sale("12000000", 9),
+        numberOne: {
+          ...sale("95000000", 0, true),
+          last30Days: { count: 2, median: "90000000" },
+          low: "85000000",
+          high: "95000000",
+        },
+        fullart: sale("22000000", 6),
       },
-      history: { ...details.history, numberOne: [] },
+      history: {
+        plain: [day("6000000", 25)],
+        shiny: [day("12000000", 9)],
+        fullart: [day("22000000", 6)],
+        numberOne: [day("85000000", 19), day("95000000", 0)],
+      },
       auctions: [
         auction("shiny", "14000000"),
         auction("shiny", "97000000", true),
@@ -808,7 +829,52 @@ test("ordinary Shiny, original Shiny #1 and Full Art serial 1 share a subject wi
       await expect(tile.locator(".signal-badge.sale .number-one")).toHaveCount(i === 1 ? 1 : 0);
     }
     await tiles.nth(1).hover();
-    await expect(fx.page.locator("#kosmore-root .last-sold")).toContainText("$95.00");
+    const popup = fx.page.locator("#kosmore-root");
+    await expect(popup.locator("h2 .number-one")).toHaveText("#1");
+    await expect(popup.locator(".last-sold")).toContainText("$95.00");
+    await expect(popup.locator(".listed-for")).toContainText("$97");
+    await expect(popup.locator(".stats tbody tr td:first-child")).toHaveText([
+      "Standard",
+      "Shiny",
+      "Full art",
+      "#1",
+    ]);
+    await expect(popup.locator('[data-stat-id="salesCount"] strong')).toHaveText("5");
+    await expect(popup.locator('[data-stat-id="maxPrice"] strong')).toHaveText("95");
+    await expect(popup.locator('[data-stat-id="saleRate"] strong')).toHaveText("63% · 8");
+    const points = popup.locator('circle[data-daily-point$="/numberOne"]');
+    await expect(points).toHaveCount(2);
+    await expect(popup.locator('tr[data-daily-row$="/numberOne"]')).toHaveCount(2);
+    await expect(popup.locator(".stats td").first()).toHaveCSS("color", "rgb(238, 234, 247)");
+    await popup.screenshot({ path: "test-results/screenshots/tooltip-original.png" });
+    await points.first().focus();
+    await fx.page.keyboard.press("Enter");
+    await expect(popup.locator("tr[data-selected] .daily-variant")).toHaveText("#1");
+    const first = popup.getByRole("checkbox", { name: "#1", exact: true });
+    await first.uncheck();
+    await expect(points).toHaveCount(0);
+    await expect(popup.locator('[data-stat-id="salesCount"] strong')).toHaveText("3");
+    await expect(popup.locator(".last-sold")).toContainText("$95.00");
+    await first.check();
+    await fx.page.keyboard.press("Escape");
+    await tiles.first().hover();
+    await expect(popup.locator(".last-sold")).toContainText("$12.00");
+    await expect(popup.locator("h2 .number-one")).toHaveCount(0);
+    await expect(points).toHaveCount(2);
+    await expect(tiles.first().locator(".signal-badge.sale .badge-price")).toHaveText("$12");
+    await fx.page.keyboard.press("Escape");
+    await tiles.nth(1).hover();
+    await popup.getByRole("button", { name: "Pin popup", exact: true }).click();
+    const originalSize = fx.page.viewportSize()!;
+    try {
+      await fx.page.setViewportSize({ width: 390, height: 840 });
+      await expect(points).toHaveCount(2);
+      await expect(popup.locator("h2 .number-one")).toBeVisible();
+      await popup.screenshot({ path: "test-results/screenshots/tooltip-original-390.png" });
+    } finally {
+      await fx.page.setViewportSize(originalSize);
+      await fx.page.keyboard.press("Escape");
+    }
   } finally {
     await fixture.evaluate((remove) => remove());
   }

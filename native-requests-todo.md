@@ -6,7 +6,7 @@ All paths below start with `/api`. These are extension-initiated requests. The p
 | --- | --- | --- | --- |
 | GET /me | Private UI, Settings discovery, Collection Views, profile navigation, private actions | Share in-flight checks within a document. Display checks reuse verified identity briefly. Page hints can invalidate identity but cannot verify a player. Writes require fresh verification. | Two Settings queries with two matching tabs went from four reads to one. Measure miss and account-switch cases. Never substitute a linked Services account for the current game session. |
 | GET /collection/{subject} | Pinned albums, copy picker, Sell, Gift, For Sale link | Collection totals and duplicate highlights use observed grid quantities without a detail request. Reuse observed copies and the 30-second display cache. Recheck ownership immediately before sensitive actions. | Determine whether more complete native snapshots can remove remaining display misses. Keep the action checks. |
-| GET /me/auctions | Resolve an explicitly selected For Sale link to a game auction UUID | Prefer matching known finish and displayed listing. Page selling results only as needed. | Services identifiers are opaque. Revisit if Services can provide native links. |
+| GET /me/auctions | Resolve an explicitly selected For Sale link to a game auction UUID | Match known finish, original #1 status and displayed listing. Page selling results only as needed. | Services identifiers are opaque. Revisit if Services can provide native links. |
 | GET /albums | Settings and pinned albums catalog | Five-minute account cache, shared across tabs, also populated by game responses. | Assess invalidation after rename, creation and deletion. |
 | GET /albums?contains={subject} | Verify stale removal, confirm deletion, resolve ambiguous addition | Account and subject membership, five minutes fresh and another day retained. No hover membership polling. | Investigate definitive mutation receipts. A filtered binder cannot prove absence. |
 | POST /albums/{album}/items | Explicit add with selected, verified copy | Serialize duplicate actions. One write. Accept a definitive response or verify membership. | Retain native action. Never replay an ambiguous result. |
@@ -29,6 +29,10 @@ All paths below start with `/api`. These are extension-initiated requests. The p
 | GET /me/families | Dormant Family Impact counts | Scoped batches of 50 or complete pages of 1,000. Cache by account and query. | Reuse only matching scopes and complete pages. Review invalidation after collection changes. |
 
 Pricing expressions, highlight evaluation and trade-interest calculations must not initiate native reads. Trade counts require complete observed picker pages. Public enrichment belongs in the existing Services queue. Test against cold and warm multi-tab profiles before changing a fallback.
+
+## Copy identification and preview
+
+The four tooltip variants reuse the same Services card response and observed sales. Existing observations of copy IDs, serials and number-one flags can establish the original. Switching variants, showing the header icon and disabling listing pulses add no native requests. The layout preview uses the existing link in the extension worker. The Collection View editor can ask for the matching name without another game identity read.
 
 ## 2.5.5 review
 

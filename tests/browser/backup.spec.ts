@@ -510,6 +510,8 @@ test("upgrades an existing profile in place, preserves private data and indexes 
       "2.5.8",
       "2.6.0",
       "2.6.11",
+      "2.7.0",
+      "2.7.1",
     ]).toContain(await before.background.evaluate(() => chrome.runtime.getManifest().version));
   const saved = {
     ...sourceValues(),

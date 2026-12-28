@@ -148,6 +148,10 @@
     0 0 9px #051124;
 }
 .km-layout .km-face strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font:
     600 19px/1.25 Georgia,
     serif;

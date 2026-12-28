@@ -891,7 +891,9 @@ export class CardOverlays {
     const bidsChanged = this.settings?.showAuctionBidCounts !== settings.showAuctionBidCounts;
     const highlightsChanged =
       this.settings?.highlightLowestListings !== settings.highlightLowestListings ||
-      this.settings?.warnUndercutListings !== settings.warnUndercutListings;
+      this.settings?.warnUndercutListings !== settings.warnUndercutListings ||
+      this.settings?.disableLowestListingPulse !== settings.disableLowestListingPulse ||
+      this.settings?.disableUndercutPulse !== settings.disableUndercutPulse;
     const priceModeChanged =
       this.settings?.useMedianOverlayPrice !== settings.useMedianOverlayPrice;
     const warning = snapshot.warning;
@@ -1461,7 +1463,10 @@ export class CardOverlays {
     const state = label.dataset.state;
     label.toggleAttribute(
       "data-pulse",
-      entry.visible && !document.hidden && (state === "lowest" || state === "undercut"),
+      entry.visible &&
+        !document.hidden &&
+        ((state === "lowest" && !this.settings?.disableLowestListingPulse) ||
+          (state === "undercut" && !this.settings?.disableUndercutPulse)),
     );
   }
   private async openOwnAuction(entry: Entry) {

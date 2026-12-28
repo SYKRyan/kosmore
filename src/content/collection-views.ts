@@ -30,6 +30,7 @@ import { openViewEditor, installViewStyles } from "./collection-editor";
 import { materialIcon } from "./material-icon";
 import { pinIcon, headerIcon } from "./icons";
 import { RELAY_PACK } from "../shared/page-relay";
+import { request } from "../shared/messages";
 import { moveItem } from "../shared/list-order";
 
 let previousPath = location.pathname;
@@ -486,7 +487,10 @@ export function installCollectionViews() {
     const current = view ? base.views.find((v) => v.id === view.id) : undefined;
     if (view && !current) return;
     const filters = currentFilters(key);
-    const allowed = await eligibility(key);
+    const [allowed, previewName] = await Promise.all([
+      eligibility(key),
+      request<string | null>({ op: "servicesPreviewName", account: key }).catch(() => null),
+    ]);
     if (key !== account || !onCollection()) return;
     if (filters.sort === "median" && !allowed) delete filters.sort;
     const initial = current ?? {
@@ -499,6 +503,7 @@ export function installCollectionViews() {
     modal = openViewEditor({
       view: initial,
       globalSettings: () => settings!,
+      previewName: previewName ?? undefined,
       create,
       expert: allowed,
       families,

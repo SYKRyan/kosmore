@@ -783,6 +783,15 @@ const highlightLowest = overlayPriceToggle(
     draft.highlightLowestListings = checked;
   },
 );
+const disableLowestPulse = overlayPriceToggle(
+  highlightLowest,
+  "disable-lowest-listing-pulse",
+  "Disable Pulse Animation",
+  "Keep green steady for lowest listings and ties, just like listings with bids.",
+  (checked) => {
+    draft.disableLowestListingPulse = checked;
+  },
+);
 const warnUndercut = overlayPriceToggle(
   onSaleOverlay,
   "warn-undercut-listings",
@@ -792,6 +801,24 @@ const warnUndercut = overlayPriceToggle(
     draft.warnUndercutListings = checked;
   },
 );
+const disableUndercutPulse = overlayPriceToggle(
+  warnUndercut,
+  "disable-undercut-pulse",
+  "Disable Pulse Animation",
+  "Keep the red warning steady when another listing is cheaper.",
+  (checked) => {
+    draft.disableUndercutPulse = checked;
+  },
+);
+for (const input of [disableLowestPulse, disableUndercutPulse])
+  input.closest(".row")!.classList.add("settings-subsetting-text");
+groupSubsettings(highlightLowest, disableLowestPulse.closest<HTMLElement>(".row")!);
+groupSubsettings(warnUndercut, disableUndercutPulse.closest<HTMLElement>(".row")!);
+function syncListingPulses() {
+  disableLowestPulse.disabled = highlightLowest.disabled || !highlightLowest.checked;
+  disableUndercutPulse.disabled = warnUndercut.disabled || !warnUndercut.checked;
+}
+onSaleOverlay.addEventListener("change", syncListingPulses);
 const saleOverlay = checkboxSetting(
   "sale-history-overlay",
   "Show sale history icon on cards",
@@ -873,6 +900,7 @@ function syncPlacement() {
   }
   showAuctionBidCounts.disabled = !custom && !draft.showActiveAuctionsOverlay;
   highlightLowest.disabled = warnUndercut.disabled = !layoutReads(draft).showOnSaleOverlay;
+  syncListingPulses();
   if (custom) priceModes.group.disabled = false;
   else syncPriceMode();
 }
@@ -939,15 +967,15 @@ const highlightLocations = locationList(
   highlightControls,
   () => draft,
 );
-function appendLocations(toggle: HTMLInputElement, list: HTMLFieldSetElement) {
+function groupSubsettings(toggle: HTMLInputElement, child: HTMLElement) {
   const parent = toggle.closest<HTMLElement>(".row")!;
   const group = el("div");
   group.dataset.searchGroup = "";
   parent.dataset.searchParent = "";
   parent.replaceWith(group);
-  group.append(parent, list);
+  group.append(parent, child);
 }
-appendLocations(showCustomHighlights, highlightLocations.host);
+groupSubsettings(showCustomHighlights, highlightLocations.host);
 function renderHighlightControls() {
   showCustomHighlights.checked = draft.showCustomHighlights;
   highlightLocations.host.disabled = !draft.showCustomHighlights;
@@ -1176,7 +1204,7 @@ const warningLocations = locationList(
 const warningKeys = warningControls.flatMap(({ enabledKey, thresholdKey, omitKey }) =>
   omitKey ? [enabledKey, thresholdKey, omitKey] : [enabledKey, thresholdKey],
 );
-appendLocations(showPriceWarning, warningLocations.host);
+groupSubsettings(showPriceWarning, warningLocations.host);
 function renderWarnings() {
   showPriceWarning.checked = draft.showPriceWarning;
   warningLocations.host.disabled = !draft.showPriceWarning;
@@ -1212,9 +1240,14 @@ connection.append(el("h2", "", "Connected Account"), connectionContent);
 connectionContent.append(
   servicesConnection(({ handle, playerId, blocked }) => {
     const connected = !!handle && !blocked;
+    const previewName = connected && handle !== "Linked Kosmora account" ? handle : undefined;
+    placementEditor.setPreviewName(previewName);
     accountBadge.textContent = connected ? `Connected to ${handle}` : "Connect Account";
     document.body.classList.toggle("connection-required", !connected);
-    collectionPanel.setLinkedAccount(connected && playerId ? handle!.toLowerCase() : "");
+    collectionPanel.setLinkedAccount(
+      connected && playerId ? handle!.toLowerCase() : "",
+      previewName,
+    );
     planner.setAccount(collectionPanel.account, draft.focusAccounts?.[collectionPanel.account]);
     if (featureGroups.has(collectionPanel.host)) renderGroupState(collectionPanel.host);
   }),
@@ -1379,7 +1412,9 @@ groupControls({
     "showLowestListingPriceOverlay",
     "showOnSaleOverlay",
     "highlightLowestListings",
+    "disableLowestListingPulse",
     "warnUndercutListings",
+    "disableUndercutPulse",
     "showFriendInterestOverlay",
     "showQuestOverlay",
     "showCustomHighlights",
@@ -1615,6 +1650,8 @@ function renderSettings() {
   onSaleOverlay.checked = draft.showOnSaleOverlay;
   highlightLowest.checked = draft.highlightLowestListings;
   warnUndercut.checked = draft.warnUndercutListings;
+  disableLowestPulse.checked = draft.disableLowestListingPulse;
+  disableUndercutPulse.checked = draft.disableUndercutPulse;
   highlightLowest.disabled = warnUndercut.disabled = !draft.showOnSaleOverlay;
   friendOverlay.checked = draft.showFriendInterestOverlay;
   questOverlay.checked = draft.showQuestOverlay;

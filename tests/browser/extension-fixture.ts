@@ -273,7 +273,7 @@ export function useExtensionFixture() {
           ),
         );
         await chrome.storage.local.set({
-          "kosmore.marketFinishes": ["plain", "veil", "fullart"],
+          "kosmore.marketFinishes": ["plain", "veil", "fullart", "numberOne"],
           "kosmore.settings": {
             schemaVersion: 1,
             enabled: true,

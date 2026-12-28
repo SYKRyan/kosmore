@@ -27,7 +27,13 @@ import {
   type PopupLayoutChange,
 } from "../shared/popup-layout";
 import { defaults, parseSettings, readSettings, SETTINGS_KEY } from "../shared/settings";
-import { FINISHES, messageOf, type CardContext, type Settings, type Finish } from "../shared/types";
+import {
+  MARKET_VARIANTS,
+  messageOf,
+  type CardContext,
+  type Settings,
+  type MarketVariant,
+} from "../shared/types";
 import {
   MARKET_FINISHES_KEY,
   parseMarketFinishes,
@@ -58,7 +64,7 @@ import { ProfileReminders } from "./profile-reminders";
 import { TradeInterest } from "./trade-interest";
 import { MarketOutcomes } from "./market-outcomes";
 import { HistoryResolver, listenToPageRelay } from "./sale-rate-feed";
-import { finishOf } from "../shared/sale-observations";
+import { MARKET_KEYS, type MarketKey } from "../shared/market-selection";
 import { saleObservations } from "./sale-observation-store";
 import { FusionFamilyImpact } from "./fusion-family";
 import { FAMILY_IMPACT_AVAILABLE } from "../shared/feature-availability";
@@ -284,9 +290,9 @@ const packOpeningHotkeys = new PackOpeningHotkeys(
   (element) => element === popup?.host || friendTooltip.contains(element),
   () => !!(popup?.isPinned && popup.host.matches(":popover-open") && pageSettings().enabled),
 );
-let marketFinishes: Finish[] = [...FINISHES];
+let marketFinishes: MarketVariant[] = [...MARKET_VARIANTS];
 let pendingFilterWrites = 0;
-let updateTooltipHistory: ((finishes: Finish[]) => void) | undefined;
+let updateTooltipHistory: ((finishes: MarketVariant[]) => void) | undefined;
 const tooltipWindow = new TooltipWindowSource(
   client,
   popupSettings,
@@ -638,13 +644,13 @@ async function show(
         if (valid()) view.insightsFailed(error);
       },
     );
-    const historyJobs = new Map<Finish, AbortController>();
-    const settled = new Set<Finish>();
+    const historyJobs = new Map<MarketKey, AbortController>();
+    const settled = new Set<MarketKey>();
     updateTooltipHistory = (finishes) => {
       if (!valid()) return;
-      const needed = [...new Set([finishOf(context.variant), ...finishes])];
+      const needed = view.historyKeys(finishes);
       for (const [finish, job] of historyJobs) {
-        if (needed.includes(finish)) continue;
+        if (needed.has(finish)) continue;
         job.abort();
         historyJobs.delete(finish);
       }
@@ -654,11 +660,11 @@ async function show(
         historyJobs.set(finish, job);
         const signal = AbortSignal.any([abort.signal, job.signal]);
         setRequestPriority(signal, "interactive");
-        const hit = client.peekHistory(context.subjectId, view.marketFor(finish));
+        const hit = client.peekHistory(context.subjectId, finish);
         if (hit && Date.now() - hit.until < 86_400_000)
           view.setHistory(finish, hit.value, fresh || hit.stale);
         void client
-          .history(context.subjectId, view.marketFor(finish), signal, fresh)
+          .history(context.subjectId, finish, signal, fresh)
           .then(
             (history) => {
               if (signal.aborted || !valid()) return;
@@ -666,7 +672,7 @@ async function show(
               view.setHistory(
                 finish,
                 history,
-                client.peekHistory(context.subjectId, view.marketFor(finish))?.stale,
+                client.peekHistory(context.subjectId, finish)?.stale,
               );
             },
             (error) => {
@@ -684,7 +690,7 @@ async function show(
     if (valid()) {
       view.insightsFailed(error);
       view.albumsFailed(error);
-      for (const f of FINISHES) view.setHistory(f, new Error(messageOf(error)));
+      for (const f of MARKET_KEYS) view.setHistory(f, new Error(messageOf(error)));
     }
   }
 }
@@ -719,8 +725,8 @@ function createView(context: CardContext | null, placement = popup?.pinnedPlacem
         .refreshCachedCard(context.subjectId, signal)
         .then(() => {
           if (popup !== view || signal?.aborted) return;
-          for (const finish of FINISHES) {
-            const hit = client.peekHistory(context.subjectId, view.marketFor(finish));
+          for (const finish of MARKET_KEYS) {
+            const hit = client.peekHistory(context.subjectId, finish);
             if (hit) view.setHistory(finish, hit.value, hit.stale);
           }
           view.showCachedAuction();
@@ -1603,8 +1609,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           overlays.marketChanged(ids);
           salesOverlays.refreshHistory(ids);
           if (current && popup && ids.has(current.subjectId))
-            for (const finish of FINISHES) {
-              const hit = client.peekHistory(current.subjectId, popup.marketFor(finish));
+            for (const finish of MARKET_KEYS) {
+              const hit = client.peekHistory(current.subjectId, finish);
               if (hit) popup.setHistory(finish, hit.value, hit.stale);
             }
         })

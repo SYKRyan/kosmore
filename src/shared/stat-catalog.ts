@@ -1,14 +1,14 @@
 import {
-  FINISHES,
-  FINISH_LABEL,
+  MARKET_VARIANTS,
+  MARKET_LABEL,
   type CardInsights,
-  type Finish,
+  type MarketVariant,
   type MarketHistory,
 } from "./types";
 import { summarizePrices, type PriceSummary } from "./market-summary";
 import { combinedRate, SALE_RATE_DAYS, type SaleRates } from "./sale-observations";
 
-export type HistoryState = Partial<Record<Finish, MarketHistory | Error>>;
+export type HistoryState = Partial<Record<MarketVariant, MarketHistory | Error>>;
 export interface StatSnapshot {
   card?: CardInsights;
   prices: PriceSummary;
@@ -18,7 +18,7 @@ export interface StatSnapshot {
   cardError?: string;
   activeAuctions?: number | Error;
   saleRates?: SaleRates;
-  finishes: Finish[];
+  finishes: MarketVariant[];
 }
 export interface StatValue {
   value: string;
@@ -76,8 +76,8 @@ export const STAT_CATALOG = [
     read: (s: StatSnapshot) => ({
       value: s.saleCount === null ? "—" : `${s.saleCount.toLocaleString()}${s.complete ? "" : "+"}`,
       title: s.complete
-        ? "Completed sales across the selected market finish groups."
-        : "Incomplete while one or more finish groups are unavailable.",
+        ? "Completed sales across the selected variants."
+        : "Incomplete while one or more variants are unavailable.",
     }),
   },
   {
@@ -100,7 +100,7 @@ export const STAT_CATALOG = [
     id: "saleRate",
     label: `Sale Rate · ${SALE_RATE_DAYS} days`,
     description:
-      "Estimated share sold for the selected finishes. Uses 30 days of locally cached sales and auction history, including stale data. The estimate divides sales by sales plus known unsold and still-open listings. Enabling it makes no additional requests.",
+      "Estimated share sold for the selected variants. Uses 30 days of locally cached sales and auction history, including stale data. The estimate divides sales by sales plus known unsold and still-open listings. Enabling it makes no additional requests.",
     source: "observed",
     preview: { value: "67% · 3" },
     read: (s: StatSnapshot) => saleRateValue(s),
@@ -110,9 +110,9 @@ function saleRateValue(s: StatSnapshot): StatValue {
   const basis = `Estimated from locally cached sales, unsold outcomes and open auctions over ${SALE_RATE_DAYS} days. Cached snapshots may be stale.`;
   if (!s.saleRates) return { value: "—", title: "Loading card details…" };
   const rate = combinedRate(s.saleRates, s.finishes);
-  const parts = FINISHES.filter((f) => s.finishes.includes(f)).map((f) => {
+  const parts = MARKET_VARIANTS.filter((f) => s.finishes.includes(f)).map((f) => {
     const r = s.saleRates![f];
-    return `${FINISH_LABEL[f]}: ${r.total ? `${r.sold} of ${r.total} sold` : "none observed"}`;
+    return `${MARKET_LABEL[f]}: ${r.total ? `${r.sold} of ${r.total} sold` : "none observed"}`;
   });
   const title = `${parts.join(" · ")}. ${basis}`;
   return rate.percent === null
@@ -147,12 +147,12 @@ export function visibleStats(preferences: StatPreference[]) {
 export function statSnapshot(
   card: CardInsights | undefined,
   histories: HistoryState,
-  finishes: Finish[],
+  finishes: MarketVariant[],
   cardError?: string,
   activeAuctions?: number | Error,
   saleRates?: SaleRates,
 ): StatSnapshot {
-  const selected = FINISHES.filter((f) => finishes.includes(f));
+  const selected = MARKET_VARIANTS.filter((f) => finishes.includes(f));
   const known = selected.flatMap((f) => {
     const h = histories[f];
     return h && !(h instanceof Error) ? [h] : [];

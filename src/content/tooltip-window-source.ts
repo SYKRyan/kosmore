@@ -3,7 +3,7 @@ import { contextKey } from "../kosmora/dom";
 import { CardNotFoundError } from "../shared/services";
 import { setRequestPriority } from "../shared/request-scheduler";
 import { MARKET_KEYS } from "../shared/market-selection";
-import { messageOf, type CardContext, type Finish, type Settings } from "../shared/types";
+import { messageOf, type CardContext, type MarketVariant, type Settings } from "../shared/types";
 import {
   PORT_PREFIX,
   WINDOW_PAGE,
@@ -35,7 +35,7 @@ export class TooltipWindowSource {
   constructor(
     private client: GameClient,
     private settings: (card: CardContext | null) => Settings,
-    private finishes: () => Finish[],
+    private finishes: () => MarketVariant[],
     private modeChanged: (active: boolean) => void,
     private signals: (
       card: CardContext,

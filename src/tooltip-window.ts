@@ -1,8 +1,7 @@
-import type { MarketKey } from "./shared/market-selection";
+import { MARKET_KEYS, type MarketKey } from "./shared/market-selection";
 import { Popup, type TooltipClient } from "./content/popup";
 import { FriendTooltip } from "./content/friend-tooltip";
 import { saleObservations } from "./content/sale-observation-store";
-import { finishOf } from "./shared/sale-observations";
 import {
   MARKET_FINISHES_KEY,
   parseMarketFinishes,
@@ -18,9 +17,8 @@ import {
   type TooltipWindowSession,
 } from "./shared/tooltip-window";
 import {
-  FINISHES,
   type CardInsights,
-  type Finish,
+  type MarketVariant,
   type KosmoraClient,
   type MarketHistory,
   type Settings,
@@ -49,7 +47,7 @@ const instance = embedded
 let token: string | undefined, dispose: (() => void) | undefined;
 let selectedTab: PopupTab | undefined;
 let scale: number | undefined;
-let updateFinishes: ((values: Finish[]) => void) | undefined;
+let updateFinishes: ((values: MarketVariant[]) => void) | undefined;
 let updateScale: (() => void) | undefined;
 let frameRequested = false;
 async function rememberSize() {
@@ -135,7 +133,7 @@ function follow(state?: TooltipWindowSession) {
   }
   const shortcutObserver = new MutationObserver(publishShortcutKeys);
   let settings: Settings;
-  const histories = new Map<Finish, AbortController>();
+  const histories = new Map<MarketKey, AbortController>();
   const historyStale = new Map<MarketKey, boolean>();
   const lifetime = new AbortController();
   let nextId = 0;
@@ -184,10 +182,10 @@ function follow(state?: TooltipWindowSession) {
       request({ op: "add", album, account, manualCopyId }, signal),
     remove: (album, _, account) => request({ op: "remove", album, account }),
   };
-  function loadHistory(values: Finish[]) {
+  function loadHistory(values: MarketVariant[]) {
     view?.setFinishes(values);
     if (!view || !selection?.card) return;
-    const needed = new Set([...values, finishOf(selection.card.variant)]);
+    const needed = view.historyKeys(values);
     for (const [finish, controller] of histories)
       if (!needed.has(finish)) {
         controller.abort();
@@ -195,15 +193,14 @@ function follow(state?: TooltipWindowSession) {
       }
     for (const finish of needed) {
       if (histories.has(finish)) continue;
-      const key = view.marketFor(finish);
-      const cached = selection.histories[key];
+      const cached = selection.histories[finish];
       if (cached && Date.now() - cached.until < 86_400_000)
         view.setHistory(finish, cached.value, cached.stale);
       const job = new AbortController();
       histories.set(finish, job);
-      void request<MarketHistory>({ op: "history", finish: key }, job.signal).then(
+      void request<MarketHistory>({ op: "history", finish }, job.signal).then(
         (value) => {
-          if (!job.signal.aborted) view?.setHistory(finish, value, historyStale.get(key));
+          if (!job.signal.aborted) view?.setHistory(finish, value, historyStale.get(finish));
         },
         (error) => {
           if (!job.signal.aborted) view?.setHistory(finish, error);
@@ -218,8 +215,8 @@ function follow(state?: TooltipWindowSession) {
       });
       if (!selection || !view) return;
       Object.assign(selection, cached);
-      for (const finish of FINISHES) {
-        const hit = cached.histories[view.marketFor(finish)];
+      for (const finish of MARKET_KEYS) {
+        const hit = cached.histories[finish];
         if (hit) view.setHistory(finish, hit.value, hit.stale);
       }
       view?.showCachedAuction();
@@ -346,7 +343,8 @@ function follow(state?: TooltipWindowSession) {
     }
     if (msg.event === "validation" && selection) {
       Object.assign(selection, msg.value);
-      for (const finish of FINISHES) historyStale.set(finish, !!selection.histories[finish]?.stale);
+      for (const finish of MARKET_KEYS)
+        historyStale.set(finish, !!selection.histories[finish]?.stale);
       view?.validation();
       return;
     }

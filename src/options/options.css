@@ -687,9 +687,11 @@ input.section-switch:checked::before {
   font-size: 14px;
   border-top: 1px solid var(--settings-border);
 }
+.listing-heading:not([hidden]) ~ [data-search-group] > .settings-subsetting,
 .listing-heading:not([hidden]) ~ .settings-subsetting {
   --settings-subsetting-inset: 0px;
 }
+.listing-heading:not([hidden]) ~ [data-search-group] > .settings-subsetting-text,
 .listing-heading:not([hidden]) ~ .settings-subsetting-text {
   padding-inline-start: calc(var(--settings-switch-width) + var(--settings-label-gap));
 }

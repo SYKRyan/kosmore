@@ -559,6 +559,16 @@ it("accepts missing optional settings using current defaults and accepts an empt
   expect(validateBackup(imported).settings.salesOverlaysEnabled).toBe(true);
   expect(validateBackup(imported).marketFinishes).toEqual([]);
 });
+it("restores the original filter and keeps pulse overrides independent in older backups", () => {
+  const imported = JSON.parse(serializeBackup(backup()));
+  imported.marketFinishes = ["veil", "numberOne"];
+  delete imported.settings.disableLowestListingPulse;
+  imported.settings.disableUndercutPulse = true;
+  const parsed = validateBackup(imported);
+  expect(parsed.marketFinishes).toEqual(["veil", "numberOne"]);
+  expect(parsed.settings.disableLowestListingPulse).toBe(false);
+  expect(parsed.settings.disableUndercutPulse).toBe(true);
+});
 describe("invalid backups", () => {
   it.each([
     (b: KosMoreBackup) => {

@@ -1250,6 +1250,7 @@ export function installServicesBackground() {
           "fusionChases",
           "fusionCatalog",
           "fusionPrices",
+          "servicesPreviewName",
           "servicesNearby",
           "reportState",
           "reportDay",
@@ -1287,6 +1288,13 @@ export function installServicesBackground() {
           case "servicesBatchUsage":
             if (message.reset) usage = new BatchUsage();
             return usage.snapshot();
+          case "servicesPreviewName":
+            return session?.handle &&
+              !session.blocked &&
+              session.expiresAt > Date.now() &&
+              session.handle.toLowerCase() === message.account
+              ? session.handle
+              : null;
           case "servicesStatus":
             if (session && session.expiresAt <= Date.now())
               await serialize(async () => {

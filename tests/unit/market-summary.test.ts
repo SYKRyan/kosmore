@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { dailySalePrices, summarizePrices } from "../../src/shared/market-summary";
+import {
+  dailySalePrices,
+  numberOneHistory,
+  summarizePrices,
+} from "../../src/shared/market-summary";
 import type { Finish, MarketHistory } from "../../src/shared/types";
 
 function history(finish: Finish, values: string[]): MarketHistory {
@@ -42,6 +46,27 @@ it("groups individual sales by UTC day and preserves an exact even-count median"
       max: "0",
     },
   ]);
+});
+
+it("merges local original sales across finishes once and leaves shared totals intact", () => {
+  const first = (finish: Finish, price: string, id: string) => {
+    const sample = history(finish, [price]);
+    Object.assign(sample.sales[0], { auctionId: id, numberOne: true });
+    return { ...sample, numberOne: true, count: 0, complete: false };
+  };
+  const plain = first("plain", "8000000", "a");
+  const shiny = first("veil", "12000000", "b");
+  shiny.sales.push(plain.sales[0]);
+  const sample = numberOneHistory(plain, shiny);
+  expect(sample).toMatchObject({ count: 2, low: "8000000", median: "10000000", high: "12000000" });
+  if (!sample || sample instanceof Error) throw new Error("Missing original sales");
+  expect(dailySalePrices(sample)).toMatchObject([{ finish: "numberOne", count: 2, median: "10" }]);
+  const daily = [
+    { day: "2026-11-04", count: 3, low: "8000000", median: "9000000", high: "12000000" },
+  ];
+  expect(
+    numberOneHistory({ ...plain, count: 3, daily }, { ...shiny, count: 3, daily }),
+  ).toMatchObject({ count: 3, daily });
 });
 
 describe("selected-variant price boxes", () => {

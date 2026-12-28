@@ -1,5 +1,5 @@
 import type { MarketKey } from "./market-selection";
-import type { CardContext, OwnedCopy, Finish, KosmoraClient, Settings } from "./types";
+import type { CardContext, OwnedCopy, MarketVariant, KosmoraClient, Settings } from "./types";
 import type { PopupTab } from "./popup-layout";
 
 export const WINDOW_SESSION = "kosmore.tooltipWindow.session";
@@ -32,7 +32,7 @@ export interface TooltipSelection {
   settings: Settings;
   tab: PopupTab;
   manualCopy?: { account: string; id: string };
-  finishes: Finish[];
+  finishes: MarketVariant[];
   auctions: Partial<Record<MarketKey, ReturnType<NonNullable<KosmoraClient["peekAuction"]>>>>;
   histories: Partial<Record<MarketKey, ReturnType<NonNullable<KosmoraClient["peekHistory"]>>>>;
 }

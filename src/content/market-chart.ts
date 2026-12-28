@@ -1,9 +1,10 @@
-import { FINISHES, FINISH_LABEL, type Finish } from "../shared/types";
+import { MARKET_VARIANTS, MARKET_LABEL, type MarketVariant } from "../shared/types";
 import type { DailySalePrice } from "../shared/market-summary";
-export const COLORS: Record<Finish, string> = {
+export const COLORS: Record<MarketVariant, string> = {
   plain: "#edcb82",
   veil: "#76dfcc",
   fullart: "#c3a0ff",
+  numberOne: "#ff869f",
 };
 export function marketChart(
   days: DailySalePrice[],
@@ -16,7 +17,7 @@ export function marketChart(
   svg.setAttribute("role", "group");
   svg.setAttribute(
     "aria-label",
-    "Daily median sale prices by finish. Select a point to see its history row.",
+    "Daily median sale prices by variant. Select a point to see its history row.",
   );
   // Use seven decimal places to retain half-micro medians.
   const median = (day: DailySalePrice) => {
@@ -41,7 +42,7 @@ export function marketChart(
       line.setAttribute(k, String(v));
     svg.append(line);
   }
-  for (const finish of FINISHES) {
+  for (const finish of MARKET_VARIANTS) {
     const points = days
       .filter((day) => day.finish === finish)
       .sort((a, b) => a.day.localeCompare(b.day))
@@ -73,7 +74,7 @@ export function marketChart(
         "Min $" + min,
         "Avg " + (average === undefined ? "—" : "$" + average),
         "Max $" + max,
-        FINISH_LABEL[finish],
+        MARKET_LABEL[finish],
       ].join(" - ");
       title.textContent = label;
       circle.setAttribute("data-daily-point", key);

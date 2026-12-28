@@ -1,4 +1,11 @@
-import { copyMarket, marketFinish, type MarketKey } from "../shared/market-selection";
+import {
+  copyMarket,
+  marketFinish,
+  numbered,
+  numbering,
+  MARKET_KEYS,
+  type MarketKey,
+} from "../shared/market-selection";
 import { markPrice, priceStatus } from "./price-status";
 import { enableWindowResizing } from "./window-resize";
 import { marketChart, COLORS } from "./market-chart";
@@ -18,7 +25,7 @@ import { HOVER_TOOLTIP, shortcutKey, type HoverTooltipId } from "../shared/hotke
 import { statSnapshot, visibleStats, type HistoryState } from "../shared/stat-catalog";
 import { statBox } from "./stat-box";
 import { saleObservations } from "./sale-observation-store";
-import { dailySalePrices } from "../shared/market-summary";
+import { dailySalePrices, numberOneHistory } from "../shared/market-summary";
 import { saleRates, type SaleRates } from "../shared/sale-observations";
 import {
   SIGNAL_BADGE_CSS,
@@ -32,14 +39,14 @@ import { enableMarketLink, marketSearchPath } from "./market-links";
 import type { CardSignals } from "./card-signals";
 import type { Settings } from "../shared/types";
 import {
-  FINISHES,
-  FINISH_LABEL,
+  MARKET_VARIANTS,
+  MARKET_LABEL,
   type Account,
   type AuctionPrice,
   type Album,
   type CardContext,
   type CardInsights,
-  type Finish,
+  type MarketVariant,
   type KosmoraClient,
   type MarketHistory,
   type OwnedCopy,
@@ -136,27 +143,48 @@ export class Popup {
   private tradeError?: string;
   private insightError?: Error;
   private get missingNumberOne() {
-    return !!this.context?.numberOne && this.insightError instanceof CardNotFoundError;
+    return (
+      !!this.context && !!numbering(this.context) && this.insightError instanceof CardNotFoundError
+    );
   }
   private selectedMarket?: MarketKey;
   private get displayedFinish() {
     return this.selectedMarket && marketFinish(this.selectedMarket);
   }
-  marketFor(finish: Finish): MarketKey {
-    return this.selectedMarket && finish === this.displayedFinish ? this.selectedMarket : finish;
+  private cardName = el("h2");
+  private subtitle = el("p", "subtitle");
+  private renderIdentity(copy: CardContext | OwnedCopy) {
+    if (!this.context) return;
+    this.cardName.textContent = this.context.name;
+    if (numbering(copy)) this.cardName.append(numberOneIcon());
+    this.renderSubtitle(copyMarket(copy));
+  }
+  private renderSubtitle(key: MarketKey) {
+    this.subtitle.textContent = `${this.details ? this.details.rarity + " · " : ""}No. ${this.context?.subjectId} · ${MARKET_LABEL[marketFinish(key)]}`;
+  }
+  historyKeys(variants: MarketVariant[]) {
+    return new Set(
+      MARKET_KEYS.filter(
+        (key) =>
+          key === this.selectedMarket ||
+          variants.includes(key === "plain#1" || key === "veil#1" ? "numberOne" : key),
+      ),
+    );
   }
   private selectMarket(copy: OwnedCopy) {
+    if (copy.id === this.context?.copyId && numbering(copy) === undefined)
+      copy = { ...copy, numberOne: numbering(this.context) };
     const key = copyMarket(copy);
+    this.renderIdentity(copy);
     if (!this.context || key === this.selectedMarket) return;
     this.selectedMarket = key;
     this.auctionRequest?.abort();
     this.lowestListing = undefined;
     this.activeAuctions = undefined;
     this.listingPriceStale = false;
-    for (const finish of FINISHES) {
-      const hit = this.client.peekHistory?.(this.context.subjectId, this.marketFor(finish));
+    for (const finish of MARKET_KEYS) {
+      const hit = this.client.peekHistory?.(this.context.subjectId, finish);
       if (hit) this.setHistory(finish, hit.value, hit.stale);
-      else delete this.histories[finish];
     }
     this.renderHeaderPrices();
     void this.loadActiveAuctions(true);
@@ -200,8 +228,9 @@ export class Popup {
   private scalePicker: ReturnType<typeof tooltipScalePicker>;
   private status = el("p", "album-status");
   private histories: HistoryState = {};
-  private staleHistories = new Set<Finish>();
-  private hidden = new Set<Finish>();
+  private marketHistories: Partial<Record<MarketKey, MarketHistory | Error>> = {};
+  private staleHistories = new Set<MarketKey>();
+  private hidden = new Set<MarketVariant>();
   private details?: CardInsights;
   private account?: Account;
   private albums?: Album[];
@@ -255,8 +284,8 @@ export class Popup {
     private onClose: (reason: "user" | "album") => void,
     private openSettings: (section?: "stat-boxes") => void,
     saveScale: (percent: number) => Promise<void>,
-    finishes: Finish[] = FINISHES,
-    private onFinishesChange: (finishes: Finish[]) => Promise<void> = async () => {},
+    finishes: MarketVariant[] = MARKET_VARIANTS,
+    private onFinishesChange: (finishes: MarketVariant[]) => Promise<void> = async () => {},
     private settings: Settings = defaults(),
     placement?: PopupPlacement,
     private onPinChange: () => void = () => {},
@@ -271,7 +300,7 @@ export class Popup {
     if (context) this.notes = new CardNotes(this.notesArea, context.subjectId, client);
     if (context)
       this.listingHistory = new ListingHistory(this.listingArea, context.subjectId, client);
-    this.hidden = new Set(FINISHES.filter((f) => !finishes.includes(f)));
+    this.hidden = new Set(MARKET_VARIANTS.filter((f) => !finishes.includes(f)));
     this.host.id = HOST_ID;
     this.host.popover = "manual";
     this.host.setAttribute("role", "dialog");
@@ -339,16 +368,10 @@ export class Popup {
     const identity = el("div", "header-identity");
     this.familyBadges.setAttribute("role", "list");
     this.familyBadges.setAttribute("aria-label", "Card families");
-    const subtitle = el(
-      "p",
-      "subtitle",
-      context
-        ? `No. ${context.subjectId} · ${context.variant.fullArt ? "Full art" : context.variant.veil ? "Shiny" : "Standard"}`
-        : "",
-    );
+    if (context) this.renderIdentity(context);
     const heading = el("div", "card-heading");
     const headingText = el("div", "card-heading-text");
-    headingText.append(el("h2", "", context?.name ?? ""), subtitle);
+    headingText.append(this.cardName, this.subtitle);
     heading.append(headingText, this.headerSignals);
     identity.append(heading, this.familyBadges);
     this.headerPrices.append(this.lastSold, this.listedFor);
@@ -972,9 +995,7 @@ export class Popup {
     if (!this.context) return;
     this.details = details;
     this.insightError = undefined;
-    const sub = this.shadow.querySelector(".subtitle");
-    if (sub)
-      sub.textContent = `${details.rarity} · No. ${details.subjectId} · ${this.context.variant.fullArt ? "Full art" : this.context.variant.veil ? "Shiny" : "Standard"}`;
+    if (this.selectedMarket) this.renderSubtitle(this.selectedMarket);
     this.familyBadges.replaceChildren(
       ...(details.families ?? []).map((family) => {
         const item = el("span");
@@ -1054,15 +1075,15 @@ export class Popup {
   }
   private scheduleAuction() {
     clearTimeout(this.auctionTimer);
-    if (!this.context || !this.displayedFinish) return;
+    if (!this.context || !this.selectedMarket) return;
     const { subjectId } = this.context,
-      finish = this.displayedFinish;
-    const until = this.client.peekAuction?.(subjectId, this.marketFor(finish))?.value.until;
+      finish = this.selectedMarket;
+    const until = this.client.peekAuction?.(subjectId, finish)?.value.until;
     if (!until || !Number.isFinite(until) || until <= Date.now()) return;
     this.auctionTimer = setTimeout(
       () => {
         if (this.closed) return;
-        const hit = this.client.peekAuction?.(subjectId, this.marketFor(finish));
+        const hit = this.client.peekAuction?.(subjectId, finish);
         if (!hit) return;
         this.activeAuctions = hit.value.count;
         this.lowestListing = hit.value.lowestListing ?? null;
@@ -1070,7 +1091,7 @@ export class Popup {
         this.renderMetrics();
         this.renderHeaderSignals();
         this.renderHeaderPrices();
-        this.renderMarketHistory();
+        this.renderMarket();
         this.scheduleAuction();
       },
       Math.min(2147483647, Math.max(1, until - Date.now())),
@@ -1079,8 +1100,8 @@ export class Popup {
   validation() {
     if (this.closed || !this.context || !this.displayedFinish) return;
     const id = this.context.subjectId;
-    for (const finish of FINISHES) {
-      const hit = this.client.peekHistory?.(id, this.marketFor(finish));
+    for (const finish of MARKET_KEYS) {
+      const hit = this.client.peekHistory?.(id, finish);
       if (!hit) continue;
       if (hit.stale) this.staleHistories.add(finish);
       else this.staleHistories.delete(finish);
@@ -1112,23 +1133,23 @@ export class Popup {
     if (!this.account && !this.missingNumberOne) this.notes?.failed(error);
     this.renderTrade();
   }
-  setHistory(finish: Finish, result: MarketHistory | Error, stale = false) {
-    if (!(result instanceof Error) && !!result.numberOne !== this.marketFor(finish).endsWith("#1"))
-      return;
-    const previous = this.histories[finish];
+  setHistory(finish: MarketKey, result: MarketHistory | Error, stale = false) {
+    if (!(result instanceof Error) && !!result.numberOne !== numbered(finish)) return;
+    const previous = this.marketHistories[finish];
     if (
       result instanceof Error &&
       this.staleHistories.has(finish) &&
       previous &&
       !(previous instanceof Error) &&
-      previous.sales.length
+      (previous.sales.length || previous.daily?.length)
     )
       return;
     if (stale) this.staleHistories.add(finish);
     else this.staleHistories.delete(finish);
-    if (this.context?.numberOne && result instanceof CardNotFoundError)
+    if (this.context && numbering(this.context) && result instanceof CardNotFoundError)
       result = {
-        finish,
+        finish: marketFinish(finish),
+        numberOne: numbered(finish),
         days: 30,
         count: 0,
         sales: [],
@@ -1137,11 +1158,17 @@ export class Popup {
         median: null,
         high: null,
       };
-    this.histories[finish] = result;
+    this.marketHistories[finish] = result;
+    if (finish === "plain#1" || finish === "veil#1")
+      this.histories.numberOne = numberOneHistory(
+        this.marketHistories["plain#1"],
+        this.marketHistories["veil#1"],
+      );
+    else this.histories[finish] = result;
     this.renderMarket();
   }
-  setFinishes(finishes: Finish[]) {
-    this.hidden = new Set(FINISHES.filter((f) => !finishes.includes(f)));
+  setFinishes(finishes: MarketVariant[]) {
+    this.hidden = new Set(MARKET_VARIANTS.filter((f) => !finishes.includes(f)));
     this.renderMarket();
   }
   setAccount(account: Account, pinned: string[], fresh = false) {
@@ -1498,7 +1525,7 @@ export class Popup {
     const snapshot = statSnapshot(
       this.details,
       definitions.some((d) => d.source === "prices" || d.source === "sales") ? this.histories : {},
-      FINISHES.filter((f) => !this.hidden.has(f)),
+      MARKET_VARIANTS.filter((f) => !this.hidden.has(f)),
       this.insightError?.message,
       this.activeAuctions,
       definitions.some((d) => d.id === "saleRate") ? this.saleRates() : undefined,
@@ -1519,7 +1546,7 @@ export class Popup {
     });
   }
   private renderMarketNow() {
-    const allEmpty = FINISHES.every((finish) => {
+    const allEmpty = MARKET_VARIANTS.every((finish) => {
       const h = this.histories[finish];
       return h && !(h instanceof Error) && h.count === 0;
     });
@@ -1536,7 +1563,7 @@ export class Popup {
     }
     const legend = this.marketLegend ?? el("div", "legend");
     if (!this.marketLegend)
-      for (const finish of FINISHES) {
+      for (const finish of MARKET_VARIANTS) {
         const label = el("label"),
           check = el("input");
         check.type = "checkbox";
@@ -1548,16 +1575,18 @@ export class Popup {
           this.renderMetrics();
           this.renderMarket();
           this.filterStatus.textContent = "";
-          void this.onFinishesChange(FINISHES.filter((f) => !this.hidden.has(f))).catch((error) => {
-            if (!this.closed)
-              this.filterStatus.textContent = `Could not save filters: ${messageOf(error)}`;
-          });
+          void this.onFinishesChange(MARKET_VARIANTS.filter((f) => !this.hidden.has(f))).catch(
+            (error) => {
+              if (!this.closed)
+                this.filterStatus.textContent = `Could not save filters: ${messageOf(error)}`;
+            },
+          );
         });
-        label.append(check, document.createTextNode(FINISH_LABEL[finish]));
+        label.append(check, document.createTextNode(MARKET_LABEL[finish]));
         legend.append(label);
       }
     this.marketLegend = legend;
-    for (const [i, finish] of FINISHES.entries())
+    for (const [i, finish] of MARKET_VARIANTS.entries())
       legend.querySelectorAll<HTMLInputElement>("input")[i].checked = !this.hidden.has(finish);
     if (!legend.isConnected)
       this.market.replaceChildren(
@@ -1567,7 +1596,7 @@ export class Popup {
         this.marketBody,
       );
     this.marketBody.replaceChildren();
-    const selected = FINISHES.filter((f) => !this.hidden.has(f));
+    const selected = MARKET_VARIANTS.filter((f) => !this.hidden.has(f));
     if (
       selected.length &&
       selected.every((f) => {
@@ -1582,9 +1611,9 @@ export class Popup {
   }
   private renderHeaderPrices() {
     const marketName = this.details?.name ?? this.context?.name;
-    const finish = this.displayedFinish;
+    const finish = this.selectedMarket;
     if (!finish) return;
-    const history = this.histories[finish];
+    const history = this.marketHistories[finish];
     const useMedian = this.settings.useMedianOverlayPrice;
     const sale = salePriceSummary(history, useMedian);
     this.lastSold.setAttribute("aria-disabled", String(!sale.label));
@@ -1592,12 +1621,10 @@ export class Popup {
       cardIcon(useMedian ? "median" : "sale"),
       el("span", "market-badge-label", sale.label ?? (useMedian ? "Median: -" : "Last Sale: -")),
     );
-    if (sale.numberOne) this.lastSold.append(numberOneIcon());
     const saleStale = this.staleHistories.has(finish);
     this.lastSold.toggleAttribute("data-stale-price", saleStale);
     this.lastSold.title = sale.title;
-    const historyHit =
-      this.context && this.client.peekHistory?.(this.context.subjectId, this.marketFor(finish));
+    const historyHit = this.context && this.client.peekHistory?.(this.context.subjectId, finish);
     if (sale.label)
       markPrice(
         this.lastSold,
@@ -1626,11 +1653,10 @@ export class Popup {
           ? "No active listings for this card."
           : listing === undefined
             ? "Loading the lowest listing price."
-            : `Lowest observed auction price for ${FINISH_LABEL[finish]}: ${formatKosmo(listing.price)} Kosmo${bids}.`;
+            : `Lowest observed auction price for ${MARKET_LABEL[marketFinish(finish)]}${numbered(finish) ? " #1" : ""}: ${formatKosmo(listing.price)} Kosmo${bids}.`;
     this.listedFor.toggleAttribute("data-stale-price", this.listingPriceStale);
     this.listedFor.title += highlightOwnPrice(this.listedFor, price, this.listingPriceStale);
-    const auctionHit =
-      this.context && this.client.peekAuction?.(this.context.subjectId, this.marketFor(finish));
+    const auctionHit = this.context && this.client.peekAuction?.(this.context.subjectId, finish);
     const fetchedAt = auctionHit?.fetchedAt;
     if (fetchedAt) this.listedFor.title += " Auction prices are delayed five minutes.";
     if (price)
@@ -1656,17 +1682,16 @@ export class Popup {
   private saleRates(): SaleRates | undefined {
     if (!this.context) return;
     const id = this.context.subjectId;
+    const open = (key: MarketKey) => this.client.peekAuction?.(id, key)?.value.count ?? 0;
     const cached = Object.fromEntries(
-      FINISHES.map((finish) => {
-        const history = this.histories[finish];
+      MARKET_VARIANTS.map((variant) => {
+        const history = this.histories[variant];
         return [
-          finish,
+          variant,
           {
-            history:
-              history && !(history instanceof Error)
-                ? history
-                : this.client.peekHistory?.(id, this.marketFor(finish))?.value,
-            open: this.client.peekAuction?.(id, this.marketFor(finish))?.value.count,
+            history: history instanceof Error ? undefined : history,
+            open:
+              variant === "numberOne" ? Math.max(open("plain#1"), open("veil#1")) : open(variant),
           },
         ];
       }),
@@ -1674,7 +1699,7 @@ export class Popup {
     return saleRates(saleObservations.observations, id, Date.now(), cached);
   }
   private renderMarketHistory() {
-    const available = FINISHES.filter((f) => !this.hidden.has(f)).flatMap((f) => {
+    const available = MARKET_VARIANTS.filter((f) => !this.hidden.has(f)).flatMap((f) => {
       const h = this.histories[f];
       return h && !(h instanceof Error) ? [h] : [];
     });
@@ -1693,11 +1718,11 @@ export class Popup {
     thead.append(head);
     table.append(thead);
     const tbody = el("tbody");
-    for (const f of FINISHES) {
+    for (const f of MARKET_VARIANTS) {
       if (this.hidden.has(f)) continue;
       const state = this.histories[f],
         row = el("tr");
-      row.append(el("td", "", FINISH_LABEL[f]));
+      row.append(el("td", "", MARKET_LABEL[f]));
       if (!state || state instanceof Error) {
         const td = el("td", "", state instanceof Error ? "Unavailable" : "Loading…");
         td.colSpan = 4;
@@ -1718,18 +1743,18 @@ export class Popup {
         rate?.percent == null ? "—" : `${rate.percent}% (${rate.total})`,
       );
       sold.title = rate?.total
-        ? `Estimated from cached ${FINISH_LABEL[f]} sales and listings: ${rate.sold} of ${rate.total} sold.`
+        ? `Estimated from cached ${MARKET_LABEL[f]} sales and listings: ${rate.sold} of ${rate.total} sold.`
         : "No cached sales or listings for this finish.";
       row.append(sold);
       tbody.append(row);
     }
     table.append(tbody);
     this.marketBody.append(table);
-    for (const f of FINISHES) {
+    for (const f of MARKET_VARIANTS) {
       if (this.hidden.has(f)) continue;
       const h = this.histories[f];
       if (h instanceof Error)
-        this.marketBody.append(note(`${FINISH_LABEL[f]}: ${h.message}`, true));
+        this.marketBody.append(note(`${MARKET_LABEL[f]}: ${h.message}`, true));
     }
     if (available.some((h) => !h.complete && !h.daily?.length && h.sales.length))
       this.marketBody.append(
@@ -1777,11 +1802,11 @@ export class Popup {
       const key = prices.day + "/" + prices.finish;
       row.dataset.dailyRow = key;
       row.toggleAttribute("data-selected", this.selectedDay === key);
-      const variant = el("button", "daily-variant", FINISH_LABEL[prices.finish]);
+      const variant = el("button", "daily-variant", MARKET_LABEL[prices.finish]);
       variant.type = "button";
       variant.setAttribute(
         "aria-label",
-        "Highlight " + prices.day + " " + FINISH_LABEL[prices.finish] + " on chart",
+        "Highlight " + prices.day + " " + MARKET_LABEL[prices.finish] + " on chart",
       );
       const cell = el("td");
       cell.append(variant);

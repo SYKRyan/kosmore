@@ -128,6 +128,15 @@ it("settles a listing only from conclusive evidence for its own finish", () => {
   expect(resolveWithHistory(late, "42", history("plain"), NOW - DAY)).toEqual([]);
 });
 
+it("keeps the original separate through storage, settlement and a later unnumbered update", () => {
+  const observations = log({ ...obs("open"), finish: "numberOne" }, obs("sold", 1, "veil"));
+  expect(resolveWithHistory(observations, "42", history("plain"), NOW)).toEqual([]);
+  recordObservation(observations, id(1), obs("sold"));
+  const rates = saleRates(parseObservations(serializeObservations(observations)), "42", NOW);
+  expect(rates.numberOne.sold).toBe(1);
+  expect(rates.plain.total).toBe(0);
+  expect(combinedRate(rates, ["numberOne", "veil"]).total).toBe(2);
+});
 it("reports each card's own rate per finish over 30 days, ignoring other cards", () => {
   const observations = log(
     obs("sold", 1, "plain"),
@@ -143,6 +152,7 @@ it("reports each card's own rate per finish over 30 days, ignoring other cards",
     plain: { sold: 2, total: 3, percent: 67 },
     veil: { sold: 0, total: 1, percent: 0 },
     fullart: { sold: 0, total: 0, percent: null },
+    numberOne: { sold: 0, total: 0, percent: null },
   });
   expect(combinedRate(rates, ["plain", "veil", "fullart"])).toEqual({
     sold: 2,
