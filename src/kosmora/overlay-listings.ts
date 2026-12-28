@@ -1,3 +1,11 @@
+import {
+  marketFinish,
+  marketKey,
+  matchesMarket,
+  numbered,
+  numbering,
+  type MarketKey,
+} from "../shared/market-selection";
 import { activeAuctionSummary } from "./auctions";
 import {
   listingPath,
@@ -6,7 +14,7 @@ import {
   type PersonalListing,
 } from "./my-listings";
 import { finishOf } from "../shared/sale-observations";
-import type { Finish, OwnedCopy } from "../shared/types";
+import type { OwnedCopy } from "../shared/types";
 export interface Candidate extends PersonalListing {
   serial?: number;
   competitor?: string;
@@ -30,12 +38,13 @@ export function eligibleListing(row: Candidate, now = Date.now()) {
 export async function listingChoices(
   subject: string,
   name: string,
-  finish: Finish,
+  key: MarketKey,
   account: string,
   copies: OwnedCopy[],
   read: (p: string) => Promise<unknown>,
   verifyRivals: boolean,
 ) {
+  const finish = marketFinish(key);
   let limits = { selling: 50, sold: 1, unsold: 1 };
   for (;;) {
     const page = parseListingBatch(await read(listingPath(limits)), account, limits);
@@ -45,18 +54,26 @@ export async function listingChoices(
       limits = next;
       continue;
     }
-    const mine = page.listings.filter(
-      (r) =>
-        r.group === "selling" &&
-        r.state === "open" &&
-        r.subjectId === subject &&
-        r.finish === finish &&
-        Date.parse(r.endsAt) > Date.now(),
-    );
+    const mine = page.listings
+      .map((r) => {
+        const copy = copies.find(
+          (c) =>
+            c.auctionId === r.id && c.subjectId === subject && (!r.copyId || c.id === r.copyId),
+        );
+        return { ...r, numberOne: copy ? (numbering(copy) ?? r.numberOne) : r.numberOne };
+      })
+      .filter(
+        (r) =>
+          r.group === "selling" &&
+          r.state === "open" &&
+          r.subjectId === subject &&
+          marketKey(r.finish, r.numberOne) === key &&
+          Date.parse(r.endsAt) > Date.now(),
+      );
     const offers =
-      verifyRivals && mine.length && name.trim()
-        ? (await activeAuctionSummary(subject, name, read)).listings.filter(
-            (o) => o.finish === finish,
+      !numbered(key) && verifyRivals && mine.length && name.trim()
+        ? (await activeAuctionSummary(subject, name, read)).listings.filter((o) =>
+            matchesMarket(key, o),
           )
         : [];
     const rival = offers

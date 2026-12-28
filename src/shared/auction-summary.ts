@@ -1,5 +1,6 @@
+import { matchesMarket, numbered, type MarketKey } from "./market-selection";
 import type { CardView, ServicesCard, ServicesListing } from "./services";
-import type { AuctionPrice, Finish, SaleHighlight } from "./types";
+import type { AuctionPrice, SaleHighlight } from "./types";
 
 /** Public rows omit seller IDs. Match only the same finish, price and expiry,
  * consuming one public row per personal listing so a tied rival still counts. */
@@ -35,7 +36,7 @@ function lowestOtherListing(rows: ServicesCard["auctions"], mine: ServicesListin
 export function summarizeAuctions(
   view: CardView,
   mine: CardView | undefined,
-  finish: Finish,
+  finish: MarketKey,
   now: number,
   pending?: { cheapest?: bigint; until: number },
 ) {
@@ -47,7 +48,7 @@ export function summarizeAuctions(
     const end = Date.parse(row.endsAt);
     if (end <= now) continue;
     if (!row.finish) return; // Older cached snapshots lack finish information.
-    if (row.finish !== finish) continue;
+    if (!matchesMarket(finish, row)) continue;
     publicRows.push(row);
     until = Math.min(until, end);
     count++;
@@ -66,7 +67,7 @@ export function summarizeAuctions(
     until = Math.min(until, mine.listingsUntil!);
     for (const row of mine.listings) {
       const end = Date.parse(row.endsAt);
-      if (row.finish !== finish || end <= now) continue;
+      if (!matchesMarket(finish, row) || end <= now) continue;
       ownRows.push(row);
       until = Math.min(until, end);
       if (row.bids && row.bids > 0) highlight = "bid";
@@ -82,7 +83,10 @@ export function summarizeAuctions(
   }
   if (view.card && !view.stale && view.until > now) {
     until = Math.min(until, view.until);
-    if (tied) {
+    if (numbered(finish) && ownRows.length && lowestListing) {
+      lowestIsYours = true;
+      lowestListing = { ...lowestListing, soleOwnListing: true };
+    } else if (tied) {
       const competitor = lowestOtherListing(publicRows, ownRows);
       lowestListing = competitor ?? tied;
       lowestIsYours = !competitor;
@@ -93,9 +97,15 @@ export function summarizeAuctions(
       if (floor === undefined && pending?.cheapest !== undefined) highlight = "lowest";
       if (floor !== undefined) {
         if (cheapest <= floor) highlight = "lowest";
-        else if (pricesComplete) highlight = "undercut";
+        else if (!numbered(finish) && pricesComplete) highlight = "undercut";
       }
     }
   }
-  return { count, lowestListing, lowestIsYours, highlight, until };
+  return {
+    count: numbered(finish) ? Math.min(1, count) : count,
+    lowestListing,
+    lowestIsYours,
+    highlight,
+    until,
+  };
 }

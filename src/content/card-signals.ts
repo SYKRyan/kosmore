@@ -1,13 +1,12 @@
 import { priceStatus } from "./price-status";
 import { latestSale } from "../shared/last-sale";
-import { finishOf } from "../shared/sale-observations";
+import { copyMarket, type MarketKey } from "../shared/market-selection";
 import { ReadCache } from "../shared/cache";
 import { setRequestPriority, type RequestPriority } from "../shared/request-scheduler";
 import {
   type Account,
   type AuctionPrice,
   type CardInsights,
-  type Finish,
   type Friend,
   type KosmoraClient,
   type Settings,
@@ -190,7 +189,7 @@ export class CardSignalProvider {
   async get(
     id: string,
     input: OverlaySettings | ReturnType<typeof signalProfile>,
-    displayedFinish: Finish,
+    displayedFinish: MarketKey,
     onProgress?: (signals: CardSignals) => void,
     priority: RequestPriority = "background",
     consumer?: AbortSignal,
@@ -315,7 +314,7 @@ export class CardSignalProvider {
                     (copy) =>
                       !!copy.auctionId &&
                       copy.finishKnown !== false &&
-                      finishOf(copy.variant) === displayedFinish,
+                      copyMarket(copy) === displayedFinish,
                   ),
               });
             });

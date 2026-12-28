@@ -6,6 +6,7 @@ import { ServicesCardStore } from "../services-card-store";
 import {
   pricingValues,
   marketValues,
+  personalValues,
   availabilityFields,
   type PricingData,
 } from "../shared/pricing-card";
@@ -211,7 +212,17 @@ export function policyTest(
         typeof numberOne === "boolean" ? numberOne : undefined,
         cardData,
       );
-      for (const [key, value] of Object.entries(market)) update("Card." + key, value);
+      for (const [key, value] of Object.entries({
+        ...market,
+        ...personalValues(
+          finish,
+          typeof numberOne === "boolean" ? numberOne : undefined,
+          cardData,
+          settings(),
+          typeof values["Card.Rarity"] === "string" ? values["Card.Rarity"] : undefined,
+        ),
+      }))
+        update("Card." + key, value);
       for (const [key, value] of Object.entries({
         ...availabilityFields(values),
         ...rarityFlags(values["Card.Rarity"]),

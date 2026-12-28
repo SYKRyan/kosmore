@@ -85,13 +85,17 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
       if (!url.pathname.startsWith("/api/"))
         return route.fulfill({
           contentType: "text/html",
-          body: url.pathname.endsWith("/batch") ? sellManyFixture(true) : singleSellFixture(),
+          body: url.pathname.endsWith("/batch")
+            ? sellManyFixture(true)
+            : singleSellFixture().replace("kc-rare", "kc-veil"),
         });
       calls.push(url.pathname);
       if (url.pathname === "/api/me") return route.fulfill({ json: me });
       if (url.pathname === "/api/me/auctions")
         return route.fulfill({
-          json: myListingPage([myListing(1, "42", { id: auction, startPrice: "8250000" })]),
+          json: myListingPage([
+            myListing(1, "42", { id: auction, startPrice: "8250000", veil: true }),
+          ]),
         });
       if (url.pathname === "/api/auctions")
         return route.fulfill({
@@ -251,6 +255,8 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
         method: "POST",
         body: JSON.stringify({
           instanceId: copy,
+          veil: true,
+          numberOne: false,
           subjectId: "42",
           startPrice: "8250000",
         }),
@@ -266,6 +272,8 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
     await tick(a.worker);
     await expect.poll(() => rows.size).toBe(2);
     expect([...rows.values()].map((r) => r.startPrice).sort()).toEqual(["4000000", "8250000"]);
+    if (!process.env.KOSMORE_TEST_BUNDLE)
+      expect(rows.get(auction)).toMatchObject({ finish: "veil", numberOne: false });
     const b = await open();
     const gameB = await b.context.newPage();
     await expect.poll(() => requestCount(b.worker)).toBeGreaterThan(0);
@@ -295,7 +303,13 @@ test("two profiles sync confirmed prices, survive offline restart and respect er
         method: "POST",
         body: JSON.stringify({
           items: [
-            { instanceId: copy, subjectId: "42", startPrice: "9500000" },
+            {
+              instanceId: copy,
+              subjectId: "42",
+              veil: true,
+              numberOne: false,
+              startPrice: "9500000",
+            },
             {
               instanceId: "20000000-0000-4000-8000-000000000003",
               subjectId: "46",

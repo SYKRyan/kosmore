@@ -1,3 +1,4 @@
+import type { MarketKey } from "./market-selection";
 import type { CollectionAccounts, ViewSwitches } from "./collection-views";
 import type { DiscountMode, SaleRarity } from "./sales-prices";
 import type { PricingPolicy } from "./pricing-policies";
@@ -97,6 +98,7 @@ export interface Sale extends MarketSale {
   auctionId: string;
 }
 export interface MarketHistory {
+  numberOne?: boolean;
   // Original sample times for aggregate fields inherited from an earlier response.
   inheritedAt?: Partial<Record<"low" | "median" | "high", number>>;
   finish: Finish;
@@ -297,6 +299,7 @@ export interface Settings extends ViewSwitches, Placement {
   pinnedAlbumHotkeys: import("./hotkeys").PinnedAlbumHotkeys;
 }
 export interface KosmoraClient {
+  resolveNumbering?(context: CardContext, copyId?: string): void;
   questRosters?(
     id: string,
     signal: AbortSignal,
@@ -312,7 +315,7 @@ export interface KosmoraClient {
   listingChoices?(
     id: string,
     name: string,
-    finish: Finish,
+    finish: MarketKey,
     account: string,
     signal: AbortSignal,
     verify: boolean,
@@ -326,15 +329,15 @@ export interface KosmoraClient {
   ): Promise<void>;
   ownAuctionFor?(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
     expectedAccount: string,
     signal: AbortSignal,
     displayed?: import("./services").ServicesListing,
   ): Promise<string>;
-  saleStatus?(id: string, finish?: Finish): boolean | undefined;
+  saleStatus?(id: string, finish?: MarketKey): boolean | undefined;
   saleHighlight?(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
   ): { state?: SaleHighlight; listing?: import("./services").ServicesListing } | undefined;
   observeCardIds?(ids: string[], prefetch?: boolean): void | Promise<void>;
   prepareReviewCards?(ids: string[], signal: AbortSignal): Promise<void>;
@@ -344,14 +347,14 @@ export interface KosmoraClient {
   hasInteractiveReads?(): boolean;
   hasActiveAuctions?(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
     signal?: AbortSignal,
     onMatch?: () => void,
   ): Promise<boolean>;
-  hasSaleHistory?(id: string, finish: Finish, signal?: AbortSignal): Promise<boolean>;
+  hasSaleHistory?(id: string, finish: MarketKey, signal?: AbortSignal): Promise<boolean>;
   peekAuction?(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
   ):
     | (import("./services").PriceTiming & {
         value: {
@@ -364,7 +367,7 @@ export interface KosmoraClient {
     | undefined;
   peekHistory?(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
   ): (import("./services").PriceTiming & { value: MarketHistory }) | undefined;
   cachedListings(
     id: string,
@@ -374,6 +377,7 @@ export interface KosmoraClient {
   latestListing(
     id: string,
     signal?: AbortSignal,
+    market?: MarketKey,
   ): Promise<import("../kosmora/my-listings").TrackedListing | undefined>;
   discountListingPrice(
     subject: string,
@@ -411,20 +415,20 @@ export interface KosmoraClient {
   ): Promise<CardInsights>;
   activeAuctions(
     subjectId: string,
-    finish: Finish,
+    finish: MarketKey,
     signal?: AbortSignal,
     fresh?: boolean,
     onMatch?: () => void,
   ): Promise<number>;
   lowestListing(
     subjectId: string,
-    finish: Finish,
+    finish: MarketKey,
     signal?: AbortSignal,
     fresh?: boolean,
   ): Promise<AuctionPrice | undefined>;
   history(
     subjectId: string,
-    finish: Finish,
+    finish: MarketKey,
     signal?: AbortSignal,
     fresh?: boolean,
   ): Promise<MarketHistory>;

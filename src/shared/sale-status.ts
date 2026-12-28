@@ -1,3 +1,4 @@
+import { marketKey, matchesMarket, type MarketKey } from "./market-selection";
 import { LISTING_FRESH_MS, listingCopyId } from "../kosmora/my-listings";
 import { validCardId } from "./services";
 import type { ServicesListing } from "./services";
@@ -13,6 +14,7 @@ export interface SaleChange {
   auctionId: string;
   startPrice?: string;
   finish?: Finish;
+  numberOne?: boolean;
   subjectId?: string;
   copyId?: string;
   relistOf?: string;
@@ -22,6 +24,7 @@ export interface SaleChange {
 interface AuctionChange {
   startPrice?: string;
   finish?: Finish;
+  numberOne?: boolean;
   subjectId?: string;
   copyId?: string;
   relistOf?: string;
@@ -32,7 +35,7 @@ export type SaleChanges = Record<string, AuctionChange>;
 export interface ListedCopies {
   at: number;
   auctionIds: string[];
-  finishes?: Record<string, Finish>;
+  finishes?: Record<string, MarketKey>;
 }
 export interface SaleStatusCache {
   changes: SaleChanges;
@@ -44,6 +47,7 @@ export function validSaleChange(change: SaleChange) {
     typeof change.auctionId === "string" &&
     listingCopyId(change.auctionId) === change.auctionId &&
     (change.subjectId === undefined || validCardId(change.subjectId)) &&
+    (change.numberOne === undefined || typeof change.numberOne === "boolean") &&
     (change.finish === undefined || validFinish(change.finish)) &&
     (change.startPrice === undefined ||
       (change.kind === "listed" &&
@@ -66,17 +70,29 @@ export function updateSaleChanges(
     subjectId: string;
     copyId?: string;
     finish?: Finish;
+    numberOne?: boolean;
     startPrice?: string;
   }[],
   now = Date.now(),
 ) {
   const next = { ...previous };
-  for (const { auctionId, subjectId, copyId, relistOf, kind, at, finish, startPrice } of changes) {
+  for (const {
+    auctionId,
+    subjectId,
+    copyId,
+    relistOf,
+    kind,
+    at,
+    finish,
+    numberOne,
+    startPrice,
+  } of changes) {
     const row = next[auctionId];
     next[auctionId] = {
       ...row,
       subjectId: row?.subjectId ?? subjectId,
       ...(finish && { finish }),
+      ...(numberOne !== undefined && { numberOne }),
       ...(startPrice !== undefined && kind === "listed" && { startPrice }),
       ...(copyId && { copyId }),
       ...(relistOf && { relistOf }),
@@ -107,10 +123,12 @@ export function updateSaleChanges(
       (copyId ? copyFinishes.get(copyId) : undefined);
     // Only the exact confirmed auction can supply its price, including on relists.
     const startPrice = row.startPrice ?? observed?.startPrice;
+    const numberOne = row.numberOne ?? observed?.numberOne ?? previous?.numberOne;
     if (
       subjectId === row.subjectId &&
       copyId === row.copyId &&
       finish === row.finish &&
+      numberOne === row.numberOne &&
       startPrice === row.startPrice
     )
       continue;
@@ -119,6 +137,7 @@ export function updateSaleChanges(
       subjectId,
       copyId,
       ...(finish && { finish }),
+      ...(numberOne !== undefined && { numberOne }),
       ...(startPrice !== undefined && { startPrice }),
     };
     byAuction.set(id, next[id]);
@@ -136,7 +155,7 @@ export interface SaleBaseline {
   count: number;
   topListing?: ServicesListing;
   auctionIds?: Set<string>;
-  finishes?: Record<string, Finish>;
+  finishes?: Record<string, MarketKey>;
   until?: number;
 }
 
@@ -157,11 +176,11 @@ export function mostBidListing<T extends { bids?: number; endsAt: string; id: st
 /** Starting prices bridge a confirmed POST and the next authoritative private snapshot. */
 export function pendingListingPrice(
   changes: SaleChanges,
-  finish: Finish,
+  finish: MarketKey,
   now: number,
   native?: SaleBaseline,
   asOf = 0,
-  knownListings: readonly { finish: Finish; startPrice: string }[] = [],
+  knownListings: readonly { finish: Finish; numberOne?: boolean; startPrice: string }[] = [],
 ) {
   let cheapest: bigint | undefined;
   let until = Infinity;
@@ -170,7 +189,9 @@ export function pendingListingPrice(
       !row.listed ||
       row.canceled ||
       row.startPrice === undefined ||
-      (row.finish ?? native?.finishes?.[id]) !== finish
+      (row.finish && row.numberOne !== undefined
+        ? marketKey(row.finish, row.numberOne)
+        : (native?.finishes?.[id] ?? row.finish)) !== finish
     )
       continue;
     const expires = row.listed + (asOf ? retention : LISTING_FRESH_MS);
@@ -181,7 +202,7 @@ export function pendingListingPrice(
       asOf >= row.listed &&
       (asOf - row.listed > LISTING_FRESH_MS ||
         knownListings.some(
-          (listing) => listing.finish === finish && listing.startPrice === row.startPrice,
+          (listing) => matchesMarket(finish, listing) && listing.startPrice === row.startPrice,
         ))
     )
       continue;
@@ -207,14 +228,20 @@ export function localSaleStatus(
   baseline?: SaleBaseline,
   now = Date.now(),
   native?: SaleBaseline,
-  finish?: Finish,
+  finish?: MarketKey,
 ) {
   const since = Math.max(baseline?.at ?? 0, now - retention);
   let count = baseline?.count ?? 0;
   let changed = false;
   for (const [id, row] of Object.entries(changes)) {
     if (row.subjectId !== subject) continue;
-    if (finish && (row.finish ?? native?.finishes?.[id]) !== finish) continue;
+    if (
+      finish &&
+      (row.finish && row.numberOne !== undefined
+        ? marketKey(row.finish, row.numberOne)
+        : (native?.finishes?.[id] ?? row.finish)) !== finish
+    )
+      continue;
     const listed = (row.listed ?? 0) > since;
     const canceled = (row.canceled ?? 0) > since;
     // Services dates its cache read, which can return a pre-POST empty snapshot.

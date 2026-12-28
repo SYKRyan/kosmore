@@ -18,7 +18,7 @@ import {
 } from "../kosmora/dom";
 import { ApiError } from "../kosmora/client";
 import { settingMicros } from "../shared/sales-prices";
-import { finishOf } from "../shared/sale-observations";
+import { copyMarket, marketHistory } from "../shared/market-selection";
 import type { CardContext, KosmoraClient, Settings } from "../shared/types";
 import { settingsForPage } from "../shared/page-settings";
 import {
@@ -389,7 +389,7 @@ export class CardOverlays {
   private prepaint(entry: Entry) {
     const settings = this.settings!;
     const id = entry.context.subjectId,
-      finish = finishOf(entry.context.variant);
+      finish = copyMarket(entry.context);
     const card = this.client.peekReviewCard?.(id);
     const prices =
       this.warningForEntry(entry) ||
@@ -422,7 +422,7 @@ export class CardOverlays {
       }
       return;
     }
-    const history = this.client.peekHistory?.(id, finish)?.value ?? card.markets[finish];
+    const history = this.client.peekHistory?.(id, finish)?.value ?? marketHistory(finish, card);
     const auction = settings.showActiveAuctionsOverlay
       ? this.client.peekAuction?.(id, finish)
       : undefined;
@@ -616,8 +616,8 @@ export class CardOverlays {
   }
   private deadline = new PriceDeadline(() => this.refreshExpired());
   private timing(entry: Entry) {
-    const { subjectId, variant } = entry.context;
-    const finish = finishOf(variant);
+    const { subjectId } = entry.context;
+    const finish = copyMarket(entry.context);
     return (
       this.client.peekAuction?.(subjectId, finish) ?? this.client.peekHistory?.(subjectId, finish)
     );
@@ -671,8 +671,8 @@ export class CardOverlays {
   private scheduleExpiration(entry: Entry) {
     clearTimeout(entry.auctionTimer);
     if (!entry.visible || !entry.signals || !this.settings?.showActiveAuctionsOverlay) return;
-    const { subjectId, variant } = entry.context;
-    const auction = this.client.peekAuction?.(subjectId, finishOf(variant))?.value;
+    const { subjectId } = entry.context;
+    const auction = this.client.peekAuction?.(subjectId, copyMarket(entry.context))?.value;
     if (!auction) return;
     const next = auction.until ?? Infinity;
     if (
@@ -705,13 +705,13 @@ export class CardOverlays {
   marketChanged(ids: ReadonlySet<string>) {
     this.provider.invalidateCards(ids);
     for (const entry of this.entries.values()) {
-      const { subjectId, variant } = entry.context;
+      const { subjectId } = entry.context;
       if (!ids.has(subjectId)) continue;
       if (!this.shouldLoad(entry)) {
         entry.done = false;
         continue;
       }
-      const history = this.client.peekHistory?.(subjectId, finishOf(variant))?.value;
+      const history = this.client.peekHistory?.(subjectId, copyMarket(entry.context))?.value;
       if (!history || !entry.signals || !this.settings?.showSaleHistoryOverlay) continue;
       this.render(entry, {
         ...entry.signals,
@@ -992,11 +992,11 @@ export class CardOverlays {
   }
   private renderSaleStatus(entry: Entry) {
     const onSale =
-      this.client.saleStatus?.(entry.context.subjectId, finishOf(entry.context.variant)) ?? false;
+      this.client.saleStatus?.(entry.context.subjectId, copyMarket(entry.context)) ?? false;
     if (!entry.signals && !onSale) return;
     const cached =
       entry.signals?.lowestListing &&
-      this.client.peekAuction?.(entry.context.subjectId, finishOf(entry.context.variant));
+      this.client.peekAuction?.(entry.context.subjectId, copyMarket(entry.context));
     this.render(entry, {
       activeAuctions: false,
       saleHistory: false,
@@ -1011,7 +1011,7 @@ export class CardOverlays {
     return this.provider.get(
       context.subjectId,
       context.variant.fullArt ? this.snapshot!.fullArtHeader : this.snapshot!.header,
-      context.variant.fullArt ? "fullart" : context.variant.veil ? "veil" : "plain",
+      copyMarket(context),
       onProgress,
       "interactive",
       signal,
@@ -1089,6 +1089,7 @@ export class CardOverlays {
         const highlight = highlightFor(root);
         if (fusionHighlightsOnly && !highlight) continue;
         const context = overlayContext(root, document, albumWarnings);
+        if (context) this.client.resolveNumbering?.(context);
         if (context?.fromPackHistory) {
           const layout = this.historyLayout ?? this.snapshot;
           if (
@@ -1366,11 +1367,7 @@ export class CardOverlays {
       generation === this.generation &&
       !request.signal.aborted;
     const stagedRecap = this.isSummaryEntry(entry) && snapshot.stagedPrices;
-    const finish = entry.context.variant.fullArt
-      ? "fullart"
-      : entry.context.variant.veil
-        ? "veil"
-        : "plain";
+    const finish = copyMarket(entry.context);
     // Keep a settled overlay intact while refreshing. Only a first load needs
     // progressive badges, coalesced into one update per paint.
     const progressive = !entry.host;
@@ -1484,7 +1481,7 @@ export class CardOverlays {
     try {
       const auction = await this.client.ownAuctionFor(
         entry.context.subjectId,
-        finishOf(entry.context.variant),
+        copyMarket(entry.context),
         account,
         controller.signal,
         entry.signals?.ownListing,
@@ -1511,7 +1508,7 @@ export class CardOverlays {
     }
     const { settings, layout: l, badgeSettings } = this.layoutFor(entry);
     if (settings.cardOverlaysEnabled && settings.showOnSaleOverlay) {
-      const finish = finishOf(entry.context.variant);
+      const finish = copyMarket(entry.context);
       const onSale = this.client.saleStatus
         ? this.client.saleStatus(entry.context.subjectId, finish) === true
         : signals.onSale;

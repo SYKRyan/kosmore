@@ -17,7 +17,7 @@ export function resolveMarket(
   if (!second) return first;
   const newer = other!.at >= at ? second : first;
   const older = newer === first ? second : first;
-  if (newer.days !== older.days) return newer;
+  if (newer.days !== older.days || !!newer.numberOne !== !!older.numberOne) return newer;
   const cutoff = Math.max(at, other!.at) - newer.days * 86400000;
   const byId = new Map<string, Sale>();
   for (const source of [newer, older]) {

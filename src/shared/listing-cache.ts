@@ -1,3 +1,4 @@
+import { marketFinish, numbered } from "./market-selection";
 import { validRecordedListing, type RecordedListing } from "../kosmora/listing-capture";
 import {
   applyListingMetadata,
@@ -111,6 +112,7 @@ export class ListingCacheService {
     changes: SaleChange[],
     identities: (Pick<PersonalListing, "id" | "subjectId" | "copyId"> & {
       finish?: PersonalListing["finish"];
+      numberOne?: boolean;
     })[] = [],
     observed?: ListedCopies & { subjectId: string },
   ) {
@@ -119,13 +121,25 @@ export class ListingCacheService {
       const previous = (await this.local.get(key))[key] as SaleStatusCache | undefined;
       if (!previous && !changes.length && !observed?.auctionIds.length) return;
       const unresolved = new Set(
-        changes.filter((row) => !row.subjectId || !row.finish).map((row) => row.auctionId),
+        changes
+          .filter((row) => !row.subjectId || !row.finish || row.numberOne === undefined)
+          .map((row) => row.auctionId),
       );
       const known = [...identities];
       if (unresolved.size) {
         for (const [subjectId, copies] of Object.entries(previous?.copies ?? {}))
           for (const id of copies.auctionIds)
-            if (unresolved.has(id)) known.push({ id, subjectId, finish: copies.finishes?.[id] });
+            if (unresolved.has(id)) {
+              const key = copies.finishes?.[id];
+              known.push({
+                id,
+                subjectId,
+                ...(key && {
+                  finish: marketFinish(key),
+                  ...(numbered(key) && { numberOne: true }),
+                }),
+              });
+            }
       }
       const auctions = updateSaleChanges(previous?.changes ?? {}, changes, known);
       const subjects = new Set(Object.values(auctions).map((row) => row.subjectId));
@@ -235,11 +249,21 @@ export class ListingCacheService {
     startPrice,
     endsAt,
     finish,
+    numberOne,
     state,
     copyId,
     group,
   }: PersonalListing): TrackedListing {
-    return { id, startPrice, endsAt, finish, state, copyId, group };
+    return {
+      id,
+      startPrice,
+      endsAt,
+      finish,
+      ...(numberOne !== undefined && { numberOne }),
+      state,
+      copyId,
+      group,
+    };
   }
   async attachMetadata(
     account: string,
@@ -280,11 +304,16 @@ export class ListingCacheService {
       for (const [i, subject] of subjects.entries()) {
         const state = states[i],
           rows = [...state.listings];
-        for (const { id, startPrice, submittedAt, copyId } of groups.get(subject)!) {
+        for (const { id, startPrice, submittedAt, copyId, finish, numberOne } of groups.get(
+          subject,
+        )!) {
           const existing = rows.findIndex((row) => row.id === id);
           if (existing >= 0) {
             rows[existing] = {
               ...rows[existing],
+              ...(finish && !rows[existing].finish && { finish }),
+              ...(numberOne !== undefined &&
+                rows[existing].numberOne === undefined && { numberOne }),
               submittedAt: rows[existing].submittedAt ?? submittedAt,
               copyId: rows[existing].copyId ?? copyId,
             };
@@ -299,6 +328,8 @@ export class ListingCacheService {
             startPrice,
             submittedAt,
             copyId,
+            ...(finish && { finish }),
+            ...(numberOne !== undefined && { numberOne }),
           });
         }
         updates[this.key(account, subject)] = this.saveState(state, rows);

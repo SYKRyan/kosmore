@@ -115,7 +115,7 @@ test("Median mode updates card and tooltip prices and the separate Sales badge f
   await fx.pulsarSettings({ showSaleHistoryOverlay: true });
   const details = serviceDetails("42");
   details.sales.plain.lastSale.price = "12000000";
-  details.sales.plain.lastSale.numberOne = true;
+  // This target is an ordinary copy. Its last sale must also be ordinary.
   const fixture = await mockServiceCard(
     fx.worker,
     parseServicesCard(
@@ -146,7 +146,7 @@ test("Median mode updates card and tooltip prices and the separate Sales badge f
     await fx.page.goto("https://kosmora.io/collection");
     const badge = fx.page.locator("[data-kosmore-card-overlays] .sale");
     await expect(badge.locator(".badge-price")).toHaveText("$12");
-    await expect(badge.locator(".number-one")).toBeVisible();
+    await expect(badge.locator(".number-one")).toHaveCount(0);
     await fx.page.locator(".kc-article").hover();
     const heading = fx.page.locator("#kosmore-root .last-sold");
     await expect(heading).toContainText("Last Sale: $12.00");
@@ -737,5 +737,79 @@ test("the highlight tester compares the retained Squirtle sale and listing for t
     await expect(editor.getByLabel("Card.HasActiveListings", { exact: true })).toHaveValue("false");
   } finally {
     await options.close();
+  }
+});
+
+test("ordinary Shiny, original Shiny #1 and Full Art serial 1 share a subject without sharing prices", async () => {
+  await fx.pulsarSettings({
+    showSaleHistoryOverlay: true,
+    showActiveAuctionsOverlay: true,
+    showLowestListingPriceOverlay: true,
+  });
+  const details = serviceDetails("42");
+  const sale = (amount: string, numberOne = false) => ({
+    ...details.sales.plain,
+    lastSale: { ...details.sales.plain.lastSale, price: amount, numberOne },
+  });
+  const auction = (finish: string, price: string, numberOne = false) => ({
+    ...details.auctions[0],
+    finish,
+    price,
+    numberOne,
+  });
+  const card = parseServicesCard(
+    {
+      ...details,
+      sales: {
+        ...details.sales,
+        shiny: sale("12000000"),
+        numberOne: sale("95000000", true),
+        fullart: sale("22000000"),
+      },
+      history: { ...details.history, numberOne: [] },
+      auctions: [
+        auction("shiny", "14000000"),
+        auction("shiny", "97000000", true),
+        auction("fullart", "24000000"),
+      ],
+    },
+    "42",
+  );
+  const fixture = await mockServiceCard(fx.worker, card);
+  const tile = (style: string, first = false) =>
+    '<a style="display:block;width:260px" href="/card/42">' +
+    face("42", "Lights", style).replace(
+      "<footer>",
+      first ? '<footer><span class="kc-no1">#1</span>' : "<footer>",
+    ) +
+    "</a>";
+  await fx.page.route("https://kosmora.io/collection", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body:
+        "<style>.kc-img{width:180px;height:140px} main{display:flex;gap:10px}</style><main>" +
+        tile("kc-veil") +
+        tile("kc-veil", true) +
+        tile("kc-fa", true) +
+        "</main>",
+    }),
+  );
+  try {
+    await fx.page.goto("https://kosmora.io/collection");
+    const tiles = fx.page.locator("main a");
+    for (const [i, amount, listed] of [
+      [0, 12, 14],
+      [1, 95, 97],
+      [2, 22, 24],
+    ] as const) {
+      const tile = tiles.nth(i);
+      await expect(tile.locator(".signal-badge.sale .badge-price")).toHaveText("$" + amount);
+      await expect(tile.locator(".signal-badge.auction .badge-price")).toHaveText("$" + listed);
+      await expect(tile.locator(".signal-badge.sale .number-one")).toHaveCount(i === 1 ? 1 : 0);
+    }
+    await tiles.nth(1).hover();
+    await expect(fx.page.locator("#kosmore-root .last-sold")).toContainText("$95.00");
+  } finally {
+    await fixture.evaluate((remove) => remove());
   }
 });

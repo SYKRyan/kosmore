@@ -1,3 +1,4 @@
+import { numbering } from "../shared/market-selection";
 import { finishOf } from "../shared/sale-observations";
 import type { Finish } from "../shared/types";
 import { amount, count, date, object, subjectId, text, uuid } from "./contracts";
@@ -19,6 +20,7 @@ export function parseAuctionPage(value: unknown, includePrices = true) {
       const card = object(item.card);
       return {
         id: uuid(item.id),
+        numberOne: numbering(item) ?? numbering(card),
         subjectId: subjectId(card.subjectId),
         // Non-standard copies carry top-level flags (`veil: true`, checked live 2026-11-05).
         finish: finishOf({

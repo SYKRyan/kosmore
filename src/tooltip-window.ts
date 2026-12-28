@@ -1,3 +1,4 @@
+import type { MarketKey } from "./shared/market-selection";
 import { Popup, type TooltipClient } from "./content/popup";
 import { FriendTooltip } from "./content/friend-tooltip";
 import { saleObservations } from "./content/sale-observation-store";
@@ -135,12 +136,12 @@ function follow(state?: TooltipWindowSession) {
   const shortcutObserver = new MutationObserver(publishShortcutKeys);
   let settings: Settings;
   const histories = new Map<Finish, AbortController>();
-  const historyStale = new Map<Finish, boolean>();
+  const historyStale = new Map<MarketKey, boolean>();
   const lifetime = new AbortController();
   let nextId = 0;
   const pending = new Map<
     number,
-    { finish?: Finish; resolve: (value: unknown) => void; reject: (error: Error) => void }
+    { finish?: MarketKey; resolve: (value: unknown) => void; reject: (error: Error) => void }
   >();
   function request<T>(request: CardRequest, signal?: AbortSignal): Promise<T> {
     if (lifetime.signal.aborted || signal?.aborted)
@@ -194,14 +195,15 @@ function follow(state?: TooltipWindowSession) {
       }
     for (const finish of needed) {
       if (histories.has(finish)) continue;
-      const cached = selection.histories[finish];
+      const key = view.marketFor(finish);
+      const cached = selection.histories[key];
       if (cached && Date.now() - cached.until < 86_400_000)
         view.setHistory(finish, cached.value, cached.stale);
       const job = new AbortController();
       histories.set(finish, job);
-      void request<MarketHistory>({ op: "history", finish }, job.signal).then(
+      void request<MarketHistory>({ op: "history", finish: key }, job.signal).then(
         (value) => {
-          if (!job.signal.aborted) view?.setHistory(finish, value, historyStale.get(finish));
+          if (!job.signal.aborted) view?.setHistory(finish, value, historyStale.get(key));
         },
         (error) => {
           if (!job.signal.aborted) view?.setHistory(finish, error);
@@ -217,7 +219,7 @@ function follow(state?: TooltipWindowSession) {
       if (!selection || !view) return;
       Object.assign(selection, cached);
       for (const finish of FINISHES) {
-        const hit = cached.histories[finish];
+        const hit = cached.histories[view.marketFor(finish)];
         if (hit) view.setHistory(finish, hit.value, hit.stale);
       }
       view?.showCachedAuction();

@@ -1,3 +1,4 @@
+import { copyMarket, marketHistory, matchesMarket, numbered } from "../shared/market-selection";
 import css from "./card-actions.css?inline";
 import { kosmoreIcon } from "./extension-menu";
 import { OVERLAY_ATTR } from "../kosmora/dom";
@@ -93,7 +94,8 @@ export class CardActions {
       signal = scope.signal;
     const id = context.subjectId,
       name = (s.marketName || context.name).trim(),
-      finish = finishOf(context.variant);
+      finish = finishOf(context.variant),
+      selection = copyMarket(context);
     const mobile = matchMedia("(max-width:600px), (max-width:1023px) and (pointer:coarse)");
     const host = el("div"),
       shadow = host.attachShadow({ mode: "open" }),
@@ -207,7 +209,9 @@ export class CardActions {
       },
       { signal, capture: true },
     );
-    const finishLabel = finish === "fullart" ? "Full Art" : finish === "veil" ? "Shiny" : "Plain";
+    const finishLabel =
+      (finish === "fullart" ? "Full Art" : finish === "veil" ? "Shiny" : "Plain") +
+      (numbered(selection) ? " #1" : "");
     const sale = kind === "median" || kind === "historyIcon" || kind === "lastSale";
     const auction = kind === "auctionIcon" || kind === "lowestListed" || kind === "bidCount";
     const date = (when: string) =>
@@ -246,16 +250,16 @@ export class CardActions {
     const card = client.peekReviewCard?.(id);
     const history =
       auction || sale
-        ? (client.peekHistory?.(id, finish)?.value ?? card?.markets[finish])
+        ? (client.peekHistory?.(id, selection)?.value ?? marketHistory(selection, card))
         : undefined;
     const last = s.lastSale ?? history?.lastSale;
     const median = s.medianPrice ?? history?.median;
     const listings = auction
       ? (card?.auctions ?? [])
-          .filter((a) => a.finish === finish && Date.parse(a.endsAt) > Date.now())
+          .filter((a) => matchesMarket(selection, a) && Date.parse(a.endsAt) > Date.now())
           .sort((a, b) => Number(BigInt(a.price) - BigInt(b.price)))
       : [];
-    const auctions = auction ? client.peekAuction?.(id, finish) : undefined;
+    const auctions = auction ? client.peekAuction?.(id, selection) : undefined;
     const lowest = auctions?.value.lowestListing ?? s.lowestListing ?? listings[0];
     const yours =
       auction &&
@@ -695,7 +699,7 @@ export class CardActions {
         .listingChoices(
           id,
           name,
-          finish,
+          selection,
           account,
           signal,
           !!(settings.allowOverlayCancel || settings.allowOverlayCancelAndRelist),
@@ -712,7 +716,13 @@ export class CardActions {
           problem = messageOf(error);
           menu();
           try {
-            const auction = await client.ownAuctionFor?.(id, finish, account, signal, s.ownListing);
+            const auction = await client.ownAuctionFor?.(
+              id,
+              selection,
+              account,
+              signal,
+              s.ownListing,
+            );
             if (valid() && auction) {
               if (s.ownListing && Date.parse(s.ownListing.endsAt) > Date.now())
                 fact("Your listing", money(s.ownListing.startPrice)).classList.add("asking");

@@ -1,3 +1,4 @@
+import type { MarketKey } from "./shared/market-selection";
 import { retryDelay } from "./shared/retry-delay";
 import type { SaleChange } from "./shared/sale-status";
 import {
@@ -89,7 +90,11 @@ export class ListingHistorySync {
   }
 
   async knownSubjects(handle: string, changes: SaleChange[]) {
-    const missing = changes.filter((row) => !row.subjectId && (row.copyId || row.relistOf));
+    const missing = changes.filter(
+      (row) =>
+        (!row.subjectId || !row.finish || row.numberOne === undefined) &&
+        (row.copyId || row.relistOf),
+    );
     if (!missing.length) return [];
     const link = await this.link();
     const matches = link?.handle === handle;
@@ -102,10 +107,15 @@ export class ListingHistorySync {
     return identities;
   }
 
-  async latest(handle: string, subject: string) {
+  async latest(handle: string, subject: string, market?: MarketKey) {
     const link = await this.link();
     const matches = link?.handle === handle;
-    const result = await this.store.latest(handle, matches ? link.scope : undefined, subject);
+    const result = await this.store.latest(
+      handle,
+      matches ? link.scope : undefined,
+      subject,
+      market,
+    );
     if (matches) link.signal.throwIfAborted();
     if (!result) return;
     const { id, subjectId, startPrice, submittedAt, copyId } = result;
@@ -194,7 +204,9 @@ export class ListingHistorySync {
             r.subjectId !== "0" &&
             r.startPrice.length <= 50,
         )
-        .map(({ id, subjectId, copyId, startPrice, submittedAt }) => ({
+        .map(({ id, subjectId, copyId, startPrice, submittedAt, finish, numberOne }) => ({
+          finish,
+          numberOne: finish === "fullart" ? undefined : numberOne,
           id,
           subjectId,
           copyId,

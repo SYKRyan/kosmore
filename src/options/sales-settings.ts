@@ -43,7 +43,7 @@ const OPTIONS = [
     show: "showSalesMyLastListing",
     click: "salesMyLastListingSetsPrice",
     adjustment: "salesMyLastListingAdjustment",
-    help: "Your most recently recorded starting price for this card across all finishes. Linked browsers share confirmed listings.",
+    help: "Your latest matching starting price for this finish and #1 status. Older records can fill gaps. Linked browsers share confirmed listings.",
   },
 ] as const;
 

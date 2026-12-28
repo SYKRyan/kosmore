@@ -40,7 +40,7 @@ group("list", {
 });
 group("boolean", {
   IsMine: "This listing or copy is yours. False when ownership is unknown.",
-  HasActiveListings: "At least one active listing matches this finish.",
+  HasActiveListings: "At least one active listing matches this finish and subject #1 status.",
   HasFamilies: "This subject has at least one known family.",
   HasInterest: "At least one player is interested in this subject.",
   HasMyLastListing: "Your account has a recorded starting price for this subject.",
@@ -62,17 +62,19 @@ group("decimal", {
     "Owned copies of this card in the displayed finish. Standard, shiny and full art count separately.",
   Interest: "Players interested in the subject.",
   Readership: "Readership count for the subject.",
-  Median: "Median sale price for this finish over 30 days, in Kosmo.",
+  Median: "Median sale price for the matching finish and subject #1 status over 30 days, in Kosmo.",
   LastSale:
-    "Latest sale for the same finish and #1 status, in Kosmo. A #1 requires a confirmed #1 sale. Ordinary or unknown copies can use the latest populated day's median for this finish.",
-  LowestListed: "Lowest active price for this finish, in Kosmo.",
-  LowSale: "Low sale price from market history for this finish, in Kosmo.",
-  HighSale: "High sale price from market history for this finish, in Kosmo.",
-  SaleCount: "Completed sales for this finish over 30 days.",
-  ActiveListingCount: "Active listings for this finish.",
-  LowestListingBids: "Bids on the lowest listing for this finish.",
+    "Latest sale for the same finish and #1 status, in Kosmo. A #1 requires a confirmed #1 sale. Ordinary or unknown copies can use the latest populated day's median for the matching finish and subject #1 status.",
+  LowestListed: "Lowest active price for the matching finish and subject #1 status, in Kosmo.",
+  LowSale:
+    "Low sale price from market history for the matching finish and subject #1 status, in Kosmo.",
+  HighSale:
+    "High sale price from market history for the matching finish and subject #1 status, in Kosmo.",
+  SaleCount: "Completed sales for the matching finish and subject #1 status over 30 days.",
+  ActiveListingCount: "Active listings for the matching finish and subject #1 status.",
+  LowestListingBids: "Bids on the lowest listing for the matching finish and subject #1 status.",
   MyLastListing:
-    "Most recently recorded starting price for this subject on your account, in Kosmo.",
+    "Most recently recorded starting price for the matching copy group on your account, in Kosmo.",
   DiscountPrice: "Starting price after your configured discount, in Kosmo.",
 });
 export const pricingCatalog: Catalog = {

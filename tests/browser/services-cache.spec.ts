@@ -57,7 +57,13 @@ test("uses the unified Services response on a cold cache, then reuses it across 
       return route.fulfill({ json: {} });
     });
     const row = serviceRow("42");
-    row.details.sales.plain.lastSale.numberOne = true;
+    Object.assign(row.details.sales, {
+      numberOne: {
+        ...row.details.sales.plain,
+        lastSale: { ...row.details.sales.plain.lastSale, numberOne: true, price: "9000000000" },
+      },
+    });
+    Object.assign(row.details.history, { numberOne: [] });
     row.myListings.push({
       ...row.myListings[0],
       id: "000000000000000000000043",
@@ -305,8 +311,8 @@ test("uses the unified Services response on a cold cache, then reuses it across 
       "9",
     ]);
     const popup = cards.getByRole("dialog");
-    await expect(popup.locator(".last-sold .number-one")).toHaveText("#1");
-    await expect(cards.locator("main .signal-badge.sale .number-one")).toHaveText("#1");
+    await expect(popup.locator(".last-sold .number-one")).toHaveCount(0);
+    await expect(cards.locator("main .signal-badge.sale .number-one")).toHaveCount(0);
     const saleRate = popup.locator('[data-stat-id="saleRate"]');
     for (const enabled of [false, true]) {
       await worker.evaluate(async (enabled) => {
@@ -373,7 +379,7 @@ test("uses the unified Services response on a cold cache, then reuses it across 
     expect(paths).toEqual(["/api/collection?native=1"]);
     await expect(
       sales.getByRole("button", { name: /^Last Sale: / }).locator(".number-one"),
-    ).toHaveText("#1");
+    ).toHaveCount(0);
     await sales.getByRole("button", { name: /^Last Sale: / }).click();
     await expect(sales.getByTestId("sell-start")).toHaveValue("6.5");
     const lowestButton = sales.getByRole("button", { name: /^Lowest Listed:/ });

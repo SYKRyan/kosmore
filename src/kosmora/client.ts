@@ -1,3 +1,14 @@
+import {
+  MARKET_KEYS,
+  originalCopy,
+  copyMarket,
+  marketKey,
+  marketFinish,
+  matchesMarket,
+  marketHistory,
+  numbering,
+  type MarketKey,
+} from "../shared/market-selection";
 import { listingChoices, eligibleListing, type Candidate } from "./overlay-listings";
 import { byQuestRarity, parseQuestRosters, questRarity, type QuestCard } from "./quests";
 import { transferReceipt } from "../shared/transfer-receipt";
@@ -25,7 +36,7 @@ import {
 } from "../shared/sale-status";
 import { request } from "../shared/messages";
 import { summarizeAuctions } from "../shared/auction-summary";
-import { FINISHES } from "../shared/types";
+
 import { finishOf } from "../shared/sale-observations";
 import { validFinish } from "../shared/sale-status";
 import { validRecordedListing, type ListingReceipt, type RecordedListing } from "./listing-capture";
@@ -89,7 +100,7 @@ import {
 export { ApiError } from "./native-transport";
 import { ApiError, NativeTransport, documentTransport } from "./native-transport";
 export interface BatchSalePrices {
-  prices: Map<Finish, { history?: MarketHistory; lowestListing?: AuctionPrice }>;
+  prices: Map<MarketKey, { history?: MarketHistory; lowestListing?: AuctionPrice }>;
   stale: boolean;
   fetchedAt?: number;
 }
@@ -111,7 +122,7 @@ export class GameClient implements KosmoraClient {
   private summaries = new WeakMap<
     CardView,
     Map<
-      Finish,
+      MarketKey,
       {
         mine?: CardView;
         changes?: SaleChanges;
@@ -121,13 +132,35 @@ export class GameClient implements KosmoraClient {
     >
   >();
   private observedAuctions = new Map<string, PersonalListing>();
+  private originals = new Map<string, { id: string; at: number }>();
+  private observeOriginal(subject: string, copyId: string, at: number) {
+    const previous = this.originals.get(subject);
+    if (previous && previous.at > at) return;
+    this.remember(this.originals, subject, { id: copyId.toLowerCase(), at });
+  }
+  resolveNumbering(context: CardContext, copyId = context.copyId) {
+    if (!copyId || context.variant.fullArt || context.finishKnown === false) return;
+    const id = copyId.toLowerCase(),
+      subject = context.subjectId;
+    const native = this.observedCards
+      .get(subject)
+      ?.copies.find((copy) => copy.id.toLowerCase() === id);
+    const original = this.originals.get(subject);
+    const known =
+      (native && native.finishKnown !== false && !native.variant.fullArt
+        ? numbering(native)
+        : undefined) ??
+      (context.serial !== undefined ? numbering(context) : undefined) ??
+      (original ? original.id === id : undefined);
+    if (known !== undefined) context.numberOne = known;
+  }
   private observedOwners = new Map<string, string>();
   private observedCards = new Map<string, CardInsights>();
   private observedCardTimes = new Map<string, number>();
   private saleChanges = new Map<string, SaleChanges>();
   private saleBaselines = new Map<string, SaleBaseline>();
   private nativeSaleBaselines = new Map<string, SaleBaseline>();
-  private finishBaselines = new WeakMap<SaleBaseline | CardView, Map<Finish, SaleBaseline>>();
+  private finishBaselines = new WeakMap<SaleBaseline | CardView, Map<MarketKey, SaleBaseline>>();
 
   setSaleCache(cache?: SaleStatusCache) {
     this.saleChanges.clear();
@@ -158,7 +191,7 @@ export class GameClient implements KosmoraClient {
       },
     }).catch(() => {});
   }
-  saleStatus(id: string, finish?: Finish) {
+  saleStatus(id: string, finish?: MarketKey) {
     if (!this.lastAccount) return;
     const now = Date.now();
     const stored = finish
@@ -175,7 +208,11 @@ export class GameClient implements KosmoraClient {
       (baseline && baseline.count > 0)
     );
   }
-  private finishBaseline(source: CardView | SaleBaseline | undefined, finish: Finish, now: number) {
+  private finishBaseline(
+    source: CardView | SaleBaseline | undefined,
+    finish: MarketKey,
+    now: number,
+  ) {
     if (!source) return;
     let finishes = this.finishBaselines.get(source);
     const cached = finishes?.get(finish);
@@ -184,7 +221,7 @@ export class GameClient implements KosmoraClient {
     if ("stale" in source) {
       if (!source.listings || (source.listingsUntil ?? 0) <= now) return;
       const rows = source.listings.filter(
-        (row) => row.finish === finish && Date.parse(row.endsAt) > now,
+        (row) => matchesMarket(finish, row) && Date.parse(row.endsAt) > now,
       );
       baseline = {
         at: source.listingsAsOf ?? 0,
@@ -408,7 +445,7 @@ export class GameClient implements KosmoraClient {
   async listingChoices(
     id: string,
     name: string,
-    finish: Finish,
+    finish: MarketKey,
     account: string,
     signal: AbortSignal,
     verify: boolean,
@@ -440,7 +477,14 @@ export class GameClient implements KosmoraClient {
       async (lock) => {
         if (!lock || !permitted()) throw Error("This auction is busy or no longer selected.");
         const fresh = (
-          await this.listingChoices(row.subjectId, name, row.finish, account, signal, true)
+          await this.listingChoices(
+            row.subjectId,
+            name,
+            marketKey(row.finish, row.numberOne),
+            account,
+            signal,
+            true,
+          )
         ).find((v) => v.id === row.id);
         if (!fresh || !eligibleListing(fresh) || JSON.stringify(fresh) !== JSON.stringify(row))
           throw Error("The auction changed. Review the current bids and price.");
@@ -579,7 +623,7 @@ export class GameClient implements KosmoraClient {
   }
   async ownAuctionFor(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
     expectedAccount: string,
     signal: AbortSignal,
     displayed?: ServicesListing,
@@ -592,7 +636,7 @@ export class GameClient implements KosmoraClient {
       if (details.subjectId !== id || version !== this.accountVersion)
         throw new Error("Could not verify this card for the current account.");
       const listed = details.copies.filter(
-        (copy) => copy.auctionId && copy.finishKnown !== false && finishOf(copy.variant) === finish,
+        (copy) => copy.auctionId && copy.finishKnown !== false && copyMarket(copy) === finish,
       );
       if (listed.length === 1) return listed[0].auctionId!;
     }
@@ -609,7 +653,7 @@ export class GameClient implements KosmoraClient {
       const matches = batch.listings.filter(
         (row) =>
           row.subjectId === id &&
-          row.finish === finish &&
+          matchesMarket(finish, row) &&
           row.group === "selling" &&
           row.state === "open" &&
           Date.parse(row.endsAt) > Date.now(),
@@ -657,6 +701,7 @@ export class GameClient implements KosmoraClient {
     this.nativeOpenings.clear();
     this.clearServiceViews();
     this.observedCards.clear();
+    this.originals.clear();
     this.observedCardTimes.clear();
     this.saleChanges.clear();
     this.observedOwners.clear();
@@ -943,13 +988,25 @@ export class GameClient implements KosmoraClient {
       if ((this.observedCardTimes.get(card.subjectId) ?? -1) > startedAt) return;
       this.remember(this.observedCardTimes, card.subjectId, startedAt);
       const owner = this.lastAccount?.key ?? this.identityHint;
+      const first = originalCopy(card.copies);
+      if (first) this.observeOriginal(card.subjectId, first, startedAt);
+      else {
+        const known = this.originals.get(card.subjectId);
+        if (
+          known &&
+          card.copies.some(
+            (c) => c.id.toLowerCase() === known.id && (numbering(c) === false || c.variant.fullArt),
+          )
+        )
+          this.originals.delete(card.subjectId);
+      }
       if (owner) {
         const copies = {
           at: startedAt,
           finishes: Object.fromEntries(
             card.copies.flatMap((copy) =>
               copy.auctionId && copy.finishKnown !== false
-                ? [[copy.auctionId.toLowerCase(), finishOf(copy.variant)]]
+                ? [[copy.auctionId.toLowerCase(), copyMarket(copy)]]
                 : [],
             ),
           ),
@@ -1171,7 +1228,7 @@ export class GameClient implements KosmoraClient {
         const end = Date.parse(row.endsAt);
         if (
           end > asOf &&
-          (row.finish === finish ||
+          (matchesMarket(finish, row) ||
             fields.has("Card.DiscountPrice") ||
             fields.has("Card.IsEligibleForDiscount"))
         )
@@ -1249,14 +1306,19 @@ export class GameClient implements KosmoraClient {
     const key = id + ":" + sample.history.finish;
     this.remember(this.observedHistory, key, mergeSample(sample, this.observedHistory.get(key)));
   }
-  private resolved(id: string, finish: Finish, view?: CardView) {
+  private resolved(id: string, key: MarketKey, view?: CardView) {
+    const finish = marketFinish(key);
     const local = this.observedHistory.get(id + ":" + finish);
     const saved = view?.samples?.find((s) => s.history.finish === finish);
-    return resolveMarket(
-      finish,
-      view?.card?.markets[finish],
-      view?.fetchedAt,
-      local && saved ? mergeSample(local, saved) : (local ?? saved),
+    return marketHistory(
+      key,
+      view?.card,
+      resolveMarket(
+        finish,
+        view?.card?.markets[finish],
+        view?.fetchedAt,
+        local && saved ? mergeSample(local, saved) : (local ?? saved),
+      ),
     );
   }
   observeMarketHistory(id: string, finish: Finish, raw: unknown, at = Date.now()) {
@@ -1499,7 +1561,7 @@ export class GameClient implements KosmoraClient {
     includeAuctions: boolean,
   ): BatchSalePrices {
     const prices = new Map(
-      FINISHES.map((finish) => {
+      MARKET_KEYS.map((finish) => {
         const history = this.resolved(id, finish, view);
         return [
           finish,
@@ -1564,7 +1626,7 @@ export class GameClient implements KosmoraClient {
   }
   async activeAuctions(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
     signal?: AbortSignal,
     _fresh = false,
     onMatch?: () => void,
@@ -1610,7 +1672,11 @@ export class GameClient implements KosmoraClient {
           (row) =>
             row.startPrice === local.startPrice &&
             row.endsAt === local.endsAt &&
-            row.finish === local.finish,
+            row.finish === local.finish &&
+            (row.finish === "fullart" ||
+              row.numberOne === undefined ||
+              local.numberOne === undefined ||
+              row.numberOne === local.numberOne),
         ),
     );
     return {
@@ -1622,7 +1688,11 @@ export class GameClient implements KosmoraClient {
       openListingsKnown: view?.listings !== undefined,
     };
   }
-  async latestListing(id: string, signal?: AbortSignal): Promise<TrackedListing | undefined> {
+  async latestListing(
+    id: string,
+    signal?: AbortSignal,
+    market?: MarketKey,
+  ): Promise<TrackedListing | undefined> {
     const account = this.displayAccount;
     if (!account) return;
     return this.listingRequest<TrackedListing | undefined>(
@@ -1630,6 +1700,7 @@ export class GameClient implements KosmoraClient {
       account.key,
       subjectId(id),
       signal,
+      { market },
     );
   }
   async discountListingPrice(
@@ -1668,6 +1739,12 @@ export class GameClient implements KosmoraClient {
       return;
     const batch = parseListingBatch(raw, account.key, initialListingLimits());
     for (const row of batch.listings) {
+      if (row.copyId && row.finish !== "fullart") {
+        const copyId = row.copyId.toLowerCase();
+        const original = this.originals.get(row.subjectId);
+        if (row.numberOne === true) this.observeOriginal(row.subjectId, copyId, startedAt);
+        else if (row.numberOne === undefined && original) row.numberOne = original.id === copyId;
+      }
       if (
         row.group === "sold" &&
         row.state === "sold" &&
@@ -1734,9 +1811,19 @@ export class GameClient implements KosmoraClient {
           (validFinish(row.finish) ? row.finish : undefined) ??
           (copy && copy.finishKnown !== false ? finishOf(copy.variant) : undefined) ??
           (relistOf ? this.observedAuctions.get(relistOf)?.finish : undefined);
+        const original = validCardId(subject) && this.originals.get(subject);
+        const first =
+          finish === "fullart"
+            ? undefined
+            : ((copy && numbering(copy)) ??
+              (original && copyId ? original.id === copyId.toLowerCase() : undefined) ??
+              observed?.numberOne ??
+              numbering(row) ??
+              (relistOf ? this.observedAuctions.get(relistOf)?.numberOne : undefined));
         const startPrice = observed?.startPrice ?? row.startPrice;
         changes.push({
           finish,
+          ...(first !== undefined && { numberOne: first }),
           ...(!canceled &&
             typeof startPrice === "string" &&
             /^\d+$/.test(startPrice) && { startPrice }),
@@ -1759,6 +1846,7 @@ export class GameClient implements KosmoraClient {
           subjectId: subject,
           startPrice,
           ...(finish && { finish }),
+          ...(first !== undefined && { numberOne: first }),
           submittedAt: row.submittedAt,
           copyId,
         };
@@ -1821,13 +1909,18 @@ export class GameClient implements KosmoraClient {
         .finally(() => signal?.removeEventListener("abort", cancel));
     });
   }
-  async lowestListing(id: string, finish: Finish, signal?: AbortSignal, _fresh = false) {
+  async lowestListing(id: string, finish: MarketKey, signal?: AbortSignal, _fresh = false) {
     return (await this.auctionSummary(id, finish, signal)).lowestListing;
   }
-  async hasActiveAuctions(id: string, finish: Finish, signal?: AbortSignal, onMatch?: () => void) {
+  async hasActiveAuctions(
+    id: string,
+    finish: MarketKey,
+    signal?: AbortSignal,
+    onMatch?: () => void,
+  ) {
     return (await this.activeAuctions(id, finish, signal, false, onMatch)) > 0;
   }
-  private currentPersonalView(id: string | undefined, finish: Finish) {
+  private currentPersonalView(id: string | undefined, finish: MarketKey) {
     if (!id || !this.lastAccount) return;
     const mine = this.privateViews.get(id);
     if (!mine || (mine.listingsUntil ?? 0) <= Date.now()) return;
@@ -1838,7 +1931,8 @@ export class GameClient implements KosmoraClient {
       changes &&
       Object.values(changes).some(
         (row) =>
-          row.finish === finish &&
+          row.finish &&
+          matchesMarket(finish, { finish: row.finish, numberOne: row.numberOne }) &&
           (row.canceled ?? 0) > (mine.listingsAsOf ?? 0) &&
           (row.listed ?? 0) <= (mine.listingsAsOf ?? 0),
       )
@@ -1846,7 +1940,7 @@ export class GameClient implements KosmoraClient {
       return;
     return mine;
   }
-  private auctionStats(view: CardView, finish: Finish) {
+  private auctionStats(view: CardView, finish: MarketKey) {
     const now = Date.now();
     const id = view.card?.id;
     const mine = this.currentPersonalView(id, finish);
@@ -1870,7 +1964,7 @@ export class GameClient implements KosmoraClient {
     if (value) byFinish.set(finish, { mine, changes, native, value });
     return value;
   }
-  saleHighlight(id: string, finish: Finish) {
+  saleHighlight(id: string, finish: MarketKey) {
     const mine = this.currentPersonalView(id, finish);
     const listing = this.finishBaseline(mine, finish, Date.now())?.topListing;
     if (listing?.bids) return { state: "bid" as const, listing };
@@ -1880,7 +1974,7 @@ export class GameClient implements KosmoraClient {
   }
   private async auctionSummary(
     id: string,
-    finish: Finish,
+    finish: MarketKey,
     signal?: AbortSignal,
     onMatch?: () => void,
   ) {
@@ -2043,7 +2137,7 @@ export class GameClient implements KosmoraClient {
     return this.scheduler.hasInteractiveReads();
   }
 
-  peekHistory(id: string, finish: Finish) {
+  peekHistory(id: string, finish: MarketKey) {
     const view = this.cardViews.get(id);
     const value = this.resolved(id, finish, view);
     if (value)
@@ -2056,7 +2150,7 @@ export class GameClient implements KosmoraClient {
         until: view?.until ?? 0,
       };
   }
-  peekAuction(id: string, finish: Finish) {
+  peekAuction(id: string, finish: MarketKey) {
     const view = this.cardViews.get(id);
     const value = view?.card && this.auctionStats(view, finish);
     if (view && value)
@@ -2069,13 +2163,14 @@ export class GameClient implements KosmoraClient {
         until: view.until,
       };
   }
-  async hasSaleHistory(id: string, finish: Finish, signal?: AbortSignal) {
+  async hasSaleHistory(id: string, finish: MarketKey, signal?: AbortSignal) {
     const history = await this.history(id, finish, signal);
     return history.count > 0 || !!history.lastSale;
   }
-  async history(id: string, finish: Finish, signal?: AbortSignal, _fresh = false) {
+  async history(id: string, finish: MarketKey, signal?: AbortSignal, _fresh = false) {
     const view = await this.serviceView(id, signal).catch((error) => {
-      if (!signal?.aborted && this.observedHistory.has(id + ":" + finish)) return undefined;
+      if (!signal?.aborted && this.observedHistory.has(id + ":" + marketFinish(finish)))
+        return undefined;
       throw error;
     });
     const history = this.resolved(id, finish, view);
@@ -2112,6 +2207,9 @@ export class GameClient implements KosmoraClient {
       inventory.ids = inventory.ids.filter((item) => item !== id);
       inventory.key = location.href;
     }
+    for (const card of cards)
+      if (card.serial === 1 && card.finishKnown !== false && !card.variant.fullArt)
+        this.observeOriginal(card.subjectId, card.instanceId, at);
     this.invalidateMissingPackCopies(cards);
     this.nativeOpenings.set(id, { at, cards });
     if (this.nativeOpenings.size > 60)

@@ -1,3 +1,4 @@
+import { copyMarket, marketFinish, type MarketKey } from "../shared/market-selection";
 import { markPrice, priceStatus } from "./price-status";
 import { enableWindowResizing } from "./window-resize";
 import { marketChart, COLORS } from "./market-chart";
@@ -18,7 +19,7 @@ import { statSnapshot, visibleStats, type HistoryState } from "../shared/stat-ca
 import { statBox } from "./stat-box";
 import { saleObservations } from "./sale-observation-store";
 import { dailySalePrices } from "../shared/market-summary";
-import { finishOf, saleRates, type SaleRates } from "../shared/sale-observations";
+import { saleRates, type SaleRates } from "../shared/sale-observations";
 import {
   SIGNAL_BADGE_CSS,
   signalBadges,
@@ -137,7 +138,29 @@ export class Popup {
   private get missingNumberOne() {
     return !!this.context?.numberOne && this.insightError instanceof CardNotFoundError;
   }
-  private readonly displayedFinish: Finish | undefined;
+  private selectedMarket?: MarketKey;
+  private get displayedFinish() {
+    return this.selectedMarket && marketFinish(this.selectedMarket);
+  }
+  marketFor(finish: Finish): MarketKey {
+    return this.selectedMarket && finish === this.displayedFinish ? this.selectedMarket : finish;
+  }
+  private selectMarket(copy: OwnedCopy) {
+    const key = copyMarket(copy);
+    if (!this.context || key === this.selectedMarket) return;
+    this.selectedMarket = key;
+    this.auctionRequest?.abort();
+    this.lowestListing = undefined;
+    this.activeAuctions = undefined;
+    this.listingPriceStale = false;
+    for (const finish of FINISHES) {
+      const hit = this.client.peekHistory?.(this.context.subjectId, this.marketFor(finish));
+      if (hit) this.setHistory(finish, hit.value, hit.stale);
+      else delete this.histories[finish];
+    }
+    this.renderHeaderPrices();
+    void this.loadActiveAuctions(true);
+  }
   private activeAuctions?: number | Error;
   private auctionTimer?: ReturnType<typeof setTimeout>;
   private auctionRequest?: AbortController;
@@ -152,6 +175,7 @@ export class Popup {
       if (!this.account) return;
       this.manualCopy = { account: this.account.key, id: copy.id };
       this.chosen = copy;
+      this.selectMarket(copy);
       this.copyProblem = undefined;
       this.renderAlbums();
     },
@@ -242,7 +266,7 @@ export class Popup {
     private browserZoom = 1,
     private windowControls?: WindowControls,
   ) {
-    this.displayedFinish = context ? finishOf(context.variant) : undefined;
+    this.selectedMarket = context ? copyMarket(context) : undefined;
     this.placement = placement ? { ...placement } : undefined;
     if (context) this.notes = new CardNotes(this.notesArea, context.subjectId, client);
     if (context)
@@ -981,7 +1005,7 @@ export class Popup {
     try {
       const count = await this.client.activeAuctions(
         this.details.subjectId,
-        this.displayedFinish,
+        this.selectedMarket!,
         request.signal,
         fresh,
       );
@@ -994,7 +1018,7 @@ export class Popup {
         try {
           const listing = await this.client.lowestListing(
             this.details.subjectId,
-            this.displayedFinish,
+            this.selectedMarket!,
             request.signal,
           );
           if (!this.closed && !request.signal.aborted) {
@@ -1003,7 +1027,7 @@ export class Popup {
             if (listing !== undefined)
               this.listingPriceStale = !!this.client.peekAuction?.(
                 this.details.subjectId,
-                this.displayedFinish,
+                this.selectedMarket!,
               )?.stale;
           }
         } catch (error) {
@@ -1033,12 +1057,12 @@ export class Popup {
     if (!this.context || !this.displayedFinish) return;
     const { subjectId } = this.context,
       finish = this.displayedFinish;
-    const until = this.client.peekAuction?.(subjectId, finish)?.value.until;
+    const until = this.client.peekAuction?.(subjectId, this.marketFor(finish))?.value.until;
     if (!until || !Number.isFinite(until) || until <= Date.now()) return;
     this.auctionTimer = setTimeout(
       () => {
         if (this.closed) return;
-        const hit = this.client.peekAuction?.(subjectId, finish);
+        const hit = this.client.peekAuction?.(subjectId, this.marketFor(finish));
         if (!hit) return;
         this.activeAuctions = hit.value.count;
         this.lowestListing = hit.value.lowestListing ?? null;
@@ -1056,12 +1080,12 @@ export class Popup {
     if (this.closed || !this.context || !this.displayedFinish) return;
     const id = this.context.subjectId;
     for (const finish of FINISHES) {
-      const hit = this.client.peekHistory?.(id, finish);
+      const hit = this.client.peekHistory?.(id, this.marketFor(finish));
       if (!hit) continue;
       if (hit.stale) this.staleHistories.add(finish);
       else this.staleHistories.delete(finish);
     }
-    const auction = this.client.peekAuction?.(id, this.displayedFinish);
+    const auction = this.client.peekAuction?.(id, this.selectedMarket!);
     if (auction) {
       this.lowestListing = auction.value.lowestListing ?? null;
       this.activeAuctions = auction.value.count;
@@ -1073,7 +1097,7 @@ export class Popup {
   showCachedAuction(fresh = false) {
     this.scheduleAuction();
     if (!this.context || !this.displayedFinish) return;
-    const hit = this.client.peekAuction?.(this.context.subjectId, this.displayedFinish);
+    const hit = this.client.peekAuction?.(this.context.subjectId, this.selectedMarket!);
     if (hit && Date.now() - hit.until < 86_400_000 && hit.value.lowestListing !== undefined) {
       this.lowestListing = hit.value.lowestListing;
       this.listingPriceStale = fresh || hit.stale;
@@ -1089,6 +1113,8 @@ export class Popup {
     this.renderTrade();
   }
   setHistory(finish: Finish, result: MarketHistory | Error, stale = false) {
+    if (!(result instanceof Error) && !!result.numberOne !== this.marketFor(finish).endsWith("#1"))
+      return;
     const previous = this.histories[finish];
     if (
       result instanceof Error &&
@@ -1325,6 +1351,8 @@ export class Popup {
     if (copies && !manual) this.manualCopy = undefined;
     this.chosen =
       manual ?? chosen ?? (!problem ? this.ownedCopies?.find(availableCopy) : undefined);
+    if (this.chosen && (manual || this.chosen.id === this.context?.copyId))
+      this.selectMarket(this.chosen);
     this.copyProblem = undefined;
   }
   async refreshObservedCopies() {
@@ -1568,7 +1596,8 @@ export class Popup {
     const saleStale = this.staleHistories.has(finish);
     this.lastSold.toggleAttribute("data-stale-price", saleStale);
     this.lastSold.title = sale.title;
-    const historyHit = this.context && this.client.peekHistory?.(this.context.subjectId, finish);
+    const historyHit =
+      this.context && this.client.peekHistory?.(this.context.subjectId, this.marketFor(finish));
     if (sale.label)
       markPrice(
         this.lastSold,
@@ -1600,7 +1629,8 @@ export class Popup {
             : `Lowest observed auction price for ${FINISH_LABEL[finish]}: ${formatKosmo(listing.price)} Kosmo${bids}.`;
     this.listedFor.toggleAttribute("data-stale-price", this.listingPriceStale);
     this.listedFor.title += highlightOwnPrice(this.listedFor, price, this.listingPriceStale);
-    const auctionHit = this.context && this.client.peekAuction?.(this.context.subjectId, finish);
+    const auctionHit =
+      this.context && this.client.peekAuction?.(this.context.subjectId, this.marketFor(finish));
     const fetchedAt = auctionHit?.fetchedAt;
     if (fetchedAt) this.listedFor.title += " Auction prices are delayed five minutes.";
     if (price)
@@ -1635,8 +1665,8 @@ export class Popup {
             history:
               history && !(history instanceof Error)
                 ? history
-                : this.client.peekHistory?.(id, finish)?.value,
-            open: this.client.peekAuction?.(id, finish)?.value.count,
+                : this.client.peekHistory?.(id, this.marketFor(finish))?.value,
+            open: this.client.peekAuction?.(id, this.marketFor(finish))?.value.count,
           },
         ];
       }),

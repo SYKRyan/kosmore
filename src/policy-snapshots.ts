@@ -1,3 +1,11 @@
+import {
+  MARKET_KEYS,
+  copyMarket,
+  matchesMarket,
+  personalRows,
+  marketKey,
+  type MarketKey,
+} from "./shared/market-selection";
 import { resolveMarket } from "./shared/market-resolver";
 import { ListingHistoryStore } from "./listing-history-store";
 import { ServicesCardStore } from "./services-card-store";
@@ -89,6 +97,12 @@ export async function readPolicySnapshots(
     observations.set(index, pending);
     return pending;
   }
+  const priceReads = new Map<string, ReturnType<ListingHistoryStore["prices"]>>();
+  function pricesFor(account: string, id: string) {
+    let rows = priceReads.get(id);
+    if (!rows) priceReads.set(id, (rows = personal.prices(account, scope, id)));
+    return rows;
+  }
   const snapshots = await Promise.all(
     targets.map(async (target, i) => {
       const id = target.subjectId,
@@ -113,7 +127,7 @@ export async function readPolicySnapshots(
         account && needs.native && (copyId || (!target.rarity && target.variant))
           ? record(id, copyId?.toLowerCase() ?? "group:" + finishOf(target.variant!))
           : undefined,
-        account && needs.latest ? personal.latest(account, scope, id) : undefined,
+        account && needs.latest ? pricesFor(account, id) : undefined,
         account && needs.discount && copyId ? listings.tracked(account, id) : undefined,
         fields.has("Card.LastSale") || fields.has("Card.LastSaleDate")
           ? cachedMarketSales(id)
@@ -156,19 +170,45 @@ export async function readPolicySnapshots(
         (!listedCopies || details!.at >= listedCopies.at)
           ? {
               at: details!.at,
+              finishes: Object.fromEntries(
+                ownership.copies.flatMap((c) =>
+                  c.auctionId && c.finishKnown !== false ? [[c.auctionId, copyMarket(c)]] : [],
+                ),
+              ),
               auctionIds: ownership.copies.flatMap((c) => (c.auctionId ? [c.auctionId] : [])),
             }
           : listedCopies;
       const nativeBaseline = observed && nativeSaleBaseline(observed);
       const privateAt = privateRow?.startedAt ?? privateRow?.fetchedAt ?? 0;
-      const baseline =
-        nativeBaseline && nativeBaseline.at > privateAt
-          ? nativeBaseline
-          : open && { at: privateAt, count: open.length };
-      const onSale =
-        needs.discount &&
-        (localSaleStatus(status?.changes ?? {}, id, baseline, now, nativeBaseline) ??
-          (baseline && baseline.count > 0));
+      function personalFor(key: MarketKey) {
+        const ids = nativeBaseline?.auctionIds;
+        const matches =
+          ids &&
+          new Set(
+            [...ids].filter(
+              (auction) =>
+                !nativeBaseline?.finishes?.[auction] || nativeBaseline.finishes[auction] === key,
+            ),
+          );
+        const native = matches &&
+          nativeBaseline && { ...nativeBaseline, auctionIds: matches, count: matches.size };
+        const baseline =
+          native && native.at > privateAt
+            ? native
+            : open && { at: privateAt, count: open.filter((r) => matchesMarket(key, r)).length };
+        const onSale =
+          needs.discount &&
+          (localSaleStatus(status?.changes ?? {}, id, baseline, now, native, key) ??
+            (baseline && baseline.count > 0));
+        return {
+          myLast: latest?.best[key]?.startPrice,
+          discountKnown: needs.discount && !!copyId && onSale !== undefined,
+          discountBase:
+            onSale === false && tracked
+              ? discountBase(personalRows(key, tracked.listings), threshold)
+              : undefined,
+        };
+      }
       const observedCopy: Partial<PricingCopy> = {};
       const sourceCopy = ownership?.copies.find(
         (copy) => copy.id.toLowerCase() === copyId?.toLowerCase(),
@@ -267,10 +307,16 @@ export async function readPolicySnapshots(
           until: publicUntil ?? 0,
           listingsUntil: priceRow?.freshUntil,
         },
-        myLast: latest?.startPrice,
-        discountKnown: needs.discount && !!copyId && onSale !== undefined,
-        discountBase:
-          onSale === false && tracked ? discountBase(tracked.listings, threshold) : undefined,
+        ...(needs.latest || needs.discount
+          ? {
+              personalMarkets: Object.fromEntries(
+                MARKET_KEYS.map((key) => [key, personalFor(key)]),
+              ),
+              ...(finish
+                ? personalFor(marketKey(finish, observedCopy.numberOne ?? target.numberOne))
+                : { myLast: latest?.latest?.startPrice }),
+            }
+          : {}),
       };
     }),
   );

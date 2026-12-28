@@ -24,7 +24,7 @@ import {
 } from "../kosmora/sales";
 import { formatKosmo } from "../kosmora/contracts";
 import { ApiError, type GameClient } from "../kosmora/client";
-import { finishOf } from "../shared/sale-observations";
+import { copyMarket, personalRows } from "../shared/market-selection";
 import { latestSale } from "../shared/last-sale";
 import {
   CardSignalProvider,
@@ -274,8 +274,8 @@ export class SalesOverlays {
   }
   private deadline = new PriceDeadline(() => this.refreshExpired());
   private timing(entry: Entry) {
-    const { subjectId, variant } = entry.target.context;
-    const finish = finishOf(variant);
+    const { subjectId } = entry.target.context;
+    const finish = copyMarket(entry.target.context);
     return (
       this.client.peekAuction?.(subjectId, finish) ?? this.client.peekHistory?.(subjectId, finish)
     );
@@ -316,8 +316,9 @@ export class SalesOverlays {
   private scheduleAuction(entry: Entry) {
     clearTimeout(entry.auctionTimer);
     if (!this.settings?.showSalesLowestListing) return;
-    const { subjectId, variant } = entry.target.context;
-    const peek = () => this.client.peekAuction?.(subjectId, finishOf(variant))?.value;
+    const { subjectId } = entry.target.context;
+    const peek = () =>
+      this.client.peekAuction?.(subjectId, copyMarket(entry.target.context))?.value;
     const until = peek()?.until;
     if (!until || !Number.isFinite(until) || until <= Date.now()) return;
     entry.auctionTimer = setTimeout(
@@ -381,9 +382,14 @@ export class SalesOverlays {
     );
     this.schedule();
   }
+  private classify(target: SalesTarget) {
+    this.client.resolveNumbering?.(target.context, target.copyId ?? this.selectedCopy(target));
+    return { ...target, key: target.key + ":" + copyMarket(target.context) };
+  }
   private targetFor(input: HTMLInputElement) {
-    if (this.relist?.input === input && input.isConnected) return this.relist;
-    return salesTarget(input);
+    if (this.relist?.input === input && input.isConnected) return this.classify(this.relist);
+    const target = salesTarget(input);
+    return target && this.classify(target);
   }
   enabled() {
     return (
@@ -429,9 +435,9 @@ export class SalesOverlays {
   refreshHistory(ids: ReadonlySet<string>) {
     this.provider.invalidateCards(ids);
     for (const entry of this.entries.values()) {
-      const { subjectId, variant } = entry.target.context;
+      const { subjectId } = entry.target.context;
       if (!ids.has(subjectId) || !entry.signals) continue;
-      const history = this.client.peekHistory?.(subjectId, finishOf(variant))?.value;
+      const history = this.client.peekHistory?.(subjectId, copyMarket(entry.target.context))?.value;
       if (!history) continue;
       entry.signals = {
         ...entry.signals,
@@ -444,9 +450,9 @@ export class SalesOverlays {
   }
   refreshCachedPrices(ids: ReadonlySet<string>) {
     for (const entry of this.entries.values()) {
-      const { subjectId, variant } = entry.target.context;
+      const { subjectId } = entry.target.context;
       if (!ids.has(subjectId) || !entry.signals?.lowestListing) continue;
-      const finish = variant.fullArt ? "fullart" : variant.veil ? "veil" : "plain";
+      const finish = copyMarket(entry.target.context);
       const hit = this.client.peekAuction?.(subjectId, finish);
       if (hit && entry.signals.lowestListing !== hit.value.lowestListing) {
         entry.signals = { ...entry.signals, lowestListing: hit.value.lowestListing };
@@ -535,9 +541,11 @@ export class SalesOverlays {
     const replaced = new Map<Element, Entry>();
     const removedByKey = new Map<string, Entry | null>();
     if (this.enabled()) {
-      if (this.relist?.input.isConnected) targets.set(this.relist.input, this.relist);
+      if (this.relist?.input.isConnected)
+        targets.set(this.relist.input, this.classify(this.relist));
       for (const scope of !changes || changes.full ? [document] : changes.roots)
-        for (const [input, target] of salesTargets(document, scope)) targets.set(input, target);
+        for (const [input, target] of salesTargets(document, scope))
+          targets.set(input, this.classify(target));
     }
     for (const [input, entry] of this.entries) {
       if (
@@ -685,10 +693,10 @@ export class SalesOverlays {
     this.priceReads.reset();
   }
   private async batchSignals(entry: Entry): Promise<CardSignals> {
-    const { subjectId, variant } = entry.target.context;
+    const { subjectId } = entry.target.context;
     const result = await this.priceReads.read(subjectId);
     if (result instanceof Error) throw result;
-    const { history, lowestListing } = result.prices.get(finishOf(variant))!;
+    const { history, lowestListing } = result.prices.get(copyMarket(entry.target.context))!;
     return {
       onSale: false,
       quest: false,
@@ -767,7 +775,7 @@ export class SalesOverlays {
           : this.provider.get(
               context.subjectId,
               this.priceSettings(),
-              context.variant.fullArt ? "fullart" : context.variant.veil ? "veil" : "plain",
+              copyMarket(context),
               (signals) => {
                 if (!previous && valid() && entry.signals !== signals) {
                   entry.signals = signals;
@@ -881,7 +889,7 @@ export class SalesOverlays {
           ? await this.client.cachedListings(subject, request.signal)
           : undefined;
       const result = this.settings!.showSalesMyLastListing
-        ? await this.client.latestListing(subject, request.signal)
+        ? await this.client.latestListing(subject, request.signal, copyMarket(entry.target.context))
         : undefined;
       if (!valid()) return;
       entry.myAccount = account.key;
@@ -893,7 +901,7 @@ export class SalesOverlays {
           subject,
           "",
           this.settings!.salesDiscountThreshold,
-          history.listings,
+          personalRows(copyMarket(entry.target.context), history.listings),
           request.signal,
         );
         if (valid()) entry.discountPrice = price;
@@ -1022,7 +1030,7 @@ export class SalesOverlays {
       badge.toggleAttribute("data-stale-price", !!stale);
       badge.title =
         (kind === "history" ? entry.mineError : entry.error) ??
-        `${label.replace(/:$/, "")}: ${price === undefined ? "unavailable" : `${formatKosmo(price)} Kosmo${bids}`}, ${kind === "history" ? "across all finishes" : "for this finish"}.${canClick ? ` Click to set the starting price with an adjustment of ${adjustment} Kosmo.` : ""}`;
+        `${label.replace(/:$/, "")}: ${price === undefined ? "unavailable" : `${formatKosmo(price)} Kosmo${bids}`}, for this finish and #1 status.${canClick ? ` Click to set the starting price with an adjustment of ${adjustment} Kosmo.` : ""}`;
       if (kind === "auction" && entry.signals?.auctionFetchedAt)
         badge.title += " Provider prices are delayed five minutes.";
       if (kind !== "history" && price !== undefined)

@@ -4,6 +4,8 @@ A pricing policy calculates a starting price in Kosmo for the specific copy you�
 
 ## Comparing prices
 
+Prices and active listings match the displayed finish and original #1 status. Each subject has one original #1, which can be standard or Shiny. Its market stays separate even when no price is available. Full Art serial 1 uses Full Art prices. Until numbering is known, the card uses ordinary prices for its finish. **My Last Listing** prefers an exact match and can still use older records with missing information when nothing known conflicts.
+
 Place **Last Sale** and **Median** on the same card in **Settings → Card Overlays** to compare them for the displayed finish. Moving a badge changes its position only. Choose starting-price helpers separately under **Sales Overlay**. For an eligible **Cancel & relist** action, review the new starting price, duration and fee before submitting. Closing the pricing dialog leaves the original listing canceled.
 
 To change where a highlight applies, use **Add location** in Card Overlays. Removing a location preserves its choices. Collection and Albums have separate price warning thresholds. Settings changes save automatically, while a policy draft still needs **Save**.
@@ -26,7 +28,7 @@ An album placement identifies the selected copy. A confirmed Fusion can update k
 
 On first use, KosMore adds **Example Policy** with two rules, in this order.
 
-1. **Undercut Active Listing** checks for active listings for this finish. If the lowest listing price is available, it subtracts 1 Kosmo, rounds down, and stops.
+1. **Undercut Active Listing** checks for active listings matching this finish and #1 status. If the lowest listing price is available, it subtracts 1 Kosmo, rounds down, and stops.
 2. **Undercut Last Sale/Median** takes the higher available price from Last Sale and the 30-day Median, subtracts 1, and rounds down. A Last Sale of 90 and a Median of 100 produce 99 before minimums. If both prices are unavailable, the policy leaves the starting price as entered.
 
 Choose **New Policy** to start from scratch, or use the **Duplicate** icon beside Edit to open a copy. Both pricing and highlight policy lists support duplication. Give the policy a name, add rules, and use the arrows to set their order. Optional policy and rule descriptions appear beneath their names in the lists. Save each rule into the policy draft, then **Save** the policy to keep your changes.
@@ -86,7 +88,7 @@ Both editors edit the same rule. An incomplete script shows the error location a
 | What you need | Fields or functions |
 | --- | --- |
 | Identify a copy | Name, ID, rarity, finish, serial, #1, families, quests, owned count, album lock, and trade state. The side pane lists every field and its type. |
-| Read a price | `Card.Median`, `Card.LastSale`, `Card.LowestListed`, and `Card.ActiveListingCount` use the copy’s finish. `Card.MyLastListing`, `Card.IsEligibleForDiscount`, and `Card.DiscountPrice` use your listing history. |
+| Read a price | `Card.Median`, `Card.LastSale`, `Card.LowestListed`, and `Card.ActiveListingCount` use the copy’s finish and original #1 status. `Card.MyLastListing`, `Card.IsEligibleForDiscount`, and `Card.DiscountPrice` use your listing history. |
 | Check rarity | Use `Card.IsMythic`, `Card.IsLegendary`, `Card.IsEpic`, `Card.IsRare`, `Card.IsUncommon`, or `Card.IsCommon`. Each is false when the rarity is unavailable. `Card.Rarity` provides the text value. |
 | Calculate or compare | Use arithmetic, parentheses, comparisons such as `==` and `>=`, and Boolean operators `&&`, `\|\|`, and `!`. Numeric functions include `Sum`, `Avg`, `Min`, `Max`, `Round`, `Floor`, `Ceil`, and `Abs`. |
 | Calculate a percentage | `Percentage(partialValue, totalValue)` returns a decimal percent. For example, `Percentage(15, 60)` returns `25`. A missing input gives `null`. A zero total raises the same error as division by zero. |
@@ -98,16 +100,16 @@ Each field below returns a boolean. An empty or unavailable input produces `fals
 
 | Field | When it returns `true` |
 | --- | --- |
-| `Card.HasActiveListings` | At least one unexpired listing matches this card’s finish. It uses the same count as `Card.ActiveListingCount`. |
+| `Card.HasActiveListings` | At least one unexpired listing matches this card’s finish and original #1 status. It uses the same count as `Card.ActiveListingCount`. |
 | `Card.HasFamilies` | `Card.Families` contains at least one family. |
 | `Card.HasInterest` | `Card.Interest` is greater than zero. |
-| `Card.HasMyLastListing` | The current account has a recorded starting price for this card subject in `Card.MyLastListing`. |
+| `Card.HasMyLastListing` | The current account has a compatible recorded starting price for this card in `Card.MyLastListing`. |
 
 For a completed-sale price, check the specific value your rule needs. For example, `Coalesce(Card.Median, Card.LastSale)` uses the last sale when the median is unavailable.
 
 `Card.LastSale` and `Card.LastSaleDate` use the newest cached sale matching the finish and #1 status. A #1 copy requires a confirmed #1 sale. With unknown #1 status, a market card can use the newest sale for its finish if that sale was ordinary. When only a daily estimate applies, both fields use the latest populated day’s median and midnight UTC on that day. Both fields are unavailable if the finish is unknown or no qualifying data exists.
 
-The red price tag shows the lowest listing for the displayed finish. The gold gavel shows the last sale or the median, depending on your overlay setting. In Settings, the policy trace shows the field values used in a comparison. On your collection grid, a native ×3 badge can establish a minimum of three even when the game restored the page without a request. Once the account is verified, other tabs and the tester can use that observation.
+The red price tag shows the lowest matching listing. The gold gavel shows the last sale or the median, depending on your overlay setting. In Settings, the policy trace shows the field values used in a comparison. On your collection grid, a native ×3 badge can establish a minimum of three even when the game restored the page without a request. Once the account is verified, other tabs and the tester can use that observation.
 
 ### Explain the listing result
 

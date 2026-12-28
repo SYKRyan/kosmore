@@ -35,6 +35,7 @@ export interface ConnectionStatus {
 }
 
 export interface ServicesListing {
+  numberOne?: boolean;
   id: string;
   startPrice: string;
   price?: string;
@@ -49,8 +50,11 @@ export interface ServicesCard {
   rarity: string;
   families: { id: string; name: string }[];
   quests: string[];
-  auctions: (AuctionPrice & { finish: Finish; endsAt: string })[];
+  auctions: (AuctionPrice & { finish: Finish; endsAt: string; numberOne?: boolean })[];
   markets: Record<Finish, MarketHistory>;
+  numberOneMarket?: Omit<MarketHistory, "finish" | "lastSale"> & {
+    lastSale?: { price: string; soldAt: string };
+  };
 }
 
 export type PriceStatus = "fresh" | "pending" | "failed" | "deferred";
@@ -86,15 +90,13 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
     card = object(data.card);
   if (card.id !== id) throw new Error("Card ID mismatch.");
   const markets = {} as ServicesCard["markets"];
-  for (const key of ["plain", "shiny", "fullart"] as const) {
-    const finish = serviceFinish(key);
+  function readMarket(key: string) {
     const sale = object(object(data.sales)[key]);
     const aggregate = object(sale.last30Days);
     const last = sale.lastSale === null ? undefined : object(sale.lastSale);
     const daily = object(data.history)[key];
     if (!Array.isArray(daily)) throw new Error("Daily history unavailable.");
-    markets[finish] = {
-      finish,
+    return {
       days: 30,
       count: count(aggregate.count),
       complete: false,
@@ -106,8 +108,7 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
         lastSale: {
           price: amount(last.price),
           soldAt: date(last.at),
-          finish,
-          numberOne: last.numberOne === true,
+          numberOne: key === "numberOne" || last.numberOne === true,
         },
       }),
       daily: daily.map((raw) => {
@@ -124,6 +125,22 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
       }),
     };
   }
+  const withFinish = (key: string) => {
+    const finish = serviceFinish(key);
+    const group = readMarket(key);
+    return { ...group, finish, lastSale: group.lastSale && { ...group.lastSale, finish } };
+  };
+  for (const key of ["plain", "shiny", "fullart"]) markets[serviceFinish(key)] = withFinish(key);
+  let numberOneMarket: ServicesCard["numberOneMarket"];
+  if (object(data.sales).numberOne && Array.isArray(object(data.history).numberOne)) {
+    try {
+      const last = object(object(data.sales).numberOne).lastSale;
+      if (last === null || object(last).numberOne === true)
+        numberOneMarket = readMarket("numberOne");
+    } catch {
+      /* Optional data cannot invalidate an otherwise usable cached card. */
+    }
+  }
   if (!Array.isArray(card.families) || !Array.isArray(card.quests) || !Array.isArray(data.auctions))
     throw new Error("Invalid card details.");
   return {
@@ -139,6 +156,7 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
       const row = object(raw);
       return {
         finish: serviceFinish(row.finish),
+        ...(typeof row.numberOne === "boolean" && { numberOne: row.numberOne }),
         price: amount(row.price),
         ...(typeof row.bids === "number" &&
           Number.isSafeInteger(row.bids) &&
@@ -147,6 +165,7 @@ export function parseServicesCard(value: unknown, id: string): ServicesCard {
       };
     }),
     markets,
+    ...(numberOneMarket && { numberOneMarket }),
   };
 }
 
@@ -159,6 +178,7 @@ export function parseServicesListings(value: unknown, id: string): ServicesListi
     return {
       id: row.id,
       finish: serviceFinish(row.finish),
+      ...(typeof row.numberOne === "boolean" && { numberOne: row.numberOne }),
       startPrice: amount(row.startPrice),
       ...(typeof row.price === "string" && /^\d+$/.test(row.price) && { price: row.price }),
       ...(typeof row.bids === "number" &&

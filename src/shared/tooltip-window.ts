@@ -1,3 +1,4 @@
+import type { MarketKey } from "./market-selection";
 import type { CardContext, OwnedCopy, Finish, KosmoraClient, Settings } from "./types";
 import type { PopupTab } from "./popup-layout";
 
@@ -32,13 +33,13 @@ export interface TooltipSelection {
   tab: PopupTab;
   manualCopy?: { account: string; id: string };
   finishes: Finish[];
-  auctions: Partial<Record<Finish, ReturnType<NonNullable<KosmoraClient["peekAuction"]>>>>;
-  histories: Partial<Record<Finish, ReturnType<NonNullable<KosmoraClient["peekHistory"]>>>>;
+  auctions: Partial<Record<MarketKey, ReturnType<NonNullable<KosmoraClient["peekAuction"]>>>>;
+  histories: Partial<Record<MarketKey, ReturnType<NonNullable<KosmoraClient["peekHistory"]>>>>;
 }
 
 export type CardRequest =
   | { op: "insights" | "refresh" }
-  | { op: "history" | "activeAuctions" | "lowestListing"; finish: Finish }
+  | { op: "history" | "activeAuctions" | "lowestListing"; finish: MarketKey }
   | { op: "account" | "friends"; fresh?: boolean }
   | { op: "cachedListings"; cacheOnly?: boolean }
   | { op: "albums" }

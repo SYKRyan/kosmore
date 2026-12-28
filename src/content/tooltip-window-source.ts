@@ -2,7 +2,8 @@ import type { GameClient } from "../kosmora/client";
 import { contextKey } from "../kosmora/dom";
 import { CardNotFoundError } from "../shared/services";
 import { setRequestPriority } from "../shared/request-scheduler";
-import { FINISHES, messageOf, type CardContext, type Finish, type Settings } from "../shared/types";
+import { MARKET_KEYS } from "../shared/market-selection";
+import { messageOf, type CardContext, type Finish, type Settings } from "../shared/types";
 import {
   PORT_PREFIX,
   WINDOW_PAGE,
@@ -171,7 +172,7 @@ export class TooltipWindowSource {
       const auctions: TooltipSelection["auctions"] = {},
         histories: TooltipSelection["histories"] = {};
       if (id)
-        for (const finish of FINISHES) {
+        for (const finish of MARKET_KEYS) {
           auctions[finish] = client.peekAuction(id, finish);
           histories[finish] = client.peekHistory(id, finish);
         }

@@ -1,3 +1,10 @@
+import {
+  marketKey,
+  marketHistory,
+  numbering,
+  originalCopy,
+  type MarketKey,
+} from "./market-selection";
 import { copyStacks, type StackCounts } from "./finish-ownership";
 import {
   FINISH_LABEL,
@@ -69,6 +76,9 @@ export interface PricingData {
   observedSales?: MarketSale[];
   native?: CardInsights;
   view?: CardView;
+  personalMarkets?: Partial<
+    Record<MarketKey, { myLast?: string; discountBase?: string; discountKnown: boolean }>
+  >;
   myLast?: string;
   discountBase?: string;
   discountKnown?: boolean;
@@ -105,13 +115,11 @@ export function marketValues(
   numberOne: boolean | undefined,
   data: PricingData,
 ) {
-  const history =
-    finish && (data.history?.finish === finish ? data.history : data.view?.card?.markets[finish]);
+  const key = finish && marketKey(finish, numberOne);
+  const history = key && marketHistory(key, data.view?.card, data.history);
   const sale = policyLastSale(finish, numberOne, history, data.observedSales);
   const auctions =
-    finish &&
-    data.view?.card &&
-    summarizeAuctions(data.view, data.view, finish, data.asOf ?? Date.now());
+    key && data.view?.card && summarizeAuctions(data.view, data.view, key, data.asOf ?? Date.now());
   return {
     LastSale: price(sale?.price),
     LastSaleDate: sale?.soldAt ?? null,
@@ -122,6 +130,29 @@ export function marketValues(
     LowestListed: price(auctions?.lowestListing?.price),
     ActiveListingCount: scaled(auctions?.count),
     LowestListingBids: scaled(auctions?.lowestListing?.bids),
+  };
+}
+export function personalValues(
+  finish: Finish | undefined,
+  numberOne: boolean | undefined,
+  data: PricingData,
+  settings: Settings,
+  rarity?: string,
+) {
+  const selected = (finish && data.personalMarkets?.[marketKey(finish, numberOne)]) ?? data;
+  return {
+    MyLastListing: price(selected.myLast),
+    IsEligibleForDiscount: selected.discountKnown ? !!selected.discountBase : null,
+    DiscountPrice: selected.discountBase
+      ? decimal(
+          discountedSalePrice(
+            selected.discountBase,
+            settings.salesDiscountAmount,
+            settings.salesDiscountMode,
+            SALE_MINIMUMS[rarity as SaleRarity] ?? 1,
+          ),
+        )
+      : null,
   };
 }
 export function pricingValues(
@@ -141,11 +172,15 @@ export function pricingValues(
     observed?.variant ??
     (copy?.finishKnown !== false ? (copy?.variant ?? target.variant) : target.variant);
   const finish = variant && finishOf(variant);
+  const original = copyId && !variant?.fullArt && native && originalCopy(native.copies);
   const numberOne =
-    observed?.numberOne ??
-    (observed?.serial !== undefined ? observed.serial === 1 : undefined) ??
-    copy?.numberOne ??
-    (serial !== undefined ? serial === 1 : target.numberOne);
+    (observed && numbering(observed)) ??
+    (copy && numbering(copy)) ??
+    (serial !== undefined
+      ? serial === 1
+      : original
+        ? original === copyId?.toLowerCase()
+        : target.numberOne);
   const families = card?.families ?? native?.families,
     rarity = target.rarity ?? observed?.rarity ?? card?.rarity ?? native?.rarity;
   const flag = (key: "inTrade" | "lockedInAlbum" | "exclusive") => copy?.[key] ?? null;
@@ -184,18 +219,7 @@ export function pricingValues(
     Interest: scaled(native?.interested),
     Readership: scaled(native?.readership),
     ...marketValues(finish, numberOne, data),
-    MyLastListing: price(data.myLast),
-    IsEligibleForDiscount: data.discountKnown ? !!data.discountBase : null,
-    DiscountPrice: data.discountBase
-      ? decimal(
-          discountedSalePrice(
-            data.discountBase,
-            settings.salesDiscountAmount,
-            settings.salesDiscountMode,
-            SALE_MINIMUMS[rarity as SaleRarity] ?? 1,
-          ),
-        )
-      : null,
+    ...personalValues(finish, numberOne, data, settings, rarity),
   };
   const values = Object.fromEntries(
     Object.entries(result).map(([k, v]) => ["Card." + k, v ?? null]),
@@ -215,6 +239,6 @@ export function targetCopy(native: CardInsights, copy: OwnedCopy): PricingCopy {
     copyId: copy.id,
     serial: copy.serial,
     variant: copy.finishKnown !== false ? copy.variant : undefined,
-    numberOne: copy.numberOne ?? (copy.serial !== undefined ? copy.serial === 1 : undefined),
+    numberOne: numbering(copy),
   };
 }

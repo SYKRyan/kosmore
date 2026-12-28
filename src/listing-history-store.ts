@@ -1,3 +1,4 @@
+import { personalPrices, type MarketKey } from "./shared/market-selection";
 import type { ListingReceipt } from "./kosmora/listing-capture";
 import type { PersonalListing } from "./kosmora/my-listings";
 import { validRecordedListing, type RecordedListing } from "./kosmora/listing-capture";
@@ -94,20 +95,45 @@ export class ListingHistoryStore {
   ) {
     for (const record of records) {
       const id = record.id.toLowerCase();
-      if (!(await value(rows.index("auction").getKey([owner, id]))))
-        await value(
-          rows.add({
-            id,
-            subjectId: record.subjectId,
-            startPrice: record.startPrice,
-            ...(record.finish && { finish: record.finish }),
-            submittedAt: record.submittedAt,
-            copyId: record.copyId,
-            owner,
-            legacy,
-            epoch,
-          }),
-        );
+      const saved: Stored | undefined = await value(rows.index("auction").get([owner, id]));
+      if (saved) {
+        if (
+          saved.subjectId !== record.subjectId ||
+          saved.startPrice !== record.startPrice ||
+          saved.submittedAt !== record.submittedAt ||
+          (saved.copyId && record.copyId && saved.copyId !== record.copyId) ||
+          (saved.finish && record.finish && saved.finish !== record.finish) ||
+          (saved.numberOne !== undefined &&
+            record.numberOne !== undefined &&
+            saved.numberOne !== record.numberOne)
+        )
+          continue;
+        const finish = saved.finish ?? record.finish,
+          numberOne = finish === "fullart" ? undefined : (saved.numberOne ?? record.numberOne);
+        if (finish === saved.finish && numberOne === saved.numberOne) continue;
+        // A new local sequence requeues just this enriched auction. Downloads never enter the outbox.
+        if (owner.startsWith("local:")) {
+          await value(rows.delete(saved.seq));
+          const updated: Partial<Stored> = { ...saved, finish, numberOne };
+          delete updated.seq;
+          await value(rows.add(updated));
+        } else await value(rows.put({ ...saved, finish, numberOne }));
+        continue;
+      }
+      await value(
+        rows.add({
+          id,
+          subjectId: record.subjectId,
+          startPrice: record.startPrice,
+          ...(record.finish && { finish: record.finish }),
+          ...(record.numberOne !== undefined && { numberOne: record.numberOne }),
+          submittedAt: record.submittedAt,
+          copyId: record.copyId,
+          owner,
+          legacy,
+          epoch,
+        }),
+      );
     }
   }
 
@@ -134,24 +160,37 @@ export class ListingHistoryStore {
       const key = "receipts:" + handle;
       const pending: Map<string, number> | undefined = await value(state.get(key));
       const records: RecordedListing[] = [];
-      if (!pending?.size) return records;
+
       for (const listing of observed) {
         const id = listing.id.toLowerCase(),
-          submittedAt = pending.get(id);
-        if (!submittedAt) continue;
-        pending.delete(id);
+          receipt = pending?.get(id);
+        if (!receipt && listing.numberOne === undefined && !listing.finish) continue;
+        const existing: Stored | undefined = receipt
+          ? undefined
+          : await value(rows.index("auction").get([localOwner(handle), id]));
+        const submittedAt = receipt ?? existing?.submittedAt;
+        if (
+          !submittedAt ||
+          (existing &&
+            existing.finish &&
+            (existing.numberOne !== undefined || listing.numberOne === undefined))
+        )
+          continue;
+        pending?.delete(id);
         records.push({
           id,
           submittedAt,
           subjectId: listing.subjectId,
           startPrice: listing.startPrice,
           finish: listing.finish,
+          ...(listing.finish !== "fullart" &&
+            listing.numberOne !== undefined && { numberOne: listing.numberOne }),
           copyId: listing.copyId,
         });
       }
       if (records.length) {
         await this.insert(rows, localOwner(handle), records);
-        await value(state.put(pending, key));
+        if (pending) await value(state.put(pending, key));
       }
       return records;
     });
@@ -202,7 +241,7 @@ export class ListingHistoryStore {
     return this.transaction("readonly", async (rows, state) => {
       const cutoff: number = (await value(state.get("cutoff:" + handle))) ?? 0;
       const owners = [localOwner(handle), ...(scope ? [scope] : [])];
-      const identities: Pick<Stored, "id" | "subjectId" | "copyId" | "finish">[] = [];
+      const identities: Pick<Stored, "id" | "subjectId" | "copyId" | "finish" | "numberOne">[] = [];
       for (const { auctionId, relistOf, copyId } of changes) {
         for (const owner of owners) {
           let record: Stored | undefined;
@@ -216,6 +255,7 @@ export class ListingHistoryStore {
               id: auctionId,
               subjectId: record.subjectId,
               ...(record.finish && { finish: record.finish }),
+              ...(record.numberOne !== undefined && { numberOne: record.numberOne }),
               copyId: copyId ?? record.copyId,
             });
             break;
@@ -226,23 +266,22 @@ export class ListingHistoryStore {
     });
   }
 
-  async latest(handle: string, scope: string | undefined, subject: string) {
+  async prices(handle: string, scope: string | undefined, subject: string) {
     await this.importVerified(handle);
     return this.transaction("readonly", async (rows, state) => {
       const cutoff: number = (await value(state.get("cutoff:" + handle))) ?? 0;
-      const candidates = await Promise.all(
-        [localOwner(handle), ...(scope ? [scope] : [])].map(async (owner) => {
-          const range = IDBKeyRange.bound([owner, subject, cutoff + 1], [owner, subject, max, []]);
-          return (await value(rows.index("latest").openCursor(range, "prev")))?.value as
-            Stored | undefined;
-        }),
-      );
-      return candidates
-        .filter((r): r is Stored => !!r)
-        .sort(
-          (a, b) => b.submittedAt - a.submittedAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
-        )[0];
+      const records: Stored[] = [];
+      for (const owner of [localOwner(handle), ...(scope ? [scope] : [])]) {
+        const range = IDBKeyRange.bound([owner, subject, cutoff + 1], [owner, subject, max, []]);
+        const candidates: Stored[] = await value(rows.index("latest").getAll(range));
+        for (const row of candidates) records.push(row);
+      }
+      return personalPrices(records);
     });
+  }
+  async latest(handle: string, scope: string | undefined, subject: string, key?: MarketKey) {
+    const { latest, best } = await this.prices(handle, scope, subject);
+    return key ? best[key] : latest;
   }
 
   state(scope: string): Promise<HistoryState> {

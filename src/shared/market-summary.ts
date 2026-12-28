@@ -27,7 +27,11 @@ export function dailySalePrices(history: MarketHistory) {
   const days = new Map<string, bigint[]>();
   const seen = new Set<string>();
   for (const sale of history.sales) {
-    if (seen.has(sale.auctionId) || (history.daily?.length && sale.numberOne)) continue;
+    if (
+      seen.has(sale.auctionId) ||
+      (history.finish !== "fullart" && !!sale.numberOne !== !!history.numberOne)
+    )
+      continue;
     seen.add(sale.auctionId);
     const day = new Date(sale.soldAt).toISOString().slice(0, 10);
     const prices = days.get(day) ?? [];

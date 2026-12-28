@@ -12,7 +12,7 @@ export function policyLastSale(
   const consider = (sale: MarketSale) => {
     if (
       sale.finish === finish &&
-      (numberOne === undefined || !!sale.numberOne === numberOne) &&
+      (finish === "fullart" || !!sale.numberOne === !!numberOne) &&
       (!latest || Date.parse(sale.soldAt) > Date.parse(latest.soldAt))
     )
       latest = sale;
@@ -20,7 +20,7 @@ export function policyLastSale(
   if (market?.lastSale) consider(market.lastSale);
   market?.sales.forEach(consider);
   observed.forEach(consider);
-  if (numberOne === true || (latest && (numberOne === false || !latest.numberOne))) return latest;
+  if ((numberOne === true && finish !== "fullart") || latest) return latest;
   let newest: NonNullable<MarketHistory["daily"]>[number] | undefined;
   for (const day of market?.daily ?? []) {
     if (day.count > 0 && (!newest || day.day > newest.day)) newest = day;

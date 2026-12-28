@@ -1,3 +1,4 @@
+import { MARKET_KEYS, type MarketKey } from "./market-selection";
 import { validCardId } from "./services";
 import {
   validRecordedListing,
@@ -17,7 +18,7 @@ import {
   type ListingMetadata,
 } from "../kosmora/my-listings";
 import { isPopupLayoutChange, type PopupLayoutChange } from "./popup-layout";
-import { validSaleChange, validFinish, type ListedCopies, type SaleChange } from "./sale-status";
+import { validSaleChange, type ListedCopies, type SaleChange } from "./sale-status";
 export type Request =
   | {
       requestId: string;
@@ -73,6 +74,7 @@ export type Request =
     }
   | {
       requestId: string;
+      market?: MarketKey;
       op: "listingCache" | "listingInvalidate" | "listingSavedPrice" | "listingAccountVerified";
       accountKey: string;
       subjectId: string;
@@ -172,7 +174,7 @@ export function isRequest(x: unknown): x is Request {
           (r.copies.finishes !== null &&
             typeof r.copies.finishes === "object" &&
             Object.entries(r.copies.finishes).every(
-              ([id, f]) => listingCopyId(id) === id && validFinish(f),
+              ([id, f]) => listingCopyId(id) === id && MARKET_KEYS.includes(f as MarketKey),
             ))) &&
         Array.isArray(r.copies.auctionIds) &&
         r.copies.auctionIds.every((id) => typeof id === "string" && listingCopyId(id) === id)) ||
@@ -197,6 +199,9 @@ export function isRequest(x: unknown): x is Request {
         /^[a-z0-9_]{1,24}$/.test(r.accountKey) &&
         typeof r.subjectId === "string" &&
         /^\d+$/.test(r.subjectId) &&
+        (r.op !== "listingSavedPrice" ||
+          r.market === undefined ||
+          MARKET_KEYS.includes(r.market)) &&
         (r.op !== "listingRecord" ||
           (Array.isArray(r.records) &&
             r.records.length <= 500 &&

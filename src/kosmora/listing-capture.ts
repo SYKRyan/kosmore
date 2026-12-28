@@ -1,9 +1,11 @@
+import { numbering } from "../shared/market-selection";
 import { amount, object, subjectId, uuid } from "./contracts";
 import { listingCopyId } from "./my-listings";
 import type { Finish } from "../shared/types";
 
 export interface ListingConfirmation {
   finish?: Finish;
+  numberOne?: boolean;
   auctionId: string;
   submittedAt: number;
   copyId?: string;
@@ -34,6 +36,7 @@ export function validReceipt(value: unknown): value is ListingReceipt {
 
 export interface RecordedListing {
   finish?: Finish;
+  numberOne?: boolean;
   id: string;
   subjectId: string;
   startPrice: string;
@@ -46,6 +49,7 @@ export function validRecordedListing(value: unknown): value is RecordedListing {
     const row = object(value);
     return (
       uuid(row.id) === row.id &&
+      (row.numberOne === undefined || typeof row.numberOne === "boolean") &&
       (row.finish === undefined || ["plain", "veil", "fullart"].includes(String(row.finish))) &&
       subjectId(row.subjectId) === row.subjectId &&
       amount(row.startPrice) === row.startPrice &&
@@ -113,7 +117,7 @@ export function saleSubjects(value: unknown, finishes?: Map<string, Finish>): Ma
 
 type SubmittedItem = Pick<
   ListingConfirmation,
-  "subjectId" | "copyId" | "relistOf" | "startPrice" | "finish"
+  "subjectId" | "copyId" | "relistOf" | "startPrice" | "finish" | "numberOne"
 >;
 
 export function listingSubmission(
@@ -144,7 +148,9 @@ export function listingSubmission(
         ? item.startPrice
         : undefined;
     const finish = reportedFinish(item, subject);
+    const first = numbering(item) ?? (card && numbering(card));
     return {
+      ...(first !== undefined && finish !== "fullart" && { numberOne: first }),
       copyId,
       subjectId: subject,
       ...(finish && { finish }),
@@ -193,6 +199,7 @@ export function listingConfirmations(
         reportedFinish(row, subject) ??
         item?.finish ??
         (copyId ? finishes?.get(copyId) : undefined);
+      const first = numbering(row) ?? item?.numberOne;
       let price = item?.startPrice;
       const reportedPrice = row.startPrice;
       if (reportedPrice !== undefined) {
@@ -206,6 +213,7 @@ export function listingConfirmations(
         {
           auctionId,
           ...(finish && { finish }),
+          ...(finish !== "fullart" && first !== undefined && { numberOne: first }),
           submittedAt,
           copyId,
           ...(item?.relistOf && { relistOf: item.relistOf }),

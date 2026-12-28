@@ -1,3 +1,4 @@
+import { numbering } from "../shared/market-selection";
 import { amount, count, date, object, subjectId, text, uuid } from "./contracts";
 import { finishOf } from "../shared/sale-observations";
 import type { Finish } from "../shared/types";
@@ -11,6 +12,7 @@ export const initialListingLimits = (): ListingLimits => ({
 });
 export const LISTING_FRESH_MS = 300_000;
 export interface PersonalListing {
+  numberOne?: boolean;
   id: string;
   subjectId: string;
   copyId?: string;
@@ -32,6 +34,7 @@ export interface ListingBatch {
 export const LISTING_REFRESH_WINDOW = 180;
 export const SAVED_LISTING_LIMIT = 100;
 export interface TrackedListing {
+  numberOne?: boolean;
   id: string;
   copyId?: string;
   group?: ListingGroup;
@@ -187,6 +190,7 @@ export function validPersonalListing(value: unknown): value is PersonalListing {
     text(v.state);
     return (
       LISTING_GROUPS.includes(v.group as ListingGroup) &&
+      (v.numberOne === undefined || typeof v.numberOne === "boolean") &&
       (v.copyId === undefined || listingCopyId(v.copyId) === v.copyId) &&
       ["plain", "veil", "fullart"].includes(String(v.finish))
     );
@@ -260,7 +264,13 @@ export function parseListingBatch(
     seen[group].add(id);
     if (!item.card || item.yours !== true || text(item.seller).toLowerCase() !== account) continue;
     const card = object(item.card);
+    const finish = finishOf({
+      veil: item.veil ?? card.veil,
+      fullArt: item.fullArt ?? card.fullArt,
+    });
+    const first = finish === "fullart" ? undefined : (numbering(item) ?? numbering(card));
     listings.set(id, {
+      ...(first !== undefined && { numberOne: first }),
       id,
       subjectId: subjectId(card.subjectId),
       copyId: auctionCopyId(item, card) ?? relistCopies.get(id.toLowerCase()),
@@ -271,10 +281,7 @@ export function parseListingBatch(
         item.bids >= 0 && { bids: item.bids }),
       state: text(item.state),
       group,
-      finish: finishOf({
-        veil: item.veil,
-        fullArt: item.fullArt ?? card.fullArt,
-      }),
+      finish,
     });
   }
   const counts = Object.fromEntries(

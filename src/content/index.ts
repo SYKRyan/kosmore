@@ -588,6 +588,7 @@ async function show(
     (!restorePinned && !buttonOpened && !keyboardOpened && tooltipButtons.blocksHover(context))
   )
     return;
+  client.resolveNumbering(context);
   if (tooltipWindow.active) {
     if (restorePinned) return;
     if (fromHover) clearFocusOnHover(context);
@@ -653,11 +654,11 @@ async function show(
         historyJobs.set(finish, job);
         const signal = AbortSignal.any([abort.signal, job.signal]);
         setRequestPriority(signal, "interactive");
-        const hit = client.peekHistory(context.subjectId, finish);
+        const hit = client.peekHistory(context.subjectId, view.marketFor(finish));
         if (hit && Date.now() - hit.until < 86_400_000)
           view.setHistory(finish, hit.value, fresh || hit.stale);
         void client
-          .history(context.subjectId, finish, signal, fresh)
+          .history(context.subjectId, view.marketFor(finish), signal, fresh)
           .then(
             (history) => {
               if (signal.aborted || !valid()) return;
@@ -665,7 +666,7 @@ async function show(
               view.setHistory(
                 finish,
                 history,
-                client.peekHistory(context.subjectId, finish)?.stale,
+                client.peekHistory(context.subjectId, view.marketFor(finish))?.stale,
               );
             },
             (error) => {
@@ -719,7 +720,7 @@ function createView(context: CardContext | null, placement = popup?.pinnedPlacem
         .then(() => {
           if (popup !== view || signal?.aborted) return;
           for (const finish of FINISHES) {
-            const hit = client.peekHistory(context.subjectId, finish);
+            const hit = client.peekHistory(context.subjectId, view.marketFor(finish));
             if (hit) view.setHistory(finish, hit.value, hit.stale);
           }
           view.showCachedAuction();
@@ -1603,7 +1604,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           salesOverlays.refreshHistory(ids);
           if (current && popup && ids.has(current.subjectId))
             for (const finish of FINISHES) {
-              const hit = client.peekHistory(current.subjectId, finish);
+              const hit = client.peekHistory(current.subjectId, popup.marketFor(finish));
               if (hit) popup.setHistory(finish, hit.value, hit.stale);
             }
         })

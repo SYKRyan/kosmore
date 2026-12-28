@@ -20,13 +20,17 @@ export function policyInputs(target: PolicyTarget, fields: Set<string>, minimums
         /^Card\.Is(Common|Uncommon|Rare|Epic|Legendary|Mythic)$/.test(field),
       ));
   const discount = uses("DiscountPrice", "IsEligibleForDiscount");
+  const sales = uses("LastSale", "LastSaleDate", "Median", "HighSale", "LowSale", "SaleCount");
+  const latest = uses("MyLastListing", "HasMyLastListing");
   const copy =
     (uses("IsMine") && target.isMine === undefined) ||
     uses(...copyDetailFields, "CopyId") ||
     discount ||
     (target.numberOne === undefined &&
-      (minimums || uses("IsNumberOne", "LastSale", "LastSaleDate")));
-  const sales = uses("LastSale", "LastSaleDate", "Median", "HighSale", "LowSale", "SaleCount");
+      (minimums ||
+        uses("IsNumberOne", "LastSale", "LastSaleDate") ||
+        (!!(target.copyId || target.openingIds || target.albumId) &&
+          (sales || latest || uses(...auctionFields)))));
   const market =
     rarity ||
     sales ||
@@ -42,6 +46,6 @@ export function policyInputs(target: PolicyTarget, fields: Set<string>, minimums
       !target.variant ||
       uses(...nativeCardFields, "Families", "HasFamilies", "FamilyIds", "IsQuest"),
     listings: discount || uses("LowestListed", "LowestListingBids"),
-    latest: uses("MyLastListing", "HasMyLastListing"),
+    latest,
   };
 }
