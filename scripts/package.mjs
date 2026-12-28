@@ -90,7 +90,11 @@ for (const path of files) {
     );
   contents.set(path, data);
 }
-contents.set("README.md", await readFile(resolve(root, "README.md")));
+const readme = await readFile(resolve(root, "README.md"), "utf8");
+contents.set(
+  "README.md",
+  Buffer.from(readme.replace(`(docs/release-notes/${version}.md)`, "(RELEASE-NOTES.md)")),
+);
 const pricingGuide = "docs/CUSTOM-PRICING.md";
 contents.set(pricingGuide, await readFile(resolve(root, pricingGuide)));
 contents.set("LICENSE", await readFile(resolve(root, "LICENSE")));

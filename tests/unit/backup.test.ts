@@ -565,7 +565,7 @@ it("restores the original filter and keeps pulse overrides independent in older 
   delete imported.settings.disableLowestListingPulse;
   imported.settings.disableUndercutPulse = true;
   const parsed = validateBackup(imported);
-  expect(parsed.marketFinishes).toEqual(["veil", "numberOne"]);
+  expect(parsed.marketFinishes).toEqual(["numberOne", "veil"]);
   expect(parsed.settings.disableLowestListingPulse).toBe(false);
   expect(parsed.settings.disableUndercutPulse).toBe(true);
 });

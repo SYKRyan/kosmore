@@ -216,7 +216,7 @@ test("popup dimensions stay fixed while data loads, filters hide content, and a 
     };
     expect(await dimensions()).toEqual(expected);
     const bodyWidth = await popup.locator(".body").evaluate((e) => e.clientWidth);
-    for (const finish of ["Standard", "Shiny", "Full art", "#1"])
+    for (const finish of ["Standard", "#1", "Shiny", "Full art"])
       await popup.getByLabel(finish, { exact: true }).uncheck();
     await expect(popup.locator(".daily-prices tbody tr")).toHaveCount(0);
     expect(await dimensions()).toEqual(expected);
@@ -246,7 +246,7 @@ test("variant checkboxes persist across popups and options saves without closing
           (await chrome.storage.local.get("kosmore.marketFinishes"))["kosmore.marketFinishes"],
       ),
     )
-    .toEqual(["plain", "fullart", "numberOne"]);
+    .toEqual(["plain", "numberOne", "fullart"]);
   await fx.page.keyboard.press("Escape");
   await fx.page.locator(".ko-grid-open").nth(3).hover();
   await expect(popup.getByLabel("Shiny", { exact: true })).not.toBeChecked();

@@ -1,6 +1,6 @@
 # KosMore behavior inventory
 
-This inventory describes 2.7.2. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
+This inventory describes 2.8.0. Settings names are the stored keys. Defaults below are the base values before migrations, sample policies and Collection View overrides. The suite uses synthetic players.
 
 ## Features and account boundaries
 
@@ -11,7 +11,7 @@ This inventory describes 2.7.2. Settings names are the stored keys. Defaults bel
 | Ownership | Collection stacks track each finish independently. Confirmed opening, sale and transfer results apply once per identified event for the verified player. | collection-ownership, reliability |
 | Shared requests | Matching display reads can share results across tabs. Optional lookups pause on rate limits. Connected Account shows local performance counters. | reliability, collection-loading, price-validation |
 | Card tooltip | Hover, focus, button, delay, close, pin, move, resize, zoom, pop out, filter, charts, links and tabs. The window mirrors its source tab. | tooltip-layout, tooltip-markets, tooltip-interaction, tooltip-window |
-| Market comparisons | Standard, Shiny, Full art and #1 have independent filters, summary rows, chart points and daily prices. A gold #1 beside the name follows an identified first copy. Header prices stay tied to the selected copy. | listing-capture, tooltip-markets, market-latency |
+| Market comparisons | Standard, #1, Shiny and Full art have independent filters, summary rows, chart points and daily prices. A gold #1 beside the name follows an identified first copy. Header prices stay tied to the selected copy. | listing-capture, tooltip-markets, market-latency |
 | Owned copies | Select the viewed or newest available copy. Keep a manual choice. Sell, Gift and Trade open the game workflow after revalidation. | tooltip-markets, tooltip-shortcuts, album-requests |
 | Pinned albums | Choose and order per account. Add, remove or cancel, then reconcile observed changes across tabs. | album-requests, extension, tooltip-shortcuts |
 | Card overlays | Sales and listings matched by finish and original #1 status, bids, player sale status, quests, friends, price warnings and custom highlights. Exclusions include profiles, Full Art, Tomes, Pulsar and Vortex. | card-indicators, for-sale, extension, policy-cache |
@@ -96,7 +96,7 @@ Every action is configurable. Escape also closes a tooltip. Dynamic shortcuts fo
 
 The current catalog contains minPrice, medianPrice, maxPrice, salesCount, activeAuctions, saleRate. Active Auctions uses the inspected market. The other five boxes follow the Market checkboxes. Multiple aggregate medians cannot be combined into one exact median.
 
-The separate `kosmore.marketFinishes` preference stores an ordered subset of `plain`, `veil`, `fullart` and `numberOne`. All four start selected on a fresh profile. Saved subsets, including an empty selection, survive upgrades and backups.
+The separate `kosmore.marketFinishes` preference stores an ordered subset of `plain`, `numberOne`, `veil` and `fullart`. All four start selected on a fresh profile. Saved subsets, including an empty selection, survive upgrades and backups.
 
 ## Stored settings
 

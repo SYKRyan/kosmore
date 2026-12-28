@@ -833,12 +833,9 @@ test("ordinary Shiny, original Shiny #1 and Full Art serial 1 share a subject wi
     await expect(popup.locator("h2 .number-one")).toHaveText("#1");
     await expect(popup.locator(".last-sold")).toContainText("$95.00");
     await expect(popup.locator(".listed-for")).toContainText("$97");
-    await expect(popup.locator(".stats tbody tr td:first-child")).toHaveText([
-      "Standard",
-      "Shiny",
-      "Full art",
-      "#1",
-    ]);
+    const variants = ["Standard", "#1", "Shiny", "Full art"];
+    await expect(popup.locator(".legend label")).toHaveText(variants);
+    await expect(popup.locator(".stats tbody tr td:first-child")).toHaveText(variants);
     await expect(popup.locator('[data-stat-id="salesCount"] strong')).toHaveText("5");
     await expect(popup.locator('[data-stat-id="maxPrice"] strong')).toHaveText("95");
     await expect(popup.locator('[data-stat-id="saleRate"] strong')).toHaveText("63% · 8");

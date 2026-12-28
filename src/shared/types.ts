@@ -12,7 +12,7 @@ export const FINISH_LABEL: Record<Finish, string> = {
 };
 // The tooltip compares the original #1 alongside the three physical finishes.
 export type MarketVariant = Finish | "numberOne";
-export const MARKET_VARIANTS: MarketVariant[] = [...FINISHES, "numberOne"];
+export const MARKET_VARIANTS: MarketVariant[] = ["plain", "numberOne", "veil", "fullart"];
 export const MARKET_LABEL = { ...FINISH_LABEL, numberOne: "#1" };
 export function marketVariant(finish: Finish, numberOne?: boolean): MarketVariant {
   return finish !== "fullart" && numberOne ? "numberOne" : finish;

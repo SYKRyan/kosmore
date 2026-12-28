@@ -7,7 +7,12 @@ var e = [
 	plain: "Standard",
 	veil: "Shiny",
 	fullart: "Full art"
-}, n = [...e, "numberOne"], r = {
+}, n = [
+	"plain",
+	"numberOne",
+	"veil",
+	"fullart"
+], r = {
 	...t,
 	numberOne: "#1"
 };
@@ -5840,4 +5845,4 @@ chrome.runtime.onMessage.addListener((e, t, n) => !["collectionViewChange", "tra
 	})), !0) : !1;
 });
 
-//# sourceMappingURL=background-2.7.2.js.map
+//# sourceMappingURL=background-2.8.0.js.map

@@ -4,7 +4,7 @@ KosMore adds shortcuts and card information to Kosmora. You can check a card’s
 
 **New to KosMore?** [Install the extension](#first-installation), connect your player account, then hover over a card in your Collection. On a touch screen, turn on **Hover Tooltip → Mobile Friendly → Use Overlay Button Instead of Hover** and tap the Kosmora logo on the card.
 
-**What’s new in 2.7.2** · Compare the original **#1** with other copies in the [Hover Tooltip](#hover-tooltip). Choose steady green or red [Card Overlays](#card-overlays) independently. See the [release notes](docs/release-notes/2.7.2.md) for changes since 2.7.0.
+**What’s new in [2.8.0](docs/release-notes/2.8.0.md)** · Compare the original **#1** with other copies in the [Hover Tooltip](#hover-tooltip). Prices, auctions and pricing rules now account for the copy’s finish and #1 status. Choose steady green or red [Card Overlays](#card-overlays) independently and preview badges with your linked player name.
 
 ## Features at a glance
 
@@ -81,7 +81,7 @@ Hover over a card or focus its link to inspect it. This works in places such as 
 
 | Tooltip tab | What you can do |
 | --- | --- |
-| **Market** | Compare **Standard**, **Shiny**, **Full art**, and **#1** over the last 30 days. Each checkbox controls one line and its summary and daily rows. Select a point or row to highlight the matching UTC day and variant. Points show volume, low, average when available, and high. The line tracks the median. |
+| **Market** | Compare **Standard**, **#1**, **Shiny**, and **Full art** over the last 30 days. Each checkbox controls one line and its summary and daily rows. Select a point or row to highlight the matching UTC day and variant. Points show volume, low, average when available, and high. The line tracks the median. |
 | **My listing history** | See your saved starting prices and open single-card listings together. Lots and face-down listings are outside the open-listing feed. The Refresh hotkey rereads the available history. |
 | **Trade** | See friends whose saved family preferences match the card. Expand a friend to read their notes and see the matching families, or open their Social page or profile. |
 | **Notes** | Save a private note for the card. All copies and finishes of that card share the note within your account. |
